@@ -89,6 +89,10 @@
   .actionbar .spacer { flex: 1; }
   .status { font-size: 13px; }
 
+  #tip { position: fixed; z-index: 50; max-width: 300px; background: #141a26; color: #eef1f6; font-size: 12px;
+         line-height: 1.4; padding: 7px 10px; border-radius: 7px; box-shadow: 0 6px 20px rgba(0,0,0,.25);
+         pointer-events: none; opacity: 0; transition: opacity .12s; }
+  #tip.show { opacity: 1; }
   dialog { border: 0; border-radius: 12px; padding: 0; width: min(760px, 92vw); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
   dialog .h { padding: 16px 20px; border-bottom: 1px solid var(--line); font-weight: 700; display: flex; align-items: center; }
   dialog .c { padding: 16px 20px; max-height: 65vh; overflow: auto; }
@@ -102,13 +106,13 @@
 <header>
   <div class="brand"><span class="dot"></span>POV Toolkit</div>
   <div class="seg" id="productSeg">
-    <button data-p="access" class="on">Prisma Access</button>
-    <button data-p="browser">Prisma Browser</button>
+    <button data-p="access" class="on" data-tip="Work with Prisma Access policy in Strata Cloud Manager: security, decryption, DLP, GenAI and ZTNA rules.">Prisma Access</button>
+    <button data-p="browser" data-tip="Work with Prisma Browser policy: sign-in, access &amp; data, browser security and customization rulebases.">Prisma Browser</button>
   </div>
   <div class="spacer"></div>
   <span class="ver" id="userbox" style="display:none">
-    <span id="who"></span> · <a id="chpw" href="/account" style="color:#b9c0cf">Change password</a> ·
-    <a href="/logout" style="color:#b9c0cf">Sign out</a>
+    <span id="who"></span> · <a id="chpw" href="/account" style="color:#b9c0cf" data-tip="Change the password you sign in to this toolkit with. Signs out all sessions.">Change password</a> ·
+    <a href="/logout" style="color:#b9c0cf" data-tip="End this session. A running job keeps running on the server.">Sign out</a>
   </span>
   <span class="ver" id="ver"></span>
 </header>
@@ -119,16 +123,16 @@
       <h2>Tenant</h2>
       <div class="body">
         <label class="f" for="tenant">POV tenant</label>
-        <select id="tenant"></select>
+        <select id="tenant" data-tip="The POV tenant to work on, from config/tenants.yaml. Choose Manual credentials to enter a service account for this session only."></select>
         <div id="manual" style="display:none">
-          <label class="f">TSG ID</label><input type="text" id="tsg" autocomplete="off">
-          <label class="f">Client ID (service account)</label><input type="text" id="cid" autocomplete="off">
-          <label class="f">Client secret</label><input type="password" id="csecret" autocomplete="off">
+          <label class="f">TSG ID</label><input type="text" id="tsg" autocomplete="off" data-tip="Tenant Service Group ID: the number shown for the tenant in Common Services → Tenant Management.">
+          <label class="f">Client ID (service account)</label><input type="text" id="cid" autocomplete="off" data-tip="Service-account client ID, ending in @&lt;tsg&gt;.iam.panserviceaccount.com.">
+          <label class="f">Client secret</label><input type="password" id="csecret" autocomplete="off" data-tip="Service-account client secret. Kept in memory for this session only; never written to disk.">
           <div class="small muted" style="margin-top:6px">Used for this session only; never written to disk.</div>
         </div>
         <div id="tenantInfo" class="small muted" style="margin-top:8px"></div>
         <div class="row" style="margin-top:12px">
-          <button class="btn" id="btnTest">Test connection</button>
+          <button class="btn" id="btnTest" data-tip="Get a token and check the API for the selected product is reachable. Changes nothing.">Test connection</button>
           <span id="connPill" class="pill">not tested</span>
         </div>
       </div>
@@ -138,7 +142,7 @@
       <h2 id="packsTitle">Use-case packs</h2>
       <div class="body">
         <div class="row small" style="margin-bottom:8px">
-          <a href="#" id="selAll">Select all</a><span class="muted">·</span><a href="#" id="selNone">Clear</a>
+          <a href="#" id="selAll" data-tip="Tick every pack for this product.">Select all</a><span class="muted">·</span><a href="#" id="selNone" data-tip="Untick all packs.">Clear</a>
         </div>
         <div class="packs" id="packs"></div>
       </div>
@@ -147,10 +151,10 @@
 
   <section class="card" style="min-width:0">
     <div class="tabs" id="tabs">
-      <button data-t="plan" class="on">Policy preview<span class="count" id="cntPlan"></span></button>
-      <button data-t="vars">Variables<span class="count" id="cntVars"></span></button>
-      <button data-t="demo">Demo script</button>
-      <button data-t="log">Run log<span class="count" id="cntLog"></span></button>
+      <button data-t="plan" class="on" data-tip="Everything the selected packs will create, in final order. Tick or untick individual rules here.">Policy preview<span class="count" id="cntPlan"></span></button>
+      <button data-t="vars" data-tip="Customer-specific values used by the packs (URLs, user groups, IPs, branding). Edits apply to this session.">Variables<span class="count" id="cntVars"></span></button>
+      <button data-t="demo" data-tip="Prerequisites and step-by-step tests to show each feature to the customer, with your values filled in.">Demo script</button>
+      <button data-t="log" data-tip="Live output of the last action, with a download link for its report or Excel file.">Run log<span class="count" id="cntLog"></span></button>
     </div>
     <div class="pane on" id="pane-plan"><div class="empty">Select one or more packs to preview the policy.</div></div>
     <div class="pane" id="pane-vars"></div>
@@ -158,7 +162,7 @@
     <div class="pane" id="pane-log">
       <div class="row" style="margin-bottom:10px">
         <span id="jobPill" class="pill">idle</span><span class="spacer" style="flex:1"></span>
-        <a id="jobFile" class="btn" style="display:none" target="_blank">Download result</a>
+        <a id="jobFile" class="btn" style="display:none" target="_blank" data-tip="Download what the last run produced: the report with demo script, or the Excel workbook.">Download result</a>
       </div>
       <pre class="log" id="log">No runs yet.</pre>
     </div>
@@ -166,21 +170,21 @@
 </main>
 
 <div class="actionbar">
-  <button class="btn" id="btnCheck" title="Query the tenant: what exists, what will be created, preflight warnings">Check tenant</button>
-  <button class="btn" id="btnExport">Export Excel</button>
+  <button class="btn" id="btnCheck" data-tip="Dry run against the tenant: shows what already exists, what would be created, and warnings such as missing profiles. Changes nothing.">Check tenant</button>
+  <button class="btn" id="btnExport" data-tip="Download the selected policy as an Excel workbook, for review or as a POV test checklist. Changes nothing.">Export Excel</button>
   <div class="opts" id="optsAccess">
-    <label>Folder <input type="text" id="optFolder" value="Mobile Users" size="13"></label>
-    <label><input type="checkbox" id="optPush" checked> Push after apply</label>
-    <label><input type="checkbox" id="optUpdate"> Overwrite existing</label>
+    <label>Folder <input type="text" id="optFolder" value="Mobile Users" size="13" data-tip="SCM folder the objects and rules are created in. Mobile Users for GlobalProtect users; Shared to cover Remote Networks too."></label>
+    <label><input type="checkbox" id="optPush" checked data-tip="After creating everything, push the configuration so it goes live. Untick to review the candidate config in SCM first."> Push after apply</label>
+    <label><input type="checkbox" id="optUpdate" data-tip="If an item with the same name exists, replace it with the pack version. Otherwise existing items are left as they are."> Overwrite existing</label>
   </div>
   <div class="opts" id="optsBrowser" style="display:none">
-    <label>Rule mode <select id="optMode"><option value="">pack default</option><option>active</option><option>monitor</option><option>disabled</option></select></label>
-    <label><input type="checkbox" id="optPublish" checked> Publish draft</label>
-    <label><input type="checkbox" id="optUpdateB"> Overwrite existing</label>
+    <label>Rule mode <select id="optMode" data-tip="Mode for every Prisma Browser rule: active enforces, monitor only logs (Access &amp; Data rules), disabled stages the rule without effect."><option value="">pack default</option><option>active</option><option>monitor</option><option>disabled</option></select></label>
+    <label><input type="checkbox" id="optPublish" checked data-tip="After creating the rules, publish the Prisma Browser draft so it goes live. Untick to review the draft first."> Publish draft</label>
+    <label><input type="checkbox" id="optUpdateB" data-tip="If a rule or demo app with the same name exists, replace it with the pack version. Otherwise existing items are left as they are."> Overwrite existing</label>
   </div>
   <div class="spacer"></div>
   <span class="status muted" id="status"></span>
-  <button class="btn" id="btnDeploy" title="Push (Prisma Access) or publish (Prisma Browser) without changing objects">Push only</button>
+  <button class="btn" id="btnDeploy">Push only</button>
   <button class="btn danger" id="btnCleanup">Cleanup</button>
   <button class="btn primary" id="btnApply">Apply to tenant</button>
 </div>
@@ -267,6 +271,13 @@ function setProduct(p) {
   $("#optsAccess").style.display = p === "access" ? "" : "none";
   $("#optsBrowser").style.display = p === "browser" ? "" : "none";
   $("#btnDeploy").textContent = p === "access" ? "Push only" : "Publish only";
+  $("#btnDeploy").dataset.tip = p === "access"
+    ? "Push the current candidate configuration in SCM, without creating anything. Use after Apply with Push unticked."
+    : "Publish the current Prisma Browser draft, without creating anything. Use after Apply with Publish unticked.";
+  $("#btnApply").dataset.tip = p === "access"
+    ? "Create the ticked items in SCM, order the rules, then push if 'Push after apply' is ticked. Asks to confirm first."
+    : "Create the ticked demo apps and rules in Prisma Browser, then publish if 'Publish draft' is ticked. Asks to confirm first.";
+  $("#btnCleanup").dataset.tip = "Delete the ticked items from the tenant (all items of the selected packs if nothing is unticked). Asks to confirm first.";
   $("#packsTitle").textContent = (p === "access" ? "Prisma Access" : "Prisma Browser") + " packs";
   renderPacks(); refresh();
 }
@@ -287,7 +298,8 @@ function renderPacks() {
   const sel = S.selected[S.product]; const deps = depsOf([...sel]);
   $("#packs").innerHTML = packs().map(p => {
     const on = sel.has(p.key), dep = !on && deps.has(p.key);
-    return `<div class="pack ${on ? "on" : ""} ${dep ? "dep" : ""}" data-k="${esc(p.key)}">
+    return `<div class="pack ${on ? "on" : ""} ${dep ? "dep" : ""}" data-k="${esc(p.key)}"
+      data-tip="${dep ? "Added automatically: a selected pack needs it." : (on ? "Click to remove this pack." : "Click to add this pack.")} ${esc(p.items.length)} items. Details in Policy preview and Demo script.">
       <div class="t"><input type="checkbox" ${on || dep ? "checked" : ""} ${dep ? "disabled" : ""}>
         ${esc(p.title)}<span class="n">${p.items.length} items</span></div>
       <div class="d">${esc(p.description)}</div>
@@ -382,18 +394,18 @@ function renderPlan() {
     + ` Untick rules to push only some of them. Click a name for the exact API payload.</div>
     <div class="selbar"><b>${c.push} of ${c.total} will be pushed</b>`
     + (c.auto ? `<span class="muted">(${c.on} picked + ${c.auto} required by them)</span>` : "")
-    + `<span class="muted">·</span><a data-sel="all">Select all</a><a data-sel="none">None</a><a data-sel="rules">Rules only</a></div>
+    + `<span class="muted">·</span><a data-sel="all" data-tip="Push everything in the selected packs.">Select all</a><a data-sel="none" data-tip="Untick everything, then tick just the rules you want.">None</a><a data-sel="rules" data-tip="Tick all rules; objects they need are still added automatically.">Rules only</a></div>
     <table><thead><tr><th class="ck"></th><th style="width:36px">#</th><th>Name</th><th style="width:90px">Action</th><th>What it does</th><th style="width:120px">Pack</th></tr></thead><tbody>`;
   for (const k of kinds) {
     const g = groups[k]; const allOn = g.every(([it]) => it.sel !== "off"); const someOn = g.some(([it]) => it.sel !== "off");
-    html += `<tr class="group-h"><td class="ck"><input type="checkbox" data-group="${esc(k)}" ${allOn ? "checked" : ""} ${!allOn && someOn ? 'data-indet="1"' : ""}></td>
+    html += `<tr class="group-h"><td class="ck"><input type="checkbox" data-tip="Tick or untick every item in this group." data-group="${esc(k)}" ${allOn ? "checked" : ""} ${!allOn && someOn ? 'data-indet="1"' : ""}></td>
       <td colspan="5">${esc(KIND_LABEL[k] || k)} · ${g.filter(([it]) => it.sel !== "off").length}/${g.length}</td></tr>`;
     g.forEach(([it, i], n) => {
       const a = actionOf(it);
       const auto = it.sel === "auto";
       html += `<tr class="${it.sel === "off" ? "off" : ""}"><td class="ck"><input type="checkbox" data-name="${esc(it.name)}" ${it.sel !== "off" ? "checked" : ""}
-          ${auto ? 'title="Required by a selected rule - pushed automatically"' : ""}></td>
-        <td class="muted">${n + 1}</td><td class="click" data-i="${i}" style="cursor:pointer"><b>${esc(it.name)}</b>${auto ? '<span class="req-b">required</span>' : ""}
+          data-tip="${auto ? "Required by a selected rule, so it is pushed automatically." : "Tick to push this item, untick to skip it."}"></td>
+        <td class="muted">${n + 1}</td><td class="click" data-i="${i}" style="cursor:pointer" data-tip="Click to see the exact API payload for this item."><b>${esc(it.name)}</b>${auto ? '<span class="req-b">required</span>' : ""}
         <div class="small muted">${esc(it.body.description || "")}</div></td>
         <td>${a ? `<span class="tag ${esc(a)}">${esc(a)}</span>` : ""}</td><td class="small">${summaryOf(it)}</td><td class="small muted">${esc(it.usecase)}</td></tr>`;
     });
@@ -431,8 +443,8 @@ function renderVars() {
     const v = S.plan.variables[k]; const txt = typeof v === "string" ? v : JSON.stringify(v);
     const src = k in ov ? "changed here" : (k in tv ? "from tenants.yaml" : defined[k].join(", "));
     html += `<tr class="${k in ov ? "changed" : ""}"><td>${esc(k)}<div class="src">${esc(src)}</div></td>
-      <td><textarea rows="${txt.length > 70 ? 3 : 1}" data-k="${esc(k)}">${esc(txt)}</textarea></td>
-      <td>${k in ov ? `<button class="btn small" data-reset="${esc(k)}">Reset</button>` : ""}</td></tr>`;
+      <td><textarea rows="${txt.length > 70 ? 3 : 1}" data-k="${esc(k)}" data-tip="YAML/JSON value. Lists: [&quot;a&quot;,&quot;b&quot;]. Objects: {key: value}. Applied when you leave the field.">${esc(txt)}</textarea></td>
+      <td>${k in ov ? `<button class="btn small" data-reset="${esc(k)}" data-tip="Go back to the value from the pack or tenants.yaml.">Reset</button>` : ""}</td></tr>`;
   }
   $("#pane-vars").innerHTML = html + "</tbody></table>";
   document.querySelectorAll("#pane-vars textarea").forEach(ta => ta.onchange = () => {
@@ -540,6 +552,39 @@ function showDialog(title, body, buttons) {
   });
   d.showModal();
 }
+
+// ------------------------------------------------------------------ hover hints
+(() => {
+  const tip = document.createElement("div"); tip.id = "tip"; tip.setAttribute("role", "tooltip");
+  document.body.appendChild(tip);
+  let timer = null, cur = null;
+  const place = (el) => {
+    const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect(), m = 8;
+    let top = r.top - t.height - m; if (top < m) top = r.bottom + m;
+    let left = r.left + r.width / 2 - t.width / 2;
+    left = Math.max(m, Math.min(left, innerWidth - t.width - m));
+    tip.style.top = top + "px"; tip.style.left = left + "px";
+  };
+  const show = (el, text) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (!el.isConnected) return; tip.textContent = text; tip.classList.add("show"); place(el); }, 350);
+  };
+  const hide = () => { clearTimeout(timer); tip.classList.remove("show"); cur = null; };
+  // the hint target: the element itself, or a label wrapping a hinted input (so hovering "Push after apply" works)
+  const find = (t) => {
+    if (!(t instanceof Element)) return null;
+    const own = t.closest("[data-tip]"); if (own) return { anchor: own, text: own.dataset.tip };
+    const lab = t.closest("label"); const inner = lab && lab.querySelector("[data-tip]");
+    return inner ? { anchor: lab, text: inner.dataset.tip } : null;
+  };
+  document.addEventListener("mouseover", (e) => {
+    const f = find(e.target); const a = f && f.anchor;
+    if (a === cur) return; cur = a;
+    f && f.text ? show(a, f.text) : hide();
+  });
+  document.addEventListener("focusin", (e) => { const f = find(e.target); f && f.text ? show(f.anchor, f.text) : hide(); });
+  ["focusout", "mousedown", "scroll", "keydown"].forEach(ev => document.addEventListener(ev, hide, true));
+})();
 
 init().catch(e => document.body.insertAdjacentHTML("afterbegin", `<div style="padding:20px;color:#c0362c">Failed to load: ${esc(e.message)}</div>`));
 </script>
