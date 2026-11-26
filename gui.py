@@ -608,7 +608,7 @@ def main():
     (ROOT / "exports").mkdir(exist_ok=True)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     url = f"http://{'127.0.0.1' if a.host in ('0.0.0.0', '::') else a.host}:{a.port}"
-    print(f"POV Toolkit GUI listening on {a.host}:{a.port} - open {url}  (Ctrl+C to stop)", flush=True)
+    print(f"Prisma SASE POV Toolkit GUI listening on {a.host}:{a.port} - open {url}  (Ctrl+C to stop)", flush=True)
     global REQUIRE_AUTH
     REQUIRE_AUTH = a.host not in ("127.0.0.1", "localhost", "::1")
     if REQUIRE_AUTH or AUTH.configured():
