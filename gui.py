@@ -180,6 +180,12 @@ def run_job(job_id: str, req: dict):
                 job["file"] = m[-1]
             job["exit_code"] = code
             job["status"] = "done" if code == 0 else ("partial" if code == 2 else "failed")
+            try:  # keep every GUI run's output on disk for troubleshooting
+                logf = ROOT / "runs" / f"gui-{time.strftime('%Y%m%d-%H%M%S')}-{req['product']}-{req['command']}.log"
+                logf.parent.mkdir(exist_ok=True)
+                logf.write_text(job["log"] + f"\n[exit {code}]\n")
+            except OSError:
+                pass
         finally:
             for k, v in saved.items():
                 if v is None:

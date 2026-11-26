@@ -187,9 +187,9 @@
   </div>
   <div class="spacer"></div>
   <span class="status muted" id="status"></span>
-  <button class="btn" id="btnDeploy">Push only</button>
+  <button class="btn" id="btnDeploy">Push pending changes</button>
   <button class="btn danger" id="btnCleanup">Cleanup</button>
-  <button class="btn primary" id="btnApply">Apply to tenant</button>
+  <button class="btn primary" id="btnApply">Push selected policies</button>
 </div>
 
 <dialog id="dlg">
@@ -274,13 +274,13 @@ function setProduct(p) {
   document.querySelectorAll("#productSeg button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
   $("#optsAccess").style.display = p === "access" ? "" : "none";
   $("#optsBrowser").style.display = p === "browser" ? "" : "none";
-  $("#btnDeploy").textContent = p === "access" ? "Push only" : "Publish only";
+  $("#btnDeploy").textContent = p === "access" ? "Push pending changes" : "Publish pending draft";
   $("#btnDeploy").dataset.tip = p === "access"
-    ? "Push the current candidate configuration in SCM, without creating anything. Use after Apply with Push unticked."
-    : "Publish the current Prisma Browser draft, without creating anything. Use after Apply with Publish unticked.";
+    ? "Does NOT create policies. Only pushes changes already waiting in SCM (e.g. after 'Push selected policies' with 'Push after apply' unticked)."
+    : "Does NOT create policies. Only publishes changes already waiting in the Prisma Browser draft (e.g. after pushing with 'Publish draft' unticked).";
   $("#btnApply").dataset.tip = p === "access"
-    ? "Create the ticked items in SCM, order the rules, then push if 'Push after apply' is ticked. Asks to confirm first."
-    : "Create the ticked demo apps and rules in Prisma Browser, then publish if 'Publish draft' is ticked. Asks to confirm first.";
+    ? "Creates the ticked policies in SCM, orders the rules, then pushes them live (if 'Push after apply' is ticked). Asks to confirm first."
+    : "Creates the ticked demo apps and rules in Prisma Browser, then publishes them live (if 'Publish draft' is ticked). Asks to confirm first.";
   $("#btnCleanup").dataset.tip = "Delete the ticked items from the tenant (all items of the selected packs if nothing is unticked). Asks to confirm first.";
   $("#packsTitle").textContent = (p === "access" ? "Prisma Access" : "Prisma Browser") + " packs";
   renderPacks(); refresh();
@@ -516,10 +516,11 @@ function confirmRun(cmd) {
                               : (o.no_publish ? ` Changes stay in the Prisma Browser draft.` : ` Then <b>publish</b> the Prisma Browser draft (goes live).`)),
     cleanup: (sc.partial ? `<span style="color:var(--bad)">Delete</span> only the <b>${sc.on}</b> selected item(s) (objects they use are kept), then`
                         : `<span style="color:var(--bad)">Delete</span> every item the selected packs define (${n}+ items), then`) + ` ${S.product === "access" ? (o.push ? "push" : "leave in candidate config") : (o.no_publish ? "leave in draft" : "publish")}.`,
-    push: `Push the current candidate configuration.`,
-    publish: `Publish the current Prisma Browser draft.`,
+    push: `Push changes that are <b>already waiting</b> in SCM's candidate configuration.<br><br><span style="color:var(--bad)">This does not create any policies.</span> To create and push the ticked policies, cancel and use <b>Push selected policies</b>.`,
+    publish: `Publish changes that are <b>already waiting</b> in the Prisma Browser draft.<br><br><span style="color:var(--bad)">This does not create any rules.</span> To create and publish the ticked rules, cancel and use <b>Push selected policies</b>.`,
   }[cmd];
-  showDialog(`${cmd[0].toUpperCase() + cmd.slice(1)} on ${esc(name)} (TSG ${esc(tsg)})?`, `<p>${lines}</p>`,
+  const titles = { apply: "Push selected policies", cleanup: "Cleanup", push: "Push pending changes", publish: "Publish pending draft" };
+  showDialog(`${titles[cmd]} on ${esc(name)} (TSG ${esc(tsg)})?`, `<p>${lines}</p>`,
     [["Cancel", null], [cmd === "cleanup" ? "Delete" : "Confirm", () => run(cmd), cmd === "cleanup" ? "danger" : "primary"]]);
 }
 

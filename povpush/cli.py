@@ -258,7 +258,10 @@ def _do_publish(pab: PabClient, desc: str) -> str:
     print("\nPublishing Prisma Browser draft...")
     try:
         ok = pab.publish(desc)
-        print("  published - new active version is live" if ok else "  nothing to publish")
+        print("  published - new active version is live" if ok else
+              "  nothing to publish - the draft had no changes.\n"
+              "  Publishing does not create rules. To create and publish policies run 'apply'\n"
+              "  (GUI: 'Push selected policies').")
         return "published" if ok else "nothing to publish"
     except ApiError as e:
         print(f"  [!] publish failed: {e}")
@@ -336,6 +339,8 @@ def cmd_apply(args, product):
 
 
 def cmd_push(args, product):
+    print("Note: 'push' only deploys changes already in the SCM candidate config; it creates no policies.\n"
+          "      To create and push policies run 'apply --push' (GUI: 'Push selected policies').\n")
     cfg = load_tenant(args)
     folder = args.folder or cfg.get("folder") or "Mobile Users"
     push_folders = split_list(args.push_folders) or cfg.get("push_folders") or [folder]
