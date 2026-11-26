@@ -189,6 +189,11 @@ def add_threat_scanning(body: dict, variables: dict) -> dict:
     flag = str(variables.get("pab_threat_scanning", True)).lower() not in ("false", "no", "0")
     if not (opt and flag) or (body.get("access") or {}).get("action", "allow") == "block":
         return body
+    if isinstance(body.get("dlp"), dict) and body["dlp"].get("profileId"):
+        # the tenant rejects WildFire / live-page controls next to an Enterprise DLP profile ("data profile is
+        # not compatible with one or more of the configured data controls"); these apps are still scanned by
+        # the any-site rule, whose data controls Prisma Browser applies as well
+        return body
     controls = variables.get("pab_threat_controls")
     controls = controls if isinstance(controls, dict) and controls else DEFAULT_THREAT_CONTROLS
     dc = dict(body.get("dataControls") or {})

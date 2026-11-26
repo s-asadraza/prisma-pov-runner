@@ -472,11 +472,21 @@ def test_every_allow_rule_scans_for_malware():
             if p.kind == "pab_access_rule" and p.name.endswith("Scan-Off-Contrast"):
                 assert "maliciousFileProtection" not in (b.get("dataControls") or {}), "contrast rule must not scan"
                 continue
+            if p.kind == "pab_access_rule" and isinstance(b.get("dlp"), dict) and b["dlp"].get("profileId"):
+                continue   # DLP-profile rules can't carry the scanning controls (tenant rejects the combination)
             if p.kind == "pab_access_rule" and (b.get("access") or {}).get("action", "allow") != "block":
                 dc = b.get("dataControls") or {}
                 assert "maliciousFileProtection" in dc and "livePageScanning" in dc, f"{b['name']} does not scan"
             assert not p.name.endswith("Malware-Scanning"), "separate scanning rule should be gone"
-    print("OK - every allow rule (Prisma Access, ADEM, Prisma Browser) scans for malware, except the PB contrast rule")
+    cases = load_usecases(cli.PRODUCTS["browser"].packs_dir)
+    order = resolve_order(["all"], cases)
+    plan = build_plan(order, cases, merged_variables(order, cases, {"pab_dlp": {"profileId": "11995052"}}),
+                      allowed_kinds=set(cli.PRODUCTS["browser"].kinds))
+    for p in plan:
+        if p.kind == "pab_access_rule" and isinstance(p.body.get("dlp"), dict):
+            assert "maliciousFileProtection" not in (p.body.get("dataControls") or {}), p.name
+    print("OK - every allow rule (Prisma Access, ADEM, Prisma Browser) scans for malware, except the PB contrast rule"
+          " and DLP-profile rules")
 
 
 def test_browser_rule_order():
