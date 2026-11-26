@@ -10,3 +10,4 @@ tenants.yaml
 .env
 *.zip
 *.xlsx
+data/

@@ -32,7 +32,9 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: Offline tests (simulated SCM / Prisma Browser tenant)
-        run: python tests/test_mock.py
+        run: |
+          python tests/test_mock.py
+          python tests/test_gui_auth.py
       - name: Packs render for both products
         run: |
           python prisma_access.py plan -u all

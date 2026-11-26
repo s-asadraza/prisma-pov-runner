@@ -3,25 +3,26 @@
 
     python gui.py            -> opens http://127.0.0.1:8765
     python gui.py --port 9000 --no-browser
-    python gui.py --host 0.0.0.0 --no-browser      (containers; set POV_GUI_PASSWORD)
+    python gui.py --host 0.0.0.0 --no-browser      (containers / LAN)
 
-Binds to localhost unless --host / POV_GUI_HOST says otherwise. If POV_GUI_PASSWORD is set, the
-browser asks for it (HTTP basic auth, any user name). Uses the same packs, tenants file and engine
-as the CLIs.
+Binds to localhost unless --host / POV_GUI_HOST says otherwise. Sign-in: on a non-local address (or
+once an account exists) a username/password sign-in page protects everything. The first visit shows a
+"create account" page; the account is stored as a salted hash in <data>/auth.json (POV_DATA, default
+./data). Headless alternative: POV_GUI_USER + POV_GUI_PASSWORD. Uses the same packs, tenants file and
+engine as the CLIs.
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
 import contextlib
-import hmac
 import io
 import json
 import os
 import re
 import sys
 import threading
+import time
 import traceback
 import uuid
 import webbrowser
@@ -37,11 +38,16 @@ sys.path.insert(0, str(ROOT))
 from povpush import __version__  # noqa: E402
 from povpush.cli import DEFAULT_CONFIG, PRODUCTS, main as cli_main, tenant_variables  # noqa: E402
 from povpush.engine import build_plan, load_usecases, merged_variables, resolve_order  # noqa: E402
+from povpush import webauth  # noqa: E402
 
 INDEX = ROOT / "gui" / "index.html"
 ALLOWED_DOWNLOAD_DIRS = [ROOT / "runs", ROOT / "exports"]
 
-GUI_PASSWORD = os.environ.get("POV_GUI_PASSWORD", "")
+DATA_DIR = Path(os.environ.get("POV_DATA") or ROOT / "data")
+AUTH = webauth.AuthStore(DATA_DIR)
+SESSIONS = webauth.Sessions()
+LIMITER = webauth.RateLimiter()
+REQUIRE_AUTH = True   # set in main(): required on non-local addresses or once an account exists
 JOBS: dict[str, dict] = {}
 RUN_LOCK = threading.Lock()
 
@@ -181,38 +187,153 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _authorized(self) -> bool:
-        if not GUI_PASSWORD:
-            return True
-        hdr = self.headers.get("Authorization", "")
-        if hdr.startswith("Basic "):
-            try:
-                _, _, pw = base64.b64decode(hdr[6:]).decode().partition(":")
-            except ValueError:
-                return False
-            return hmac.compare_digest(pw, GUI_PASSWORD)
-        return False
+    # ---- authentication
+    def _ip(self) -> str:
+        return (self.headers.get("X-Forwarded-For", "").split(",")[0].strip() or self.client_address[0])
 
-    def _deny(self):
-        self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="POV Toolkit"')
+    def _secure(self) -> bool:
+        return self.headers.get("X-Forwarded-Proto", "") == "https"
+
+    def _auth_needed(self) -> bool:
+        return REQUIRE_AUTH or AUTH.configured()
+
+    def _user(self) -> str | None:
+        if not self._auth_needed():
+            return "local"
+        return SESSIONS.get(webauth.cookie_value(self.headers.get("Cookie")))
+
+    def _redirect(self, where: str, cookie: str | None = None):
+        self.send_response(303)
+        self.send_header("Location", where)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def _html(self, code: int, page: bytes):
+        self._send(code, page, "text/html; charset=utf-8")
+
+    def _form(self) -> dict:
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(min(n, 16384)).decode(errors="replace")
+        return {k: v[0] for k, v in parse_qs(raw, keep_blank_values=True).items()}
+
+    def _auth_routes_get(self, path: str, q: dict) -> bool:
+        """Handle sign-in pages. Returns True when the request was answered."""
+        if path == "/healthz":
+            self._send(200, b"ok", "text/plain")
+            return True
+        if not self._auth_needed():
+            return False
+        if path == "/setup":
+            if AUTH.configured():
+                self._redirect("/login")
+            else:
+                self._html(200, webauth.setup_page())
+            return True
+        if path == "/login":
+            if not AUTH.configured():
+                self._redirect("/setup")
+            else:
+                self._html(200, webauth.login_page((q.get("e") or [None])[0]))
+            return True
+        if path == "/logout":
+            SESSIONS.drop(webauth.cookie_value(self.headers.get("Cookie")))
+            self._redirect("/login?e=6", webauth.session_cookie("", self._secure(), 0))
+            return True
+        if path == "/account":
+            user = self._user()
+            if not user:
+                self._redirect("/login?e=1")
+            elif not (DATA_DIR / "auth.json").exists():
+                self._html(200, webauth.account_page(user, "This account is set by environment variables; "
+                                                           "change POV_GUI_PASSWORD on the server instead."))
+            else:
+                self._html(200, webauth.account_page(user))
+            return True
+        if self._user():
+            return False
+        # not signed in
+        if path.startswith("/api/"):
+            self._send(401, {"error": "not signed in"})
+        else:
+            self._redirect("/login?e=1" if AUTH.configured() else "/setup")
+        return True
+
+    def _auth_routes_post(self, path: str) -> bool:
+        if not self._auth_needed():
+            return False
+        ip = self._ip()
+        if path == "/login":
+            if LIMITER.blocked(ip):
+                self._redirect("/login?e=3")
+                return True
+            f = self._form()
+            if AUTH.verify(f.get("username", ""), f.get("password", "")):
+                LIMITER.reset(ip)
+                tok = SESSIONS.create(AUTH.username())
+                self._redirect("/", webauth.session_cookie(tok, self._secure()))
+            else:
+                LIMITER.fail(ip)
+                time.sleep(0.5)
+                self._redirect("/login?e=2")
+            return True
+        if path == "/setup":
+            if AUTH.configured():
+                self._redirect("/login")
+                return True
+            f = self._form()
+            err = webauth.validate_new(f.get("username", ""), f.get("password", ""), f.get("confirm", ""))
+            if err:
+                self._html(400, webauth.setup_page(err))
+            else:
+                AUTH.set(f["username"], f["password"])
+                print(f"Account '{f['username'].strip()}' created from {ip}", flush=True)
+                self._redirect("/login?e=4")
+            return True
+        if path == "/account":
+            user = self._user()
+            if not user:
+                self._redirect("/login?e=1")
+                return True
+            if LIMITER.blocked(ip):
+                self._html(429, webauth.account_page(user, "Too many attempts. Wait a minute."))
+                return True
+            f = self._form()
+            if not AUTH.verify(user, f.get("current", "")):
+                LIMITER.fail(ip)
+                self._html(400, webauth.account_page(user, "Current password is incorrect."))
+                return True
+            err = webauth.validate_new(user, f.get("password", ""), f.get("confirm", ""))
+            if err:
+                self._html(400, webauth.account_page(user, err))
+                return True
+            AUTH.set(user, f["password"])
+            SESSIONS.drop_all()
+            self._redirect("/login?e=5", webauth.session_cookie("", self._secure(), 0))
+            return True
+        if not self._user():
+            self._send(401, {"error": "not signed in"})
+            return True
+        return False
 
     def _body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n) or b"{}")
 
     def do_GET(self):
-        if not self._authorized():
-            return self._deny()
         u = urlparse(self.path)
         q = parse_qs(u.query)
+        if self._auth_routes_get(u.path, q):
+            return
         if u.path in ("/", "/index.html"):
             return self._send(200, INDEX.read_bytes(), "text/html; charset=utf-8")
         if u.path == "/api/meta":
             return self._send(200, {
                 "version": __version__,
+                "auth": {"enabled": self._auth_needed(), "user": self._user(),
+                         "can_change": (DATA_DIR / "auth.json").exists()},
                 "tenants_file": str(DEFAULT_CONFIG), "tenants": tenant_summary(),
                 "products": {k: {"name": p.name, "packs": packs_meta(k)} for k, p in PRODUCTS.items()},
             })
@@ -236,9 +357,9 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        if not self._authorized():
-            return self._deny()
         u = urlparse(self.path)
+        if self._auth_routes_post(u.path):
+            return
         try:
             req = self._body()
         except ValueError:
@@ -281,15 +402,18 @@ def main():
     ap.add_argument("--port", type=int, default=int(os.environ.get("POV_GUI_PORT", "8765")))
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     (ROOT / "runs").mkdir(exist_ok=True)
     (ROOT / "exports").mkdir(exist_ok=True)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     url = f"http://{'127.0.0.1' if a.host in ('0.0.0.0', '::') else a.host}:{a.port}"
     print(f"POV Toolkit GUI listening on {a.host}:{a.port} - open {url}  (Ctrl+C to stop)", flush=True)
-    if a.host not in ("127.0.0.1", "localhost", "::1") and not GUI_PASSWORD:
-        print("WARNING: listening on a non-local address without POV_GUI_PASSWORD. Anyone who can reach "
-              "this port can push policy with the tenants' credentials. Publish the port on 127.0.0.1 "
-              "only, or set POV_GUI_PASSWORD.", flush=True)
+    global REQUIRE_AUTH
+    REQUIRE_AUTH = a.host not in ("127.0.0.1", "localhost", "::1")
+    if REQUIRE_AUTH or AUTH.configured():
+        state = (f"account '{AUTH.username()}'" if AUTH.configured()
+                 else "no account yet - open the URL to create one")
+        print(f"Sign-in required ({state}). Account file: {DATA_DIR / 'auth.json'}", flush=True)
     if not a.no_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:

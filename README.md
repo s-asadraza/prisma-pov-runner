@@ -52,6 +52,15 @@ Override any value with `--var key=value`, the GUI Variables tab, or `variables`
 
 Offline test: `python tests/test_mock.py`.
 
+## Sign-in
+
+When the GUI listens on anything other than localhost (always in Docker), it requires a sign-in.
+The first visit shows **Create account**: choose a username and password (10+ characters). They are
+stored only as a salted PBKDF2 hash in `data/auth.json`. Sessions last 12 hours (`POV_SESSION_HOURS`),
+failed sign-ins are rate-limited (5 per minute per IP), and the header has Change password and Sign out.
+Forgot the password? Delete `data/auth.json` and restart the container; the next visit offers setup again.
+Headless alternative: set `POV_GUI_USER` and `POV_GUI_PASSWORD` in `.env`.
+
 ## Docker
 
 Every push to `main` builds a multi-arch image (amd64 + arm64) and publishes it to GitHub Container
@@ -62,7 +71,7 @@ Registry as `ghcr.io/s-asadraza/prisma-pov-toolkit` (see `.github/workflows/dock
 You only need `docker-compose.yml`, `.env` and a `config/` folder:
 
 ```bash
-mkdir -p pov && cd pov && mkdir -p config runs exports
+mkdir -p pov && cd pov && mkdir -p config runs exports data
 curl -fsSLO https://raw.githubusercontent.com/s-asadraza/prisma-pov-toolkit/main/docker-compose.yml   # private repo: copy it instead
 # config/tenants.yaml  -> your tenants (template: tenants.example.yaml)
 # .env                 -> POV_IMAGE=ghcr.io/s-asadraza/prisma-pov-toolkit:latest and the secrets
@@ -86,13 +95,14 @@ such as `:2.0.0` in `POV_IMAGE`.
 | Host path | Container | Purpose |
 |---|---|---|
 | `./config/tenants.yaml` | `/app/config/tenants.yaml` (read-only) | Tenant definitions (`POV_CONFIG`) |
-| `.env` | environment | `POV_IMAGE`, secrets named by `client_secret_env`, optional `POV_GUI_PASSWORD` |
+| `.env` | environment | `POV_IMAGE`, secrets named by `client_secret_env` |
 | `./runs`, `./exports` | `/app/runs`, `/app/exports` | Reports, demo scripts, Excel files |
+| `./data` | `/app/data` | Sign-in account (`auth.json`) |
 | `./packs` (optional, commented out) | `/app/packs` | Use host-edited packs instead of the image's |
 
 The port is published on localhost only. To open it to other machines, change the port mapping to
-`"8765:8765"` and set `POV_GUI_PASSWORD` in `.env`. Anyone who can reach the GUI can push policy with
-the stored credentials. The container runs as UID 1000; if `runs/` or `exports/` are not writable,
+`"8765:8765"`; the sign-in page protects it. Anyone who signs in can push policy with the stored
+credentials, so use a strong password. The container runs as UID 1000; if `runs/` or `exports/` are not writable,
 `chown 1000 runs exports`.
 
 ### Build from source

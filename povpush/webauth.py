@@ -1,0 +1,233 @@
+"""Sign-in for the web GUI: one local account, salted PBKDF2 hash, cookie sessions, rate limiting.
+
+The account lives in <data dir>/auth.json (created from the first-run setup page, so the password
+never has to be put in a file or environment variable by hand). For headless setups,
+POV_GUI_USER + POV_GUI_PASSWORD can be given instead.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import html
+import json
+import os
+import secrets
+import threading
+import time
+from collections import defaultdict, deque
+from pathlib import Path
+
+SESSION_COOKIE = "pov_session"
+SESSION_TTL = int(os.environ.get("POV_SESSION_HOURS", "12")) * 3600
+PBKDF2_ITERATIONS = 600_000
+MIN_PASSWORD = 10
+MAX_FAILS_PER_MIN = 5
+
+
+class AuthStore:
+    def __init__(self, data_dir: Path):
+        self.path = data_dir / "auth.json"
+        self.env_user = os.environ.get("POV_GUI_USER", "")
+        self.env_password = os.environ.get("POV_GUI_PASSWORD", "")
+        self._lock = threading.Lock()
+
+    # ---- account
+    def _load(self) -> dict | None:
+        try:
+            return json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return None
+
+    def configured(self) -> bool:
+        return self._load() is not None or bool(self.env_user and self.env_password)
+
+    def username(self) -> str:
+        acc = self._load()
+        return acc["user"] if acc else self.env_user
+
+    @staticmethod
+    def _hash(password: str, salt: bytes, iterations: int) -> str:
+        return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations).hex()
+
+    def verify(self, user: str, password: str) -> bool:
+        acc = self._load()
+        if acc:
+            calc = self._hash(password, bytes.fromhex(acc["salt"]), int(acc["iterations"]))
+            ok_pw = hmac.compare_digest(calc, acc["hash"])
+            return hmac.compare_digest(user.strip().lower(), acc["user"].lower()) and ok_pw
+        if self.env_user and self.env_password:
+            return (hmac.compare_digest(user.strip().lower(), self.env_user.lower())
+                    and hmac.compare_digest(password, self.env_password))
+        return False
+
+    def set(self, user: str, password: str) -> None:
+        salt = secrets.token_bytes(16)
+        rec = {"user": user.strip(), "salt": salt.hex(), "iterations": PBKDF2_ITERATIONS,
+               "hash": self._hash(password, salt, PBKDF2_ITERATIONS),
+               "updated": time.strftime("%Y-%m-%d %H:%M:%S")}
+        with self._lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rec, indent=2))
+            os.chmod(tmp, 0o600)
+            tmp.replace(self.path)
+
+
+class Sessions:
+    def __init__(self):
+        self._s: dict[str, tuple[str, float]] = {}
+        self._lock = threading.Lock()
+
+    def create(self, user: str) -> str:
+        tok = secrets.token_urlsafe(32)
+        with self._lock:
+            self._s[tok] = (user, time.time() + SESSION_TTL)
+        return tok
+
+    def get(self, tok: str | None) -> str | None:
+        if not tok:
+            return None
+        with self._lock:
+            v = self._s.get(tok)
+            if not v:
+                return None
+            if v[1] < time.time():
+                self._s.pop(tok, None)
+                return None
+            return v[0]
+
+    def drop(self, tok: str | None) -> None:
+        with self._lock:
+            self._s.pop(tok or "", None)
+
+    def drop_all(self) -> None:
+        with self._lock:
+            self._s.clear()
+
+
+class RateLimiter:
+    def __init__(self, limit: int = MAX_FAILS_PER_MIN, window: int = 60):
+        self.limit, self.window = limit, window
+        self._f: dict[str, deque] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def blocked(self, ip: str) -> bool:
+        now = time.time()
+        with self._lock:
+            d = self._f[ip]
+            while d and d[0] < now - self.window:
+                d.popleft()
+            return len(d) >= self.limit
+
+    def fail(self, ip: str) -> None:
+        with self._lock:
+            self._f[ip].append(time.time())
+
+    def reset(self, ip: str) -> None:
+        with self._lock:
+            self._f.pop(ip, None)
+
+
+def cookie_value(header: str | None, name: str = SESSION_COOKIE) -> str | None:
+    for part in (header or "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == name:
+            return v
+    return None
+
+
+def session_cookie(token: str, secure: bool, max_age: int = SESSION_TTL) -> str:
+    c = f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}"
+    return c + ("; Secure" if secure else "")
+
+
+# --------------------------------------------------------------------------- pages
+_CSS = """
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f5f7;
+font:14px/1.45 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#1d2433}
+.card{width:min(380px,92vw);background:#fff;border:1px solid #e3e6ec;border-radius:12px;padding:28px 28px 24px;
+box-shadow:0 8px 30px rgba(20,26,38,.06)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px}
+.dot{width:12px;height:12px;border-radius:50%;background:#fa582d}
+.tag{color:#667085;margin:4px 0 18px}
+label{display:block;font-size:12px;color:#667085;margin:12px 0 4px}
+input{width:100%;padding:10px 11px;border:1px solid #d6dae1;border-radius:8px;font:inherit}
+input:focus{outline:2px solid #fa582d33;border-color:#fa582d}
+button{width:100%;margin-top:18px;padding:10px;border:0;border-radius:8px;background:#fa582d;color:#fff;
+font-weight:700;font-size:14px;cursor:pointer}
+.msg{padding:9px 11px;border-radius:8px;font-size:13px;margin-bottom:6px}
+.err{background:#fbe6e4;color:#c0362c}.info{background:#eef0f4;color:#475069}.ok{background:#e3f4ea;color:#1f8a4c}
+.foot{margin-top:14px;font-size:12px;color:#8a93a6;text-align:center}.foot a{color:#667085}
+"""
+
+MESSAGES = {
+    "1": ("info", "Your session has ended. Please sign in again."),
+    "2": ("err", "Incorrect username or password."),
+    "3": ("err", "Too many attempts. Wait a minute and try again."),
+    "4": ("ok", "Account created. Sign in with your new credentials."),
+    "5": ("ok", "Password changed. Sign in again."),
+    "6": ("info", "You have signed out."),
+}
+
+
+def _page(title: str, body: str) -> bytes:
+    return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='robots' content='noindex'>"
+            f"<meta name='viewport' content='width=device-width, initial-scale=1'><link rel='icon' href='data:,'>"
+            f"<title>{html.escape(title)}</title><style>{_CSS}</style></head><body><div class='card'>"
+            f"<div class='brand'><span class='dot'></span>POV Toolkit</div>{body}</div></body></html>").encode()
+
+
+def _msg(code: str | None, extra: str = "") -> str:
+    out = ""
+    if code in MESSAGES:
+        cls, text = MESSAGES[code]
+        out += f"<div class='msg {cls}'>{html.escape(text)}</div>"
+    if extra:
+        out += f"<div class='msg err'>{html.escape(extra)}</div>"
+    return out
+
+
+def login_page(code: str | None = None) -> bytes:
+    return _page("POV Toolkit · Sign in", f"""
+<div class='tag'>Sign in to push Prisma Access &amp; Prisma Browser POV policy.</div>{_msg(code)}
+<form method='post' action='/login' autocomplete='on'>
+<label for='u'>Username</label><input id='u' name='username' autocomplete='username' required autofocus>
+<label for='p'>Password</label><input id='p' name='password' type='password' autocomplete='current-password' required>
+<button type='submit'>Sign in</button></form>""")
+
+
+def setup_page(error: str = "") -> bytes:
+    return _page("POV Toolkit · Create account", f"""
+<div class='tag'>First run: create the account that signs in to this toolkit.</div>{_msg(None, error)}
+<form method='post' action='/setup' autocomplete='off'>
+<label for='u'>Username</label><input id='u' name='username' autocomplete='username' required autofocus>
+<label for='p'>Password (at least {MIN_PASSWORD} characters)</label>
+<input id='p' name='password' type='password' autocomplete='new-password' required minlength='{MIN_PASSWORD}'>
+<label for='c'>Confirm password</label>
+<input id='c' name='confirm' type='password' autocomplete='new-password' required minlength='{MIN_PASSWORD}'>
+<button type='submit'>Create account</button></form>
+<div class='foot'>Stored only as a salted hash on this server.</div>""")
+
+
+def account_page(user: str, error: str = "") -> bytes:
+    return _page("POV Toolkit · Change password", f"""
+<div class='tag'>Signed in as <b>{html.escape(user)}</b></div>{_msg(None, error)}
+<form method='post' action='/account' autocomplete='off'>
+<label for='o'>Current password</label><input id='o' name='current' type='password' autocomplete='current-password' required autofocus>
+<label for='p'>New password (at least {MIN_PASSWORD} characters)</label>
+<input id='p' name='password' type='password' autocomplete='new-password' required minlength='{MIN_PASSWORD}'>
+<label for='c'>Confirm new password</label>
+<input id='c' name='confirm' type='password' autocomplete='new-password' required minlength='{MIN_PASSWORD}'>
+<button type='submit'>Change password</button></form>
+<div class='foot'><a href='/'>Back to the toolkit</a></div>""")
+
+
+def validate_new(user: str, password: str, confirm: str) -> str:
+    if not user.strip() or len(user.strip()) > 64:
+        return "Enter a username (up to 64 characters)."
+    if len(password) < MIN_PASSWORD:
+        return f"Password must be at least {MIN_PASSWORD} characters."
+    if password != confirm:
+        return "The two passwords do not match."
+    return ""

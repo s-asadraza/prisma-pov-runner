@@ -9,7 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     POV_GUI_HOST=0.0.0.0 \
     POV_GUI_PORT=8765 \
-    POV_CONFIG=/app/config/tenants.yaml
+    POV_CONFIG=/app/config/tenants.yaml \
+    POV_DATA=/app/data
 
 WORKDIR /app
 
@@ -23,18 +24,15 @@ COPY gui.py prisma_access.py prisma_browser.py tenants.example.yaml README.md ./
 
 # Unprivileged user; writable dirs for reports and Excel exports (mounted as volumes in compose)
 RUN useradd --uid 1000 --create-home pov \
- && mkdir -p /app/runs /app/exports /app/config \
- && chown -R pov:pov /app/runs /app/exports
+ && mkdir -p /app/runs /app/exports /app/config /app/data \
+ && chown -R pov:pov /app/runs /app/exports /app/data
 
 USER pov
 EXPOSE 8765
-VOLUME ["/app/runs", "/app/exports"]
+VOLUME ["/app/runs", "/app/exports", "/app/data"]
 
-# 200 or 401 (password set) both mean the GUI is up
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD python -c "import urllib.request,urllib.error,os;\
-p=os.environ.get('POV_GUI_PORT','8765');\
-exec('try:\n urllib.request.urlopen(\"http://127.0.0.1:\"+p+\"/api/meta\",timeout=4)\nexcept urllib.error.HTTPError as e:\n assert e.code==401')"
+  CMD python -c "import urllib.request,os;urllib.request.urlopen('http://127.0.0.1:'+os.environ.get('POV_GUI_PORT','8765')+'/healthz',timeout=4)"
 
 # Default: the GUI. Run a CLI instead with e.g.
 #   docker compose run --rm pov-toolkit prisma_access.py test -t acme-pov

@@ -101,6 +101,10 @@
     <button data-p="browser">Prisma Browser</button>
   </div>
   <div class="spacer"></div>
+  <span class="ver" id="userbox" style="display:none">
+    <span id="who"></span> · <a id="chpw" href="/account" style="color:#b9c0cf">Change password</a> ·
+    <a href="/logout" style="color:#b9c0cf">Sign out</a>
+  </span>
   <span class="ver" id="ver"></span>
 </header>
 
@@ -202,6 +206,7 @@ const S = { meta: null, product: "access", selected: { access: new Set(), browse
 
 async function api(path, body) {
   const r = await fetch(path, body ? { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) } : {});
+  if (r.status === 401) { location.href = "/login?e=1"; throw new Error("Session ended"); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
@@ -211,6 +216,10 @@ async function api(path, body) {
 async function init() {
   S.meta = await api("/api/meta");
   $("#ver").textContent = "v" + S.meta.version;
+  if (S.meta.auth && S.meta.auth.enabled && S.meta.auth.user) {
+    $("#who").textContent = S.meta.auth.user; $("#userbox").style.display = "";
+    if (!S.meta.auth.can_change) $("#chpw").style.display = "none";
+  }
   const sel = $("#tenant");
   sel.innerHTML = S.meta.tenants.map(t => `<option value="${esc(t.name)}">${esc(t.name)} · TSG ${esc(t.tsg_id)}</option>`).join("")
     + `<option value="__manual">Manual credentials…</option>`;

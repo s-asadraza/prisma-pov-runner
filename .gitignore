@@ -6,3 +6,5 @@ runs/*
 exports/*
 !exports/.gitkeep
 __pycache__/
+data/*
+!data/.gitkeep

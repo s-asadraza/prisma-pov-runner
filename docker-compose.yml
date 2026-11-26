@@ -9,8 +9,8 @@ services:
     image: ${POV_IMAGE:-ghcr.io/s-asadraza/prisma-pov-toolkit:latest}   # set POV_IMAGE in .env
     build: .
     container_name: pov-toolkit
-    # Published on localhost only. To reach it from other machines, change to "8765:8765"
-    # AND set POV_GUI_PASSWORD in .env.
+    # Published on localhost only. To reach it from other machines, change to "8765:8765".
+    # The first visit then asks you to create the sign-in account.
     ports:
       - "127.0.0.1:8765:8765"
     env_file:
@@ -20,6 +20,7 @@ services:
       - ./config:/app/config:ro   # put tenants.yaml here
       - ./runs:/app/runs          # run reports + demo scripts
       - ./exports:/app/exports    # Excel exports
+      - ./data:/app/data          # sign-in account (auth.json, salted hash)
       # Optional: use packs edited on the host instead of the ones in the image.
       # Only enable if ./packs exists, otherwise the container sees no packs.
       # - ./packs:/app/packs:ro
