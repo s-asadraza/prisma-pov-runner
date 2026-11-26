@@ -37,7 +37,8 @@ sys.path.insert(0, str(ROOT))
 
 from povpush import __version__  # noqa: E402
 from povpush.cli import DEFAULT_CONFIG, PRODUCTS, main as cli_main, tenant_variables  # noqa: E402
-from povpush.engine import build_plan, load_usecases, merged_variables, resolve_order  # noqa: E402
+from povpush.engine import (build_plan, load_usecases, merged_variables, resolve_order,  # noqa: E402
+                            select_items)
 from povpush import webauth  # noqa: E402
 
 INDEX = ROOT / "gui" / "index.html"
@@ -91,6 +92,18 @@ class Tee(io.TextIOBase):
         return len(s)
 
 
+def selection(plan, exclude: list[str]) -> dict[str, str]:
+    """name -> 'on' (picked), 'auto' (unpicked but required by a picked item) or 'off'."""
+    excl = set(exclude)
+    if not excl:
+        return {p.name: "on" for p in plan}
+    picked = [p.name for p in plan if p.name not in excl]
+    if not picked:
+        return {p.name: "off" for p in plan}
+    _, auto, _ = select_items(plan, picked, with_deps=True)
+    return {p.name: ("on" if p.name not in excl else "auto" if p.name in auto else "off") for p in plan}
+
+
 def build_argv(req: dict) -> list[str]:
     cmd = req["command"]
     product = req["product"]
@@ -106,6 +119,9 @@ def build_argv(req: dict) -> list[str]:
         argv += ["-u", ",".join(req.get("usecases") or [])]
         for k, v in (req.get("vars") or {}).items():
             argv += ["--var", f"{k}={json.dumps(v)}"]
+        if req.get("only"):
+            for name in req["only"]:
+                argv += ["--only", name]
         if product == "browser" and opts.get("mode"):
             argv += ["--mode", opts["mode"]]
     if product == "access" and opts.get("folder") and cmd != "test":
@@ -377,9 +393,10 @@ class Handler(BaseHTTPRequestHandler):
                     overrides["pab_mode"] = req["options"]["mode"]
                 variables = merged_variables(order, cases, overrides)
                 plan = build_plan(order, cases, variables, allowed_kinds=set(prod.kinds))
+                sel = selection(plan, req.get("exclude") or [])
                 return self._send(200, {"order": order, "variables": variables, "tenant_variables": tvars,
                                         "items": [{"usecase": p.usecase, "kind": p.kind, "name": p.name,
-                                                   "body": p.body} for p in plan]})
+                                                   "body": p.body, "sel": sel[p.name]} for p in plan]})
             except (SystemExit, KeyError, ValueError) as e:
                 return self._send(400, {"error": str(e)})
         if u.path == "/api/run":

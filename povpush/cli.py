@@ -20,7 +20,7 @@ from . import __version__
 from .auth import AuthError, TokenProvider
 from .clients import ALL_PAB_KINDS, PAB_BASE, SCM_BASE, SCM_KINDS, ApiError, PabClient, ScmClient
 from .engine import (Runner, build_plan, load_usecases, merged_variables, resolve_order,
-                     write_report)
+                     select_items, write_report)
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = Path(os.environ.get("POV_CONFIG") or ROOT / "tenants.yaml")
@@ -124,6 +124,19 @@ def context(args, product: Product):
     # cleanup ignores 'when' so it also removes items created earlier with different variables
     plan = build_plan(order, cases, variables, allowed_kinds=set(product.kinds),
                       ignore_when=getattr(args, "cmd", "") == "cleanup")
+    args.full_plan = plan
+    only = split_list(getattr(args, "only", None))
+    if only:
+        # cleanup deletes exactly what was picked; everything else also pulls in what the picks reference
+        with_deps = getattr(args, "cmd", "") != "cleanup"
+        plan, auto, unmatched = select_items(plan, only, with_deps=with_deps)
+        for u in unmatched:
+            print(f"WARNING: --only '{u}' matched nothing in packs {', '.join(order)}")
+        if not plan:
+            raise SystemExit("--only matched nothing. Use 'plan' to see item names.")
+        picked = len(plan) - len(auto)
+        print(f"Selected {picked} item(s)" + (f" + {len(auto)} required by them: {', '.join(sorted(auto))}"
+                                               if auto else ""))
     return cases, cfg, order, variables, folder, plan
 
 
@@ -271,6 +284,10 @@ def cmd_apply(args, product):
     if is_access:
         if rule_ids and not args.no_move:
             print("\nOrdering rules...")
+            if getattr(args, "only", None):
+                # partial push: re-order every POV rule that exists, so a single rule never lands
+                # above the block rules it should sit below
+                rule_ids = runner.existing_rule_ids(args.full_plan)
             runner.move_rules_to_top(rule_ids)
         if args.push:
             if failed and not args.push_anyway:
@@ -358,6 +375,9 @@ def build_parser(product: Product) -> argparse.ArgumentParser:
             p.add_argument("--var", action="append", metavar="KEY=VALUE",
                            help="override a variable (YAML value, e.g. groups='[a,b]')")
             p.add_argument("--no-deps", action="store_true", help="don't auto-include depends_on packs")
+            p.add_argument("--only", action="append", metavar="NAME",
+                           help="only these items (rule/object names, comma separated, * wildcards). "
+                                "Objects the picked rules need are added automatically (not for cleanup)")
             if not is_access:
                 p.add_argument("--mode", choices=["active", "monitor", "disabled"],
                                help="rule mode for all rules (sets pab_mode)")

@@ -30,6 +30,22 @@ python prisma_browser.py apply -t acme-pov -u security --mode disabled --no-publ
 Commands (both tools): `list`, `show <pack>`, `plan [--check] [--output json]`, `export --file x.xlsx`,
 `test`, `apply`, `cleanup`, plus `push` (Prisma Access) or `publish` (Prisma Browser).
 
+### Push only some rules
+
+GUI: in **Policy preview**, untick rules (or whole groups); *Select all / None / Rules only* help. Objects a
+picked rule needs (profile groups, URL profiles, custom categories, tags, demo apps) are added automatically
+and marked **required**. CLI: `--only` with names, comma separated, `*` wildcards:
+
+```bash
+python prisma_access.py  apply -t acme-pov -u all --only POV-DLP-Exfil-Channels --push
+python prisma_browser.py apply -t acme-pov -u all --only "POV-PAB-GenAI-*,POV-PAB-Sec-Network"
+python prisma_access.py  cleanup -t acme-pov -u all --only POV-Block-QUIC   # deletes only that rule
+```
+
+A partial Prisma Access push re-orders all POV rules already on the tenant, so a single rule never lands
+above the rules it belongs below. `cleanup --only` deletes exactly the picked items and keeps objects
+they use.
+
 Every `apply` writes `runs/<tenant>-<product>-<timestamp>.md` with what was created and a demo script.
 
 ## Packs

@@ -205,6 +205,51 @@ def test_browser():
     print("OK - Prisma Browser apply/refs/publish/cleanup")
 
 
+def test_only_selection():
+    import os
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    common = ["--report-dir", "/tmp/povpush-test", "-y"]
+
+    def objs(fake, suffix):
+        return [o["name"] for (p, f), v in fake.store.items() if p.endswith(suffix) for o in v.values()]
+
+    fake = FakeTenant()
+    # 1. one rule -> the rule + the tags it references, nothing else
+    rc = run(fake, ["apply", "-u", "all", "--only", "POV-Block-QUIC"] + common, None)
+    assert rc in (0, None), rc
+    assert objs(fake, "security-rules") == ["POV-Block-QUIC"], objs(fake, "security-rules")
+    assert sorted(objs(fake, "/tags")) == ["POV-Block", "POV-Demo"]
+    assert sum(len(v) for v in fake.store.values()) == 3
+    # 2. a rule with a deep dependency chain (rule -> profile group -> URL profile -> custom categories)
+    rc = run(fake, ["apply", "-u", "all", "--only", "POV-DLP-Exfil-Channels"] + common, None)
+    assert "POV-DLP-Profile-Group" in objs(fake, "profile-groups")
+    assert "POV-URL-Filtering" in objs(fake, "url-access-profiles")
+    assert sorted(objs(fake, "url-categories")) == ["POV-Custom-Allow-List", "POV-Custom-Block-List"]
+    # 3. everything, then a partial re-push of the catch-all: ALL POV rules re-ordered, catch-all lowest
+    run(fake, ["apply", "-u", "all"] + common, None)
+    before = len(fake.moves)
+    run(fake, ["apply", "-u", "all", "--only", "POV-Internet-Allow-Inspected"] + common, None)
+    moved = fake.moves[before:]
+    sec = {o["id"]: o["name"] for (p, f), v in fake.store.items() if p.endswith("security-rules") for o in v.values()}
+    sec_moved = [sec[m[0]] for m in moved if m[0] in sec]
+    assert len(sec_moved) == 10, sec_moved
+    assert sec_moved[0] == "POV-Internet-Allow-Inspected" and sec_moved[-1] == "POV-Block-Malicious-IPs", sec_moved
+    # 4. cleanup --only deletes exactly the pick, not the objects it uses
+    run(fake, ["cleanup", "-u", "all", "--only", "POV-Block-QUIC", "-y"], None)
+    assert "POV-Block-QUIC" not in objs(fake, "security-rules") and len(objs(fake, "security-rules")) == 9
+    assert sorted(objs(fake, "/tags")) == ["POV-Allow", "POV-Block", "POV-Demo"]
+    # 5. Prisma Browser: one access rule + one security rule -> only the demo app it targets is created
+    fb = FakeTenant()
+    rc = run(fb, ["apply", "-u", "all", "--only", "*GenAI-No-Paste,POV-PAB-Sec-Network"] + common, None, product="browser")
+    counts = {k: len(v) for k, v in fb.pab.items() if v}
+    assert counts == {"_apps": 1, "access-and-data": 1, "security": 1}, counts
+    assert list(fb.pab["_apps"].values())[0]["name"] == "POV-PAB-GenAI-Unsanctioned"
+    assert fb.published == 1
+    # 6. a pattern that matches nothing fails cleanly
+    assert run(FakeTenant(), ["apply", "-u", "all", "--only", "nope"] + common, None) not in (0, None)
+    print("OK - --only: single rule, dependency chain, re-ordering, partial cleanup, Prisma Browser subset")
+
+
 def test_failure_blocks_push():
     import os
     os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
@@ -236,4 +281,5 @@ def test_failure_blocks_push():
 if __name__ == "__main__":
     test_end_to_end()
     test_browser()
+    test_only_selection()
     test_failure_blocks_push()

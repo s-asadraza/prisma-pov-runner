@@ -192,6 +192,51 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
     return objs + rules + apps + pab
 
 
+def _referenced_strings(value: Any, out: set[str]) -> set[str]:
+    if isinstance(value, str):
+        out.add(value[len(REF_PREFIX):] if value.startswith(REF_PREFIX) else value)
+    elif isinstance(value, list):
+        for v in value:
+            _referenced_strings(v, out)
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            if k not in ("name", "description"):
+                _referenced_strings(v, out)
+    return out
+
+
+def select_items(plan: list[Planned], patterns: list[str], with_deps: bool = True
+                 ) -> tuple[list[Planned], set[str], list[str]]:
+    """Keep only plan items whose name matches one of `patterns` (case-insensitive, * and ? wildcards).
+    With with_deps, also keep every plan item the kept ones reference (profile groups, URL profiles,
+    categories, tags, demo apps...), transitively. Returns (subset in plan order, names added as
+    dependencies, patterns that matched nothing)."""
+    import fnmatch
+    pats = [p.strip().lower() for p in patterns if p.strip()]
+    chosen: set[int] = set()
+    unmatched = []
+    for pat in pats:
+        hits = {i for i, p in enumerate(plan) if fnmatch.fnmatchcase(p.name.lower(), pat)}
+        if not hits:
+            unmatched.append(pat)
+        chosen |= hits
+    auto: set[int] = set()
+    if with_deps:
+        by_name: dict[str, list[int]] = {}
+        for i, p in enumerate(plan):
+            by_name.setdefault(p.name, []).append(i)
+        stack = list(chosen)
+        while stack:
+            i = stack.pop()
+            for ref in _referenced_strings(plan[i].body, set()):
+                for j in by_name.get(ref, []):
+                    if j != i and j not in chosen and j not in auto:
+                        auto.add(j)
+                        stack.append(j)
+    keep = chosen | auto
+    return [p for i, p in enumerate(plan) if i in keep], {plan[i].name for i in auto}, unmatched
+
+
 # --------------------------------------------------------------------------- results
 @dataclass
 class Result:
@@ -329,6 +374,21 @@ class Runner:
             return
         created = self.pab.create(p.kind, p.body)
         self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=created.get("id", "")))
+
+    def existing_rule_ids(self, plan: list[Planned]) -> dict[str, list[str]]:
+        """IDs of the plan's SCM rules that exist on the tenant, in plan order (for re-ordering after a
+        partial push, so every POV rule ends up in the intended sequence)."""
+        out: dict[str, list[str]] = {}
+        for p in plan:
+            if not p.is_rule:
+                continue
+            try:
+                ex = self.scm.find(p.kind, p.name, self.folder, self.position)
+            except ApiError:
+                ex = None
+            if ex and ex.get("id"):
+                out.setdefault(p.kind, []).append(ex["id"])
+        return out
 
     def move_rules_to_top(self, rule_ids: dict[str, list[str]]):
         """Move rules to the top of the pre-rulebase, preserving the order they appear in the packs."""

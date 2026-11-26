@@ -68,6 +68,11 @@
   .tag.allow, .tag.enable { background: #e3f4ea; color: var(--ok); }
   .tag.prompt, .tag.decrypt, .tag.no-decrypt { background: #fdf1dc; color: var(--warn); }
   .group-h td { background: #f6f7f9; font-weight: 700; font-size: 12px; color: #475069; }
+  td.ck, th.ck { width: 30px; text-align: center; } td.ck input, th.ck input { accent-color: var(--accent); cursor: pointer; }
+  tr.off td:not(.ck) { opacity: .42; }
+  .req-b { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: #e7f1fb; color: #2563a8; margin-left: 6px; font-weight: 600; }
+  .selbar { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; font-size: 12px; flex-wrap: wrap; }
+  .selbar a { cursor: pointer; }
 
   .vars td:first-child { width: 34%; font-family: var(--mono); font-size: 12px; }
   .vars tr.changed td:first-child { color: var(--accent); font-weight: 700; }
@@ -202,7 +207,8 @@ const GROUP_ORDER = ["pab_custom_app","pab_signin_rule","pab_access_rule","pab_s
   "address","address_group","hip_object","hip_profile","tag"];
 
 const S = { meta: null, product: "access", selected: { access: new Set(), browser: new Set() },
-            plan: null, overrides: { access: {}, browser: {} }, job: null, timer: null };
+            plan: null, overrides: { access: {}, browser: {} }, excl: { access: new Set(), browser: new Set() },
+            job: null, timer: null };
 
 async function api(path, body) {
   const r = await fetch(path, body ? { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) } : {});
@@ -309,7 +315,8 @@ async function refresh() {
   }
   try {
     const plan = await api("/api/plan", { product: S.product, tenant: tenantName(), usecases: sel,
-                                           vars: S.overrides[S.product], options: { mode: $("#optMode").value } });
+                                           vars: S.overrides[S.product], options: { mode: $("#optMode").value },
+                                           exclude: [...S.excl[S.product]] });
     if (seq !== refreshSeq) return;
     S.plan = plan; renderPlan(); renderVars(); renderDemo();
   } catch (e) {
@@ -352,27 +359,63 @@ function summaryOf(it) {
   }
 }
 
+function selCounts() {
+  const it = S.plan?.items || [];
+  const on = it.filter(i => i.sel === "on").length, auto = it.filter(i => i.sel === "auto").length;
+  return { on, auto, total: it.length, push: on + auto, partial: S.excl[S.product].size > 0 };
+}
+
+function setExcluded(names, excluded) {
+  const ex = S.excl[S.product];
+  names.forEach(n => excluded ? ex.add(n) : ex.delete(n));
+  refresh();
+}
+
 function renderPlan() {
-  const items = S.plan.items;
-  $("#cntPlan").textContent = items.length;
+  const items = S.plan.items; const c = selCounts();
+  $("#cntPlan").textContent = c.partial ? `${c.push}/${c.total}` : items.length;
   const groups = {}; items.forEach((it, i) => (groups[it.kind] ||= []).push([it, i]));
   const kinds = Object.keys(groups).sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b));
-  let html = `<div class="small muted" style="margin-bottom:10px">Packs: <b>${esc(S.plan.order.join(", "))}</b>. `
+  const isRule = k => /_rule$/.test(k);
+  let html = `<div class="small muted" style="margin-bottom:8px">Packs: <b>${esc(S.plan.order.join(", "))}</b>. `
     + (S.product === "access" ? "Rules are listed in final top-to-bottom order." : "Rules go to the Prisma Browser rulebases shown and are published from the draft.")
-    + ` Click a row for the exact API payload.</div><table><thead><tr><th style="width:36px">#</th><th>Name</th><th style="width:90px">Action</th><th>What it does</th><th style="width:120px">Pack</th></tr></thead><tbody>`;
+    + ` Untick rules to push only some of them. Click a name for the exact API payload.</div>
+    <div class="selbar"><b>${c.push} of ${c.total} will be pushed</b>`
+    + (c.auto ? `<span class="muted">(${c.on} picked + ${c.auto} required by them)</span>` : "")
+    + `<span class="muted">·</span><a data-sel="all">Select all</a><a data-sel="none">None</a><a data-sel="rules">Rules only</a></div>
+    <table><thead><tr><th class="ck"></th><th style="width:36px">#</th><th>Name</th><th style="width:90px">Action</th><th>What it does</th><th style="width:120px">Pack</th></tr></thead><tbody>`;
   for (const k of kinds) {
-    html += `<tr class="group-h"><td colspan="5">${esc(KIND_LABEL[k] || k)} · ${groups[k].length}</td></tr>`;
-    groups[k].forEach(([it, i], n) => {
+    const g = groups[k]; const allOn = g.every(([it]) => it.sel !== "off"); const someOn = g.some(([it]) => it.sel !== "off");
+    html += `<tr class="group-h"><td class="ck"><input type="checkbox" data-group="${esc(k)}" ${allOn ? "checked" : ""} ${!allOn && someOn ? 'data-indet="1"' : ""}></td>
+      <td colspan="5">${esc(KIND_LABEL[k] || k)} · ${g.filter(([it]) => it.sel !== "off").length}/${g.length}</td></tr>`;
+    g.forEach(([it, i], n) => {
       const a = actionOf(it);
-      html += `<tr class="click" data-i="${i}"><td class="muted">${n + 1}</td><td><b>${esc(it.name)}</b><div class="small muted">${esc(it.body.description || "")}</div></td>
+      const auto = it.sel === "auto";
+      html += `<tr class="${it.sel === "off" ? "off" : ""}"><td class="ck"><input type="checkbox" data-name="${esc(it.name)}" ${it.sel !== "off" ? "checked" : ""}
+          ${auto ? 'title="Required by a selected rule - pushed automatically"' : ""}></td>
+        <td class="muted">${n + 1}</td><td class="click" data-i="${i}" style="cursor:pointer"><b>${esc(it.name)}</b>${auto ? '<span class="req-b">required</span>' : ""}
+        <div class="small muted">${esc(it.body.description || "")}</div></td>
         <td>${a ? `<span class="tag ${esc(a)}">${esc(a)}</span>` : ""}</td><td class="small">${summaryOf(it)}</td><td class="small muted">${esc(it.usecase)}</td></tr>`;
     });
   }
   $("#pane-plan").innerHTML = html + "</tbody></table>";
-  document.querySelectorAll("#pane-plan tr.click").forEach(tr => tr.onclick = () => {
-    const it = S.plan.items[+tr.dataset.i];
-    showDialog(`${KIND_LABEL[it.kind] || it.kind}: ${it.name}`, `<pre>${esc(JSON.stringify(it.body, null, 2))}</pre>`,
-      [["Close", null]]);
+  document.querySelectorAll("#pane-plan [data-indet]").forEach(cb => cb.indeterminate = true);
+  document.querySelectorAll("#pane-plan td.click").forEach(td => td.onclick = () => {
+    const it = S.plan.items[+td.dataset.i];
+    showDialog(`${KIND_LABEL[it.kind] || it.kind}: ${it.name}`, `<pre>${esc(JSON.stringify(it.body, null, 2))}</pre>`, [["Close", null]]);
+  });
+  document.querySelectorAll("#pane-plan input[data-name]").forEach(cb => cb.onchange = () => {
+    const it = S.plan.items.find(x => x.name === cb.dataset.name);
+    if (it.sel === "auto" && !cb.checked) { cb.checked = true; return; }   // can't drop a required object
+    setExcluded([cb.dataset.name], !cb.checked);
+  });
+  document.querySelectorAll("#pane-plan input[data-group]").forEach(cb => cb.onchange = () =>
+    setExcluded(groups[cb.dataset.group].map(([it]) => it.name), !cb.checked));
+  document.querySelectorAll("#pane-plan [data-sel]").forEach(a => a.onclick = () => {
+    const all = S.plan.items.map(i => i.name);
+    if (a.dataset.sel === "all") { S.excl[S.product].clear(); refresh(); }
+    else if (a.dataset.sel === "none") setExcluded(all, true);
+    else { S.excl[S.product].clear(); setExcluded(S.plan.items.filter(i => !isRule(i.kind)).map(i => i.name), true); }
   });
 }
 
@@ -430,7 +473,8 @@ function options() {
 }
 
 function updateButtons() {
-  const busy = S.job && S.job.status === "running"; const hasSel = S.selected[S.product].size > 0;
+  const busy = S.job && S.job.status === "running";
+  const hasSel = S.selected[S.product].size > 0 && (!S.plan || selCounts().on > 0);
   ["#btnCheck", "#btnExport", "#btnApply", "#btnCleanup"].forEach(id => $(id).disabled = busy || !hasSel);
   ["#btnTest", "#btnDeploy"].forEach(id => $(id).disabled = busy);
 }
@@ -438,12 +482,15 @@ function updateButtons() {
 function confirmRun(cmd) {
   const t = tenantObj(); const c = creds();
   const tsg = t ? t.tsg_id : (c?.tsg_id || "?"); const name = t ? t.name : "manual credentials";
-  const n = S.plan?.items.length || 0; const o = options(); const prod = S.meta.products[S.product].name;
+  const sc = selCounts(); const n = sc.push; const o = options(); const prod = S.meta.products[S.product].name;
+  const part = sc.partial ? ` <b>Only the ${sc.on} selected item(s)</b>` + (sc.auto ? ` plus ${sc.auto} they require` : "") + "." : "";
   const lines = {
-    apply: `Create <b>${n}</b> ${prod} items from <b>${esc(S.plan?.order.join(", "))}</b>.` +
+    apply: `Create <b>${n}</b> ${prod} items from <b>${esc(S.plan?.order.join(", "))}</b>.${part}` +
+      (sc.partial && S.product === "access" ? " All POV rules already on the tenant are re-ordered so the sequence stays correct." : "") +
       (S.product === "access" ? (o.push ? ` Then <b>push</b> to the tenant.` : ` Changes stay in the candidate config (no push).`)
                               : (o.no_publish ? ` Changes stay in the Prisma Browser draft.` : ` Then <b>publish</b> the Prisma Browser draft (goes live).`)),
-    cleanup: `<span style="color:var(--bad)">Delete</span> every item the selected packs define (${n}+ items), then ${S.product === "access" ? (o.push ? "push" : "leave in candidate config") : (o.no_publish ? "leave in draft" : "publish")}.`,
+    cleanup: (sc.partial ? `<span style="color:var(--bad)">Delete</span> only the <b>${sc.on}</b> selected item(s) (objects they use are kept), then`
+                        : `<span style="color:var(--bad)">Delete</span> every item the selected packs define (${n}+ items), then`) + ` ${S.product === "access" ? (o.push ? "push" : "leave in candidate config") : (o.no_publish ? "leave in draft" : "publish")}.`,
     push: `Push the current candidate configuration.`,
     publish: `Publish the current Prisma Browser draft.`,
   }[cmd];
@@ -458,8 +505,10 @@ async function run(cmd) {
   setTab("log");
   $("#log").textContent = ""; $("#jobFile").style.display = "none";
   try {
+    const c = selCounts();
+    const only = c.partial && S.plan ? S.plan.items.filter(i => i.sel === "on").map(i => i.name) : null;
     const r = await api("/api/run", { command: cmd, product: S.product, tenant: tenantName(), creds: creds(),
-      usecases: [...S.selected[S.product]], vars: S.overrides[S.product], options: options() });
+      usecases: [...S.selected[S.product]], vars: S.overrides[S.product], options: options(), only });
     S.job = { id: r.job_id, status: "running", cmd };
     setJobPill("running", "running " + cmd); updateButtons(); poll();
   } catch (e) { $("#log").textContent = "Error: " + e.message; }
