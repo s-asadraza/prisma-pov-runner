@@ -84,6 +84,11 @@
 
   .actionbar { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: center; padding: 12px 20px; z-index: 4; box-shadow: 0 -4px 16px rgba(20,26,38,.05); }
   .actionbar .opts { display: flex; gap: 14px; align-items: center; margin-left: 8px; font-size: 13px; }
+  .actionbar { flex-wrap: wrap; row-gap: 8px; }
+  .actionbar .acts { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+  .actionbar .btn, .actionbar label, #pushTo { white-space: nowrap; }
+  .actionbar label { display: inline-flex; align-items: center; gap: 6px; }
+  main { padding-bottom: 130px; }
   .actionbar .opts input[type=checkbox] { accent-color: var(--accent); }
   .actionbar .opts select, .actionbar .opts input[type=text] { width: auto; padding: 5px 8px; }
   .actionbar .spacer { flex: 1; }
@@ -123,15 +128,20 @@
       <h2>Tenant</h2>
       <div class="body">
         <label class="f" for="tenant">POV tenant</label>
-        <select id="tenant" data-tip="The POV tenant to work on, from config/tenants.yaml. Choose Manual credentials to enter a service account for this session only."></select>
+        <select id="tenant" data-tip="The POV tenant to work on. Saved tenants and tenants.yaml entries are listed; choose + Add a tenant to enter a new service account."></select>
         <div id="manual" style="display:none">
+          <label class="f">Tenant name</label><input type="text" id="tname" autocomplete="off" placeholder="e.g. acme-pov" data-tip="A short name for this POV tenant. Needed to save it; letters, digits, dot, dash, underscore.">
           <label class="f">Client ID (service account)</label><input type="text" id="cid" autocomplete="off" placeholder="name@1234567890.iam.panserviceaccount.com" data-tip="Service-account client ID. The TSG ID is read from it (the number after @), so you don't need to enter it.">
           <div id="tsgNote" class="small muted" style="margin-top:4px"></div>
           <div id="tsgBox" style="display:none">
             <label class="f">TSG ID</label><input type="text" id="tsg" autocomplete="off" data-tip="Only needed because this client ID doesn't contain the TSG. Find it under Common Services → Tenant Management.">
           </div>
-          <label class="f">Client secret</label><input type="password" id="csecret" autocomplete="off" data-tip="Service-account client secret. Kept in memory for this session only; never written to disk.">
-          <div class="small muted" style="margin-top:6px">Used for this session only; never written to disk.</div>
+          <label class="f">Client secret</label><input type="password" id="csecret" autocomplete="off" data-tip="Service-account client secret. Saved on the server (data folder, readable only by the toolkit) and never shown again.">
+          <div class="row" style="margin-top:10px">
+            <button class="btn" id="btnSaveTenant" data-tip="Save these credentials on the server so they survive restarts and updates. Saved tenants appear in the list above.">Save tenant</button>
+            <button class="btn danger" id="btnDelTenant" style="display:none" data-tip="Remove this saved tenant and its saved variable values from the server.">Delete</button>
+          </div>
+          <div id="tenantMsg" class="small" style="margin-top:6px"></div>
         </div>
         <div id="tenantInfo" class="small muted" style="margin-top:8px"></div>
         <div class="row" style="margin-top:12px">
@@ -176,7 +186,13 @@
   <button class="btn" id="btnCheck" data-tip="Dry run against the tenant: shows what already exists, what would be created, and warnings such as missing profiles. Changes nothing.">Check tenant</button>
   <button class="btn" id="btnExport" data-tip="Download the selected policy as an Excel workbook, for review or as a POV test checklist. Changes nothing.">Export Excel</button>
   <div class="opts" id="optsAccess">
-    <label>Folder <input type="text" id="optFolder" value="Mobile Users" size="13" data-tip="SCM folder the objects and rules are created in. Mobile Users for GlobalProtect users; Shared to cover Remote Networks too."></label>
+    <label>Folder <select id="optFolder" data-tip="Where the policy is created. Prisma Access applies to mobile users and remote networks; Mobile Users Container to GlobalProtect + Explicit Proxy users; Remote Networks to branches. Other folders are greyed out.">
+      <option value="Shared" data-push="Mobile Users,Remote Networks">Prisma Access</option>
+      <option value="Mobile Users Container" data-push="Mobile Users">Mobile Users Container</option>
+      <option value="Remote Networks" data-push="Remote Networks">Remote Networks</option>
+    </select></label>
+    <button class="btn" id="btnFolders" style="padding:5px 9px" data-tip="Reload the folder list from the tenant.">↻</button>
+    <span class="small muted" id="pushTo"></span>
     <label><input type="checkbox" id="optPush" checked data-tip="After creating everything, push the configuration so it goes live. Untick to review the candidate config in SCM first."> Push after apply</label>
     <label><input type="checkbox" id="optUpdate" data-tip="If an item with the same name exists, replace it with the pack version. Otherwise existing items are left as they are."> Overwrite existing</label>
   </div>
@@ -185,11 +201,13 @@
     <label><input type="checkbox" id="optPublish" checked data-tip="After creating the rules, publish the Prisma Browser draft so it goes live. Untick to review the draft first."> Publish draft</label>
     <label><input type="checkbox" id="optUpdateB" data-tip="If a rule or demo app with the same name exists, replace it with the pack version. Otherwise existing items are left as they are."> Overwrite existing</label>
   </div>
-  <div class="spacer"></div>
+  <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="optVerbose" style="accent-color:var(--accent)" data-tip="Also list every API call (method, URL, parameters) in the Run log. Useful when something fails."> Detailed log</label>
+  <div class="acts">
   <span class="status muted" id="status"></span>
   <button class="btn" id="btnDeploy">Push pending changes</button>
   <button class="btn danger" id="btnCleanup">Cleanup</button>
   <button class="btn primary" id="btnApply">Push selected policies</button>
+  </div>
 </div>
 
 <dialog id="dlg">
@@ -214,7 +232,7 @@ const GROUP_ORDER = ["pab_custom_app","pab_signin_rule","pab_access_rule","pab_s
   "address","address_group","hip_object","hip_profile","tag"];
 
 const S = { meta: null, product: "access", selected: { access: new Set(), browser: new Set() },
-            plan: null, overrides: { access: {}, browser: {} }, excl: { access: new Set(), browser: new Set() },
+            plan: null, ov: {}, excl: { access: new Set(), browser: new Set() },
             job: null, timer: null };
 
 async function api(path, body) {
@@ -228,16 +246,25 @@ async function api(path, body) {
 // ------------------------------------------------------------------ init
 async function init() {
   S.meta = await api("/api/meta");
+  for (const p of ["access", "browser"]) {
+    S.selected[p] = new Set(store.get("pov.sel." + p, []));
+    S.excl[p] = new Set(store.get("pov.excl." + p, []));
+  }
   $("#ver").textContent = "v" + S.meta.version;
   if (S.meta.auth && S.meta.auth.enabled && S.meta.auth.user) {
     $("#who").textContent = S.meta.auth.user; $("#userbox").style.display = "";
     if (!S.meta.auth.can_change) $("#chpw").style.display = "none";
   }
   const sel = $("#tenant");
-  sel.innerHTML = S.meta.tenants.map(t => `<option value="${esc(t.name)}">${esc(t.name)} · TSG ${esc(t.tsg_id)}</option>`).join("")
-    + `<option value="__manual">Manual credentials…</option>`;
-  if (!S.meta.tenants.length) sel.value = "__manual";
-  sel.onchange = onTenant; onTenant();
+  S.ov = S.meta.overrides || {};
+  fillTenants(store.get("pov.tenant"));
+  sel.onchange = () => { store.set("pov.tenant", sel.value); onTenant(); };
+  onTenant();
+  $("#btnSaveTenant").onclick = saveTenant;
+  $("#btnFolders").onclick = loadFolders;
+  $("#optFolder").onchange = showPushTo;
+  ["#cid", "#csecret"].forEach(id => $(id).addEventListener("change", () => { if (creds() && creds().client_secret && creds().tsg_id) loadFolders(); }));
+  $("#btnDelTenant").onclick = deleteTenant;
   $("#cid").addEventListener("input", onClientId);
   document.querySelectorAll("#productSeg button").forEach(b => b.onclick = () => setProduct(b.dataset.p));
   document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTab(b.dataset.t));
@@ -254,17 +281,110 @@ async function init() {
 }
 
 function packs() { return S.meta.products[S.product].packs; }
+
+// light per-browser memory (pack ticks, unticked rules, last tenant); never credentials
+const store = {
+  get(k, d = null) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+};
+
+function fillTenants(pick) {
+  const sel = $("#tenant"); const ts = S.meta.tenants;
+  const file = ts.filter(t => t.source === "file"), saved = ts.filter(t => t.source === "saved");
+  const opt = t => `<option value="${esc(t.name)}">${esc(t.name)} · TSG ${esc(t.tsg_id)}</option>`;
+  sel.innerHTML = (saved.length ? `<optgroup label="Saved in the toolkit">${saved.map(opt).join("")}</optgroup>` : "")
+    + (file.length ? `<optgroup label="From tenants.yaml">${file.map(opt).join("")}</optgroup>` : "")
+    + `<option value="__manual">+ Add a tenant…</option>`;
+  sel.value = ts.some(t => t.name === pick) ? pick : (ts[0] ? ts[0].name : "__manual");
+}
+
+// ---- SCM folders: only Prisma Access, Mobile Users Container and Remote Networks are selectable
+function pushTargets() {
+  const o = $("#optFolder").selectedOptions[0];
+  return o && o.dataset.push ? o.dataset.push.split(",").filter(Boolean) : [];
+}
+function showPushTo() {
+  const t = pushTargets();
+  $("#pushTo").textContent = t.length ? "pushes to " + t.join(" + ") : "";
+}
+function setFolder(name) {
+  const sel = $("#optFolder");
+  const ok = [...sel.options].find(o => o.value === name && !o.disabled);
+  sel.value = ok ? name : ([...sel.options].find(o => !o.disabled) || {}).value;
+  showPushTo();
+}
+let folderSeq = 0;
+async function loadFolders() {
+  if (S.product !== "access") return;
+  const seq = ++folderSeq; const keep = $("#optFolder").value;
+  $("#pushTo").textContent = "loading folders…";
+  try {
+    const r = await api("/api/folders", { tenant: tenantName(), creds: creds() });
+    if (seq !== folderSeq) return;
+    $("#optFolder").innerHTML = r.folders.map(f =>
+      `<option value="${esc(f.name)}" data-push="${esc(f.push.join(","))}" ${f.selectable ? "" : "disabled"}>${esc(f.label)}</option>`).join("");
+    setFolder(keep || r.default);
+  } catch (e) {
+    if (seq === folderSeq) $("#pushTo").textContent = "folders not loaded: " + e.message;
+  }
+}
+
+function tkey() { return tenantName() || "__manual__"; }
+function curOv() { const t = (S.ov[tkey()] ||= {}); return (t[S.product] ||= {}); }
+async function saveOv() {
+  try { await api("/api/overrides", { tenant: tkey(), product: S.product, vars: curOv() }); }
+  catch (e) { $("#status").textContent = "Could not save variables: " + e.message; }
+}
+
+async function saveTenant() {
+  const t = tenantObj(); const isSaved = t && t.source === "saved";
+  const body = { name: isSaved ? t.name : $("#tname").value.trim(), client_id: $("#cid").value.trim(),
+                 client_secret: $("#csecret").value, tsg_id: $("#tsg").value.trim(), folder: $("#optFolder").value };
+  try {
+    const r = await api("/api/tenants/save", body);
+    S.meta.tenants = r.tenants;
+    if (!isSaved && S.ov.__manual__) {
+      S.ov[r.name] = S.ov.__manual__; delete S.ov.__manual__;
+      for (const p of Object.keys(S.ov[r.name])) await api("/api/overrides", { tenant: r.name, product: p, vars: S.ov[r.name][p] });
+    }
+    fillTenants(r.name); store.set("pov.tenant", r.name); onTenant();
+    $("#tenantMsg").innerHTML = `<span style="color:var(--ok)">Saved. It stays available after restarts and updates.</span>`;
+  } catch (e) { $("#tenantMsg").innerHTML = `<span style="color:var(--bad)">${esc(e.message)}</span>`; }
+}
+
+function deleteTenant() {
+  const t = tenantObj(); if (!t) return;
+  showDialog(`Delete saved tenant ${esc(t.name)}?`, `<p>Removes its credentials and saved variable values from the toolkit. Nothing changes on the tenant itself.</p>`,
+    [["Cancel", null], ["Delete", async () => {
+      const r = await api("/api/tenants/delete", { name: t.name });
+      S.meta.tenants = r.tenants; delete S.ov[t.name]; fillTenants(null); store.set("pov.tenant", $("#tenant").value); onTenant();
+    }, "danger"]]);
+}
 function tenantName() { const v = $("#tenant").value; return v === "__manual" ? null : v; }
 function tenantObj() { return S.meta.tenants.find(t => t.name === tenantName()); }
 
 function onTenant() {
-  const manual = $("#tenant").value === "__manual";
-  $("#manual").style.display = manual ? "" : "none";
-  const t = tenantObj();
-  $("#tenantInfo").innerHTML = t ? `Folder <b>${esc(t.folder)}</b> · push to ${esc((t.push_folders||[]).join(", ") || t.folder)}`
+  const v = $("#tenant").value; const t = tenantObj();
+  const adding = v === "__manual", saved = t && t.source === "saved";
+  $("#manual").style.display = adding || saved ? "" : "none";
+  $("#tenantMsg").textContent = "";
+  if (adding) {
+    ["#tname", "#cid", "#csecret", "#tsg"].forEach(id => $(id).value = "");
+    $("#tname").disabled = false; $("#csecret").placeholder = "";
+    $("#btnSaveTenant").textContent = "Save tenant"; $("#btnDelTenant").style.display = "none";
+  } else if (saved) {
+    $("#tname").value = t.name; $("#tname").disabled = true;
+    $("#cid").value = t.client_id || ""; $("#csecret").value = ""; $("#tsg").value = "";
+    $("#csecret").placeholder = "saved - leave empty to keep"; $("#btnSaveTenant").textContent = "Update";
+    $("#btnDelTenant").style.display = "";
+  }
+  onClientId();
+  $("#tenantInfo").innerHTML = t
+    ? (saved ? `Saved ${esc(t.saved || "")} · ` : "") + `Folder <b>${esc(t.folder)}</b> · push to ${esc((t.push_folders||[]).join(", ") || t.folder)}`
       + (t.secret_available ? "" : `<br><span style="color:var(--bad)">Secret not found — export ${esc(t.secret_env || "the secret env var")} before starting the GUI.</span>`)
-    : (S.meta.tenants.length ? "" : `No tenants.yaml found at ${esc(S.meta.tenants_file)} — enter credentials or create it from tenants.example.yaml.`);
-  if (t) $("#optFolder").value = t.folder || "Mobile Users";
+    : `Fill in the service account and click <b>Save tenant</b> to keep it. You can also run without saving.`;
+  setFolder(t ? t.folder : "Shared");
+  if (t && t.secret_available) loadFolders();
   $("#connPill").className = "pill"; $("#connPill").textContent = "not tested";
   refresh();
 }
@@ -273,6 +393,7 @@ function setProduct(p) {
   S.product = p;
   document.querySelectorAll("#productSeg button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
   $("#optsAccess").style.display = p === "access" ? "" : "none";
+  if (p === "access" && S.meta) { const t = tenantObj(); if (t && t.secret_available) loadFolders(); }
   $("#optsBrowser").style.display = p === "browser" ? "" : "none";
   $("#btnDeploy").textContent = p === "access" ? "Push pending changes" : "Publish pending draft";
   $("#btnDeploy").dataset.tip = p === "access"
@@ -298,6 +419,11 @@ function depsOf(keys) {
   keys.forEach(visit); return all;
 }
 
+function rememberSel() {
+  store.set("pov.sel." + S.product, [...S.selected[S.product]]);
+  store.set("pov.excl." + S.product, [...S.excl[S.product]]);
+}
+
 function renderPacks() {
   const sel = S.selected[S.product]; const deps = depsOf([...sel]);
   $("#packs").innerHTML = packs().map(p => {
@@ -320,6 +446,7 @@ function renderPacks() {
 // ------------------------------------------------------------------ plan / variables / demo
 let refreshSeq = 0;
 async function refresh() {
+  rememberSel();
   const sel = [...S.selected[S.product]];
   const seq = ++refreshSeq;
   if (!sel.length) {
@@ -331,7 +458,7 @@ async function refresh() {
   }
   try {
     const plan = await api("/api/plan", { product: S.product, tenant: tenantName(), usecases: sel,
-                                           vars: S.overrides[S.product], options: { mode: $("#optMode").value },
+                                           vars: curOv(), options: { mode: $("#optMode").value },
                                            exclude: [...S.excl[S.product]] });
     if (seq !== refreshSeq) return;
     S.plan = plan; renderPlan(); renderVars(); renderDemo();
@@ -438,10 +565,10 @@ function renderPlan() {
 function renderVars() {
   const sel = depsOf([...S.selected[S.product]]); [...S.selected[S.product]].forEach(k => sel.add(k));
   const defined = {}; packs().filter(p => sel.has(p.key)).forEach(p => Object.keys(p.variables).forEach(v => (defined[v] ||= []).push(p.key)));
-  const ov = S.overrides[S.product]; const tv = S.plan.tenant_variables || {};
+  const ov = curOv(); const tv = S.plan.tenant_variables || {};
   const keys = Object.keys(defined).sort();
   $("#cntVars").textContent = Object.keys(ov).length ? `${Object.keys(ov).length} changed` : "";
-  let html = `<div class="small muted" style="margin-bottom:10px">Values are YAML/JSON (lists like <code>["a","b"]</code>, objects like <code>{users: {isAny: true}}</code>). Changes apply to this session; put permanent per-customer values in tenants.yaml under <code>variables</code> or <code>${S.product}_variables</code>.</div>
+  let html = `<div class="small muted" style="margin-bottom:10px">Values are YAML/JSON (lists like <code>["a","b"]</code>, objects like <code>{users: {isAny: true}}</code>). Changes are saved for this tenant and kept across restarts and updates.</div>
     <table class="vars"><thead><tr><th>Variable</th><th>Value</th><th style="width:120px"></th></tr></thead><tbody>`;
   for (const k of keys) {
     const v = S.plan.variables[k]; const txt = typeof v === "string" ? v : JSON.stringify(v);
@@ -454,9 +581,9 @@ function renderVars() {
   document.querySelectorAll("#pane-vars textarea").forEach(ta => ta.onchange = () => {
     const k = ta.dataset.k; let v = ta.value.trim();
     try { v = JSON.parse(v); } catch { /* keep as string; server parses YAML */ }
-    S.overrides[S.product][k] = v; refresh();
+    curOv()[k] = v; saveOv(); refresh();
   });
-  document.querySelectorAll("[data-reset]").forEach(b => b.onclick = () => { delete S.overrides[S.product][b.dataset.reset]; refresh(); });
+  document.querySelectorAll("[data-reset]").forEach(b => b.onclick = () => { delete curOv()[b.dataset.reset]; saveOv(); refresh(); });
 }
 
 function fill(s) { return String(s ?? "").replace(/\$\{(\w+)\}/g, (_, k) => { const v = S.plan.variables[k]; return v === undefined ? _ : (Array.isArray(v) ? v.join(", ") : v); }); }
@@ -492,9 +619,10 @@ function creds() {
 }
 
 function options() {
+  const v = { verbose: $("#optVerbose").checked };
   return S.product === "access"
-    ? { folder: $("#optFolder").value.trim(), push: $("#optPush").checked, update: $("#optUpdate").checked }
-    : { mode: $("#optMode").value, no_publish: !$("#optPublish").checked, update: $("#optUpdateB").checked };
+    ? { ...v, folder: $("#optFolder").value, push_folders: pushTargets(), push: $("#optPush").checked, update: $("#optUpdate").checked }
+    : { ...v, mode: $("#optMode").value, no_publish: !$("#optPublish").checked, update: $("#optUpdateB").checked };
 }
 
 function updateButtons() {
@@ -512,7 +640,7 @@ function confirmRun(cmd) {
   const lines = {
     apply: `Create <b>${n}</b> ${prod} items from <b>${esc(S.plan?.order.join(", "))}</b>.${part}` +
       (sc.partial && S.product === "access" ? " All POV rules already on the tenant are re-ordered so the sequence stays correct." : "") +
-      (S.product === "access" ? (o.push ? ` Then <b>push</b> to the tenant.` : ` Changes stay in the candidate config (no push).`)
+      (S.product === "access" ? (o.push ? ` Folder <b>${esc($("#optFolder").selectedOptions[0]?.text || "")}</b>, then <b>push</b> to ${esc(pushTargets().join(" + "))}.` : ` Folder <b>${esc($("#optFolder").selectedOptions[0]?.text || "")}</b>; changes stay in the candidate config (no push).`)
                               : (o.no_publish ? ` Changes stay in the Prisma Browser draft.` : ` Then <b>publish</b> the Prisma Browser draft (goes live).`)),
     cleanup: (sc.partial ? `<span style="color:var(--bad)">Delete</span> only the <b>${sc.on}</b> selected item(s) (objects they use are kept), then`
                         : `<span style="color:var(--bad)">Delete</span> every item the selected packs define (${n}+ items), then`) + ` ${S.product === "access" ? (o.push ? "push" : "leave in candidate config") : (o.no_publish ? "leave in draft" : "publish")}.`,
@@ -536,7 +664,7 @@ async function run(cmd) {
     const c = selCounts();
     const only = c.partial && S.plan ? S.plan.items.filter(i => i.sel === "on").map(i => i.name) : null;
     const r = await api("/api/run", { command: cmd, product: S.product, tenant: tenantName(), creds: creds(),
-      usecases: [...S.selected[S.product]], vars: S.overrides[S.product], options: options(), only });
+      usecases: [...S.selected[S.product]], vars: curOv(), options: options(), only });
     S.job = { id: r.job_id, status: "running", cmd };
     setJobPill("running", "running " + cmd); updateButtons(); poll();
   } catch (e) { $("#log").textContent = "Error: " + e.message; }

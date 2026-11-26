@@ -54,7 +54,9 @@ class FakeTenant(requests.Session):
         if path.startswith("/config/operations/v1/jobs/"):
             return FakeResp(200, {"data": [{"id": "42", "status_str": "FIN", "result_str": "OK"}]})
         if path == "/config/setup/v1/folders":
-            return FakeResp(200, {"data": [{"name": "Mobile Users"}, {"name": "Remote Networks"}]})
+            return FakeResp(200, {"data": [{"name": n} for n in (
+                "All Firewalls", "Prisma Access", "Mobile Users Container", "Mobile Users",
+                "Mobile Users Explicit Proxy", "Remote Networks", "Service Connections")]})
         m = re.match(r"(.*)/([0-9a-f-]{36}):move$", path)
         if m:
             self.moves.append((m.group(2), json))
@@ -154,7 +156,9 @@ def test_end_to_end(tmp_path=None):
     n_scm = sum(len(v) for v in fake.store.values())
     n_pab = sum(len(v) for v in fake.pab.values())
     assert n_scm == 32 and n_pab == 0, (n_scm, n_pab)
-    assert fake.pushed == [{"folders": ["Mobile Users"], "description": fake.pushed[0]["description"]}]
+    # default folder is Prisma Access (API 'Shared'): objects there, push to both deployments
+    assert fake.pushed == [{"folders": ["Mobile Users", "Remote Networks"], "description": fake.pushed[0]["description"]}]
+    assert {f for (p, f), v in fake.store.items() if v} == {"Shared"}
     assert fake.published == 0
     # move-to-top called for every rule, last-wanted first
     assert len(fake.moves) == 12

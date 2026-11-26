@@ -11,8 +11,8 @@ tenants:
     client_secret_env: ACME_SCM_SECRET        # export ACME_SCM_SECRET='...'  (set it before starting the GUI)
 
     # ---- Prisma Access
-    folder: Mobile Users                      # where SCM objects and rules are created
-    push_folders: [Mobile Users]              # add "Remote Networks" if RNs are onboarded
+    folder: Prisma Access                     # Prisma Access | Mobile Users Container | Remote Networks
+    # push targets follow the folder: Prisma Access -> Mobile Users + Remote Networks
     access_usecases: [internet-security, decryption, dlp, genai]   # default packs when -u is omitted
 
     # ---- Prisma Browser

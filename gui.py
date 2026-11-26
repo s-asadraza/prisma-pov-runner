@@ -36,8 +36,11 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 from povpush import __version__  # noqa: E402
-from povpush.cli import (DEFAULT_CONFIG, PRODUCTS, main as cli_main, tenant_variables,  # noqa: E402
+from povpush.cli import (DEFAULT_CONFIG, DEFAULT_FOLDER, PRODUCTS, SELECTABLE_FOLDERS,  # noqa: E402
+                         api_folder, folder_label, load_tenant, main as cli_main, tenant_variables,
                          tsg_from_client_id)
+from povpush.auth import AuthError, TokenProvider  # noqa: E402
+from povpush.clients import ApiError, ScmClient  # noqa: E402
 from povpush.engine import (build_plan, load_usecases, merged_variables, resolve_order,  # noqa: E402
                             select_items)
 from povpush import webauth  # noqa: E402
@@ -47,7 +50,7 @@ ALLOWED_DOWNLOAD_DIRS = [ROOT / "runs", ROOT / "exports"]
 
 DATA_DIR = Path(os.environ.get("POV_DATA") or ROOT / "data")
 AUTH = webauth.AuthStore(DATA_DIR)
-SESSIONS = webauth.Sessions()
+SESSIONS = webauth.Sessions(DATA_DIR / "sessions.json")
 LIMITER = webauth.RateLimiter()
 REQUIRE_AUTH = True   # set in main(): required on non-local addresses or once an account exists
 JOBS: dict[str, dict] = {}
@@ -61,14 +64,86 @@ def read_tenants() -> dict:
     return (yaml.safe_load(DEFAULT_CONFIG.read_text()) or {}).get("tenants", {}) or {}
 
 
+class GuiState:
+    """Tenants saved from the GUI and per-tenant variable edits, kept in <data>/gui-state.json (0600).
+    Survives container rebuilds; secrets are never sent back to the browser."""
+    NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.lock = threading.Lock()
+
+    def load(self) -> dict:
+        try:
+            d = json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            d = {}
+        d.setdefault("tenants", {})
+        d.setdefault("overrides", {})
+        return d
+
+    def _save(self, d: dict) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, indent=2))
+        os.chmod(tmp, 0o600)
+        tmp.replace(self.path)
+
+    def save_tenant(self, req: dict) -> str:
+        name = (req.get("name") or "").strip()
+        if not self.NAME_RE.match(name):
+            raise ValueError("Tenant name: 1-40 letters, digits, dot, dash or underscore, starting with a letter or digit.")
+        if name in read_tenants():
+            raise ValueError(f"'{name}' is already defined in tenants.yaml - pick another name.")
+        cid = (req.get("client_id") or "").strip()
+        if not cid:
+            raise ValueError("Enter the client ID.")
+        with self.lock:
+            d = self.load()
+            old = d["tenants"].get(name, {})
+            secret = req.get("client_secret") or old.get("client_secret", "")
+            if not secret:
+                raise ValueError("Enter the client secret.")
+            tsg = (req.get("tsg_id") or "").strip() or tsg_from_client_id(cid)
+            if not tsg:
+                raise ValueError("This client ID has no TSG in it - enter the TSG ID.")
+            d["tenants"][name] = {"client_id": cid, "client_secret": secret, "tsg_id": tsg,
+                                  "folder": api_folder(req.get("folder") or old.get("folder") or DEFAULT_FOLDER),
+                                  "push_folders": req.get("push_folders") or old.get("push_folders") or [],
+                                  "saved": time.strftime("%Y-%m-%d %H:%M")}
+            self._save(d)
+        return name
+
+    def delete_tenant(self, name: str) -> None:
+        with self.lock:
+            d = self.load()
+            d["tenants"].pop(name, None)
+            d["overrides"].pop(name, None)
+            self._save(d)
+
+    def set_overrides(self, tenant: str, product: str, values: dict) -> None:
+        with self.lock:
+            d = self.load()
+            d["overrides"].setdefault(tenant or "__manual__", {})[product] = values
+            self._save(d)
+
+
+STATE = GuiState(DATA_DIR / "gui-state.json")
+
+
 def tenant_summary() -> list[dict]:
     out = []
     for name, t in read_tenants().items():
         secret_ok = bool(t.get("client_secret") or os.environ.get(t.get("client_secret_env") or "", ""))
         tsg = str(t.get("tsg_id") or tsg_from_client_id(t.get("client_id", "")) or "?")
-        out.append({"name": name, "tsg_id": tsg, "folder": t.get("folder", "Mobile Users"),
+        out.append({"name": name, "tsg_id": tsg, "folder": api_folder(t.get("folder") or DEFAULT_FOLDER),
                     "push_folders": t.get("push_folders") or [], "secret_available": secret_ok,
-                    "secret_env": t.get("client_secret_env", "")})
+                    "secret_env": t.get("client_secret_env", ""), "source": "file"})
+    for name, t in STATE.load()["tenants"].items():
+        out.append({"name": name, "tsg_id": t.get("tsg_id", "?"), "folder": api_folder(t.get("folder") or DEFAULT_FOLDER),
+                    "push_folders": t.get("push_folders") or [], "secret_available": True,
+                    "secret_env": "", "source": "saved", "client_id": t.get("client_id", ""),
+                    "saved": t.get("saved", "")})
     return out
 
 
@@ -94,6 +169,46 @@ class Tee(io.TextIOBase):
         return len(s)
 
 
+def creds_for(req: dict) -> dict:
+    """Credentials for a request: a saved tenant, a tenants.yaml tenant, or manual fields."""
+    name = req.get("tenant") or ""
+    saved = STATE.load()["tenants"].get(name)
+    if saved:
+        return saved
+    if name and name in read_tenants():
+        class _A:
+            tenant = name
+            config = str(DEFAULT_CONFIG)
+        return load_tenant(_A())
+    c = req.get("creds") or {}
+    cid = (c.get("client_id") or "").strip()
+    return {"client_id": cid, "client_secret": c.get("client_secret") or "",
+            "tsg_id": (c.get("tsg_id") or "").strip() or tsg_from_client_id(cid)}
+
+
+def list_folders(req: dict) -> dict:
+    """Prisma Access folders of the tenant; only the folders POV policy may go to are selectable."""
+    cfg = creds_for(req)
+    if not (cfg.get("client_id") and cfg.get("client_secret") and cfg.get("tsg_id")):
+        raise ValueError("Enter or save the tenant's credentials first.")
+    scm = ScmClient(TokenProvider(cfg["client_id"], cfg["client_secret"], cfg["tsg_id"]))
+    raw = scm.list_folders()
+    seen, out = set(), []
+    for f in raw:
+        name = f.get("name") or ""
+        api = api_folder(name)
+        if not name or api in seen:
+            continue
+        seen.add(api)
+        out.append({"name": api, "label": folder_label(api), "selectable": api in SELECTABLE_FOLDERS,
+                    "push": SELECTABLE_FOLDERS.get(api, []), "parent": f.get("parent") or ""})
+    for api, push in SELECTABLE_FOLDERS.items():   # a deployment not set up yet: listed, not selectable
+        if api not in seen:
+            out.append({"name": api, "label": folder_label(api) + " (not set up on this tenant)",
+                        "selectable": False, "push": push, "parent": ""})
+    return {"folders": out, "default": DEFAULT_FOLDER}
+
+
 def selection(plan, exclude: list[str]) -> dict[str, str]:
     """name -> 'on' (picked), 'auto' (unpicked but required by a picked item) or 'off'."""
     excl = set(exclude)
@@ -115,7 +230,9 @@ def build_argv(req: dict) -> list[str]:
         argv = ["plan", "--check"]
     else:
         argv = [cmd]
-    if req.get("tenant"):
+    if opts.get("verbose"):
+        argv = ["-v"] + argv          # print every API call
+    if req.get("tenant") and req["tenant"] in read_tenants():   # tenants.yaml; saved ones use env
         argv += ["-t", req["tenant"]]
     if cmd in ("check", "apply", "cleanup", "export"):
         argv += ["-u", ",".join(req.get("usecases") or [])]
@@ -135,6 +252,8 @@ def build_argv(req: dict) -> list[str]:
             argv.append("--update")
         if product == "access" and opts.get("push"):
             argv.append("--push")
+            for pf in opts.get("push_folders") or []:
+                argv += ["--push-folders", pf]
         if product == "browser" and opts.get("no_publish"):
             argv.append("--no-publish")
         argv += ["--report-dir", str(ROOT / "runs")]
@@ -152,8 +271,12 @@ def build_argv(req: dict) -> list[str]:
 def run_job(job_id: str, req: dict):
     job = JOBS[job_id]
     creds = req.get("creds") or {}
+    saved_t = STATE.load()["tenants"].get(req.get("tenant") or "")
+    if saved_t:
+        creds = saved_t
     env_keys = {"SCM_TSG_ID": creds.get("tsg_id"), "SCM_CLIENT_ID": creds.get("client_id"),
-                "SCM_CLIENT_SECRET": creds.get("client_secret")}
+                "SCM_CLIENT_SECRET": creds.get("client_secret"),
+                "SCM_TENANT_NAME": req.get("tenant") if saved_t else ("manual" if creds else None)}
     with RUN_LOCK:
         saved = {k: os.environ.get(k) for k in env_keys}
         try:
@@ -359,6 +482,7 @@ class Handler(BaseHTTPRequestHandler):
                 "auth": {"enabled": self._auth_needed(), "user": self._user(),
                          "can_change": (DATA_DIR / "auth.json").exists()},
                 "tenants_file": str(DEFAULT_CONFIG), "tenants": tenant_summary(),
+                "overrides": STATE.load()["overrides"],
                 "products": {k: {"name": p.name, "packs": packs_meta(k)} for k, p in PRODUCTS.items()},
             })
         if u.path == "/api/job":
@@ -407,6 +531,31 @@ class Handler(BaseHTTPRequestHandler):
                                                    "body": p.body, "sel": sel[p.name]} for p in plan]})
             except (SystemExit, KeyError, ValueError) as e:
                 return self._send(400, {"error": str(e)})
+        if u.path == "/api/folders":
+            try:
+                return self._send(200, list_folders(req))
+            except (ValueError, SystemExit) as e:
+                return self._send(400, {"error": str(e)})
+            except AuthError as e:
+                return self._send(400, {"error": f"Sign-in to the tenant failed: {e}"})
+            except ApiError as e:
+                return self._send(400, {"error": f"Could not read folders: {e}"})
+            except Exception as e:  # noqa: BLE001 - network problems etc.
+                return self._send(400, {"error": f"Could not reach Strata Cloud Manager: {e}"})
+        if u.path == "/api/tenants/save":
+            try:
+                name = STATE.save_tenant(req)
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
+            return self._send(200, {"ok": True, "name": name, "tenants": tenant_summary()})
+        if u.path == "/api/tenants/delete":
+            STATE.delete_tenant(req.get("name", ""))
+            return self._send(200, {"ok": True, "tenants": tenant_summary()})
+        if u.path == "/api/overrides":
+            if req.get("product") not in PRODUCTS or not isinstance(req.get("vars"), dict):
+                return self._send(400, {"error": "bad request"})
+            STATE.set_overrides(req.get("tenant") or "", req["product"], req["vars"])
+            return self._send(200, {"ok": True})
         if u.path == "/api/run":
             if req.get("command") not in ("test", "check", "apply", "cleanup", "push", "publish", "export"):
                 return self._send(400, {"error": "unknown command"})

@@ -44,6 +44,32 @@ PRODUCTS = {
 }
 
 
+# --------------------------------------------------------------------------- Prisma Access folders
+# UI name -> API name. The SCM UI shows the top folder as "Prisma Access"; the config API calls it "Shared".
+FOLDER_API = {"prisma access": "Shared", "shared": "Shared", "mobile users container": "Mobile Users Container",
+              "remote networks": "Remote Networks", "mobile users": "Mobile Users",
+              "mobile users explicit proxy": "Mobile Users Explicit Proxy", "service connections": "Service Connections"}
+FOLDER_LABEL = {"Shared": "Prisma Access"}
+# folders POV policy may be written to, and the deployments a push of that folder must target
+SELECTABLE_FOLDERS = {"Shared": ["Mobile Users", "Remote Networks"],
+                      "Mobile Users Container": ["Mobile Users"],
+                      "Remote Networks": ["Remote Networks"]}
+DEFAULT_FOLDER = "Shared"
+
+
+def api_folder(name: str) -> str:
+    return FOLDER_API.get((name or "").strip().lower(), (name or "").strip())
+
+
+def folder_label(api_name: str) -> str:
+    return FOLDER_LABEL.get(api_name, api_name)
+
+
+def push_targets(folder: str) -> list[str]:
+    f = api_folder(folder)
+    return SELECTABLE_FOLDERS.get(f, [f])
+
+
 # --------------------------------------------------------------------------- config helpers
 _SA_RE = re.compile(r"@(\d+)\.iam\.panserviceaccount\.com\s*$", re.I)
 
@@ -137,7 +163,7 @@ def context(args, product: Product):
     if product.key == "browser" and getattr(args, "mode", None):
         overrides["pab_mode"] = args.mode
     variables = merged_variables(order, cases, overrides)
-    folder = getattr(args, "folder", None) or cfg.get("folder") or "Mobile Users"
+    folder = api_folder(getattr(args, "folder", None) or cfg.get("folder") or DEFAULT_FOLDER)
     # cleanup ignores 'when' so it also removes items created earlier with different variables
     plan = build_plan(order, cases, variables, allowed_kinds=set(product.kinds),
                       ignore_when=getattr(args, "cmd", "") == "cleanup")
@@ -243,22 +269,37 @@ def cmd_test(args, product):
                              "Policy API (Beta) enabled by the account team, and a Superuser service account.")
 
 
+def _ts() -> str:
+    return dt.datetime.now().strftime("%H:%M:%S")
+
+
+def step(n: int, total: int, title: str) -> None:
+    print(f"\n[{_ts()}] Step {n}/{total} - {title}")
+
+
+def _mask(client_id: str) -> str:
+    name, at, rest = (client_id or "").partition("@")
+    return (name[:3] + "***" + at + rest) if name else "-"
+
+
 def _do_push(scm: ScmClient, folders: list[str], desc: str, wait: bool) -> str:
-    print(f"\nPushing candidate config to: {', '.join(folders)}")
+    print(f"  Pushing the candidate configuration to: {', '.join(folders)}")
+    print(f"  (this deploys every change waiting in SCM for those folders, including ones made in the UI)")
     job_id = scm.push(folders, desc)
-    print(f"  push job id: {job_id or '(none returned)'}")
+    print(f"  [{_ts()}] push job {job_id or '(no id returned)'} started - progress below, about 2-10 minutes")
     if wait and job_id:
         res = str(scm.wait_for_job(job_id).get("result_str", "")).upper()
-        print(f"  push result: {res}")
+        print(f"  [{_ts()}] push finished: {res or 'unknown'}"
+              + ("" if res == "OK" else " - open SCM > Configuration > Push Status for the reason"))
         return f"job {job_id} -> {res}"
     return f"job {job_id} (not waited)"
 
 
 def _do_publish(pab: PabClient, desc: str) -> str:
-    print("\nPublishing Prisma Browser draft...")
+    print("  Publishing the Prisma Browser draft (creates a new active policy version)...")
     try:
         ok = pab.publish(desc)
-        print("  published - new active version is live" if ok else
+        print(f"  [{_ts()}] published - the new rules are live for users in scope" if ok else
               "  nothing to publish - the draft had no changes.\n"
               "  Publishing does not create rules. To create and publish policies run 'apply'\n"
               "  (GUI: 'Push selected policies').")
@@ -273,67 +314,116 @@ def cmd_apply(args, product):
     tenant = cfg.get("_name")
     is_access = product.key == "access"
     push_folders = split_list(args.push_folders) if is_access else []
-    push_folders = push_folders or cfg.get("push_folders") or [folder]
+    push_folders = push_folders or cfg.get("push_folders") or push_targets(folder)
+    from collections import Counter
+    kinds = Counter(p.kind for p in plan)
+    from .engine import KIND_LABEL
 
-    print(f"{product.name} | tenant: {tenant}  TSG: {cfg.get('tsg_id')}")
-    print(f"Packs: {', '.join(order)}  ({len(plan)} items)")
+    print("=" * 72)
+    print(f" {product.name} - push selected policies          {dt.datetime.now():%Y-%m-%d %H:%M:%S}")
+    print("=" * 72)
+    print(f" Tenant    : {tenant}   TSG {cfg.get('tsg_id')}   client {_mask(cfg.get('client_id', ''))}")
+    print(f" Packs     : {', '.join(order)}")
+    print(f" Items     : {len(plan)}  (" + ", ".join(f"{n} {KIND_LABEL.get(k, k).lower()}" for k, n in kinds.items()) + ")")
+    if getattr(args, "only", None):
+        print(f" Selection : only the ticked items (plus objects they need)")
     if is_access:
-        print(f"Folder: {folder}   Push after apply: {'yes -> ' + ', '.join(push_folders) if args.push else 'no'}")
+        print(f" Folder    : {folder_label(folder)}" + (f"  (API name '{folder}')" if folder_label(folder) != folder else ""))
+        print(f" Then      : {'push to ' + ', '.join(push_folders) if args.push else 'no push - changes stay in the SCM candidate config'}")
     else:
-        print(f"Rule mode: {variables.get('pab_mode')}   Publish after apply: {'no' if args.no_publish else 'yes'}")
+        print(f" Rule mode : {variables.get('pab_mode')}")
+        print(f" Then      : {'leave in the Prisma Browser draft' if args.no_publish else 'publish the Prisma Browser draft'}")
+    print(f" Existing  : {'overwrite with the pack version' if args.update else 'leave unchanged'}")
     confirm("Proceed?", args.yes)
 
-    _, scm, pab = make_clients(cfg, args, need_scm=is_access, need_pab=not is_access)
+    total = 4 if is_access else 3
+    step(1, total, "connecting")
+    tokens, scm, pab = make_clients(cfg, args, need_scm=is_access, need_pab=not is_access)
+    tokens.token()
+    print(f"  signed in to TSG {cfg.get('tsg_id')} with the service account")
     runner = Runner(scm, pab, folder, update=args.update, continue_on_error=not args.stop_on_error)
 
     warnings: list[str] = []
     if is_access:
-        print("\nPreflight...")
+        step(2, total, "preflight: checking the profiles and data profiles the packs reference exist")
         warnings = runner.preflight(order, cases, variables)
         for w in warnings:
             print(f"  WARNING: {w}")
+        if not warnings:
+            print("  all referenced profiles found")
         if warnings and args.strict:
             raise SystemExit("Preflight warnings with --strict; aborting before changes.")
 
-    print("\nApplying...")
+    step(2 if not is_access else 3, total,
+         f"creating {len(plan)} items " + (f"in folder '{folder}'" if is_access else "in Prisma Browser (draft)"))
     rule_ids = runner.apply(plan)
     failed = [r for r in runner.results if r.action == "failed"]
     desc = f"POV {product.name}: {', '.join(order)}"
     deploy = "not requested"
 
     if is_access:
+        step(4, total, "ordering rules and pushing")
         if rule_ids and not args.no_move:
-            print("\nOrdering rules...")
             if getattr(args, "only", None):
                 # partial push: re-order every POV rule that exists, so a single rule never lands
                 # above the block rules it should sit below
+                print("  partial selection: re-ordering every POV rule already on the tenant")
                 rule_ids = runner.existing_rule_ids(args.full_plan)
-            runner.move_rules_to_top(rule_ids)
+            names = {r.obj_id: r.name for r in runner.results if r.obj_id}
+            if getattr(args, "only", None):
+                for p in args.full_plan:
+                    if p.is_rule:
+                        try:
+                            ex = scm.find(p.kind, p.name, folder)
+                        except ApiError:
+                            ex = None
+                        if ex:
+                            names[ex.get("id", "")] = p.name
+            runner.move_rules_to_top(rule_ids, names)
+        elif args.no_move:
+            print("  rules left where SCM created them (bottom of the pre-rulebase) - --no-move")
         if args.push:
             if failed and not args.push_anyway:
                 deploy = "skipped (failures)"
-                print(f"\n{len(failed)} item(s) failed - NOT pushing. Fix and rerun, or use --push-anyway.")
+                print(f"  NOT pushing: {len(failed)} item(s) failed. Fix them and run again "
+                      "(existing items are skipped), or push anyway with --push-anyway.")
             else:
                 deploy = _do_push(scm, push_folders, desc, wait=not args.no_wait)
+        else:
+            print("  not pushing (Push after apply is off) - review in SCM, then push from SCM or 'Push pending changes'")
     else:
+        step(3, total, "publishing")
         changed = any(r.action in ("created", "updated") for r in runner.results)
         if args.no_publish:
             deploy = "left in draft (--no-publish)"
-            print("\nChanges left in the Prisma Browser DRAFT. Publish with: prisma_browser.py publish")
+            print("  changes left in the Prisma Browser DRAFT (Publish draft is off). "
+                  "Review them, then use 'Publish pending draft'.")
         elif failed and not args.publish_anyway:
             deploy = "draft not published (failures)"
-            print(f"\n{len(failed)} item(s) failed - draft NOT published. Fix and rerun, or use --publish-anyway.")
+            print(f"  NOT publishing: {len(failed)} item(s) failed. Fix them and run again, "
+                  "or publish anyway with --publish-anyway.")
         elif changed:
             deploy = _do_publish(pab, desc)
         else:
             deploy = "no changes"
+            print("  nothing new was created (everything already existed), so there is nothing to publish.\n"
+                  "  Tick 'Overwrite existing' to replace existing rules with the pack versions.")
 
     report = write_report(
         Path(args.report_dir) / f"{tenant}-{product.key}-{dt.datetime.now():%Y%m%d-%H%M%S}.md",
         tenant, folder if is_access else "Prisma Browser", order, cases, variables, runner.results,
         warnings, deploy)
-    print(f"\nSummary: {runner.summary()}")
-    print(f"Report + demo script: {report}")
+    print("\n" + "=" * 72)
+    print(f" Result  ({dt.datetime.now():%H:%M:%S})")
+    print("=" * 72)
+    print(runner.summary_table())
+    print(f"\n Deploy : {deploy}")
+    print(f" Report : {report}  (includes the demo script)")
+    if failed:
+        print(f"\n {len(failed)} item(s) failed - see the 'likely cause' lines above. Fix and run again;")
+        print(" items already created are skipped, so a re-run only retries what failed.")
+    else:
+        print("\n Next   : open the Demo script tab (or the report) and walk through the tests.")
     if failed:
         sys.exit(2)
 
@@ -342,8 +432,8 @@ def cmd_push(args, product):
     print("Note: 'push' only deploys changes already in the SCM candidate config; it creates no policies.\n"
           "      To create and push policies run 'apply --push' (GUI: 'Push selected policies').\n")
     cfg = load_tenant(args)
-    folder = args.folder or cfg.get("folder") or "Mobile Users"
-    push_folders = split_list(args.push_folders) or cfg.get("push_folders") or [folder]
+    folder = api_folder(args.folder or cfg.get("folder") or DEFAULT_FOLDER)
+    push_folders = split_list(args.push_folders) or cfg.get("push_folders") or push_targets(folder)
     confirm(f"Push candidate config on TSG {cfg.get('tsg_id')} to {', '.join(push_folders)}?", args.yes)
     _, scm, _ = make_clients(cfg, args, need_scm=True, need_pab=False)
     _do_push(scm, push_folders, args.description, wait=not args.no_wait)
@@ -364,13 +454,15 @@ def cmd_cleanup(args, product):
     confirm("Delete these POV items?", args.yes)
     _, scm, pab = make_clients(cfg, args, need_scm=is_access, need_pab=not is_access)
     runner = Runner(scm, pab, folder)
+    print(f"\n[{_ts()}] Deleting {len(plan)} item(s) - rules first, then the objects they used")
     runner.cleanup(plan)
     if is_access and args.push:
-        push_folders = split_list(args.push_folders) or cfg.get("push_folders") or [folder]
+        push_folders = split_list(args.push_folders) or cfg.get("push_folders") or push_targets(folder)
         _do_push(scm, push_folders, "POV cleanup", wait=not args.no_wait)
     if not is_access and any(r.action == "deleted" for r in runner.results) and not args.no_publish:
         _do_publish(pab, "POV cleanup")
-    print(f"\nSummary: {runner.summary()}")
+    print("\n Result")
+    print(runner.summary_table())
 
 
 def cmd_export(args, product):
@@ -404,7 +496,8 @@ def build_parser(product: Product) -> argparse.ArgumentParser:
                 p.add_argument("--mode", choices=["active", "monitor", "disabled"],
                                help="rule mode for all rules (sets pab_mode)")
         if is_access:
-            p.add_argument("--folder", help="SCM folder (default 'Mobile Users')")
+            p.add_argument("--folder", help="SCM folder: 'Prisma Access' (default), 'Mobile Users Container' or "
+                                            "'Remote Networks' (UI or API names accepted)")
 
     sub.add_parser("list", help="list available packs")
     p = sub.add_parser("show", help="describe a pack")

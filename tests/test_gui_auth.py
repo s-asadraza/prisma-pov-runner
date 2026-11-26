@@ -102,5 +102,41 @@ def test_flow():
     print("OK - GUI sign-in: setup, login, API guard, change password, logout, rate limit")
 
 
+def test_saved_tenants_and_sessions():
+    s, h, _ = req("POST", "/login", {"username": "asad", "password": "new-password-22"})
+    # the rate limiter from the previous test may still block; reset it
+    gui.LIMITER.reset("127.0.0.1")
+    s, h, _ = req("POST", "/login", {"username": "asad", "password": "new-password-22"})
+    ck = cookie_of(h)
+    J = dict(cookie=ck, form=False)
+    assert req("POST", "/api/tenants/save", {"name": "bad name!", "client_id": "a@1.iam.panserviceaccount.com",
+                                             "client_secret": "x"}, **J)[0] == 400
+    assert req("POST", "/api/tenants/save", {"name": "acme", "client_id": "plain"}, **J)[0] == 400   # no secret
+    s, _, b = req("POST", "/api/tenants/save", {"name": "acme", "client_id": "sa@4242.iam.panserviceaccount.com",
+                                                 "client_secret": "top-secret"}, **J)
+    assert s == 200, b
+    meta = json.loads(req("GET", "/api/meta", cookie=ck)[2])
+    t = [x for x in meta["tenants"] if x["name"] == "acme"][0]
+    assert t["tsg_id"] == "4242" and t["source"] == "saved" and b"top-secret" not in json.dumps(meta).encode()
+    # update without a secret keeps the stored one
+    assert req("POST", "/api/tenants/save", {"name": "acme", "client_id": "sa@4242.iam.panserviceaccount.com"}, **J)[0] == 200
+    assert json.loads((Path(TMP) / "gui-state.json").read_text())["tenants"]["acme"]["client_secret"] == "top-secret"
+    assert oct((Path(TMP) / "gui-state.json").stat().st_mode)[-3:] == "600"
+    # variable edits persist per tenant/product
+    assert req("POST", "/api/overrides", {"tenant": "acme", "product": "browser", "vars": {"customer_name": "Acme"}}, **J)[0] == 200
+    meta = json.loads(req("GET", "/api/meta", cookie=ck)[2])
+    assert meta["overrides"]["acme"]["browser"] == {"customer_name": "Acme"}
+    # sessions survive a restart (new Sessions object reading the same file)
+    gui.SESSIONS = gui.webauth.Sessions(Path(TMP) / "sessions.json")
+    assert req("GET", "/api/meta", cookie=ck)[0] == 200
+    assert "pov_session" not in (Path(TMP) / "sessions.json").read_text() and ck.split("=")[1] not in (Path(TMP) / "sessions.json").read_text()
+    # delete
+    assert req("POST", "/api/tenants/delete", {"name": "acme"}, **J)[0] == 200
+    meta = json.loads(req("GET", "/api/meta", cookie=ck)[2])
+    assert not [x for x in meta["tenants"] if x["name"] == "acme"] and "acme" not in meta["overrides"]
+    print("OK - saved tenants, persisted variables, sessions across restart")
+
+
 if __name__ == "__main__":
     test_flow()
+    test_saved_tenants_and_sessions()

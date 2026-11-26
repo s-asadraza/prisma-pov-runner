@@ -75,35 +75,68 @@ class AuthStore:
 
 
 class Sessions:
-    def __init__(self):
+    """Sign-in sessions. With a path they survive restarts (only SHA-256 hashes of tokens are stored)."""
+
+    def __init__(self, path: Path | None = None):
         self._s: dict[str, tuple[str, float]] = {}
         self._lock = threading.Lock()
+        self.path = path
+        if path:
+            try:
+                raw = json.loads(path.read_text())
+                now = time.time()
+                self._s = {k: (v[0], float(v[1])) for k, v in raw.items() if float(v[1]) > now}
+            except (OSError, ValueError, TypeError, IndexError):
+                self._s = {}
+
+    @staticmethod
+    def _h(tok: str) -> str:
+        return hashlib.sha256(tok.encode()).hexdigest()
+
+    def _save(self) -> None:
+        if not self.path:
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({k: [u, e] for k, (u, e) in self._s.items()}))
+            os.chmod(tmp, 0o600)
+            tmp.replace(self.path)
+        except OSError:
+            pass
 
     def create(self, user: str) -> str:
         tok = secrets.token_urlsafe(32)
         with self._lock:
-            self._s[tok] = (user, time.time() + SESSION_TTL)
+            now = time.time()
+            self._s = {k: v for k, v in self._s.items() if v[1] > now}
+            self._s[self._h(tok)] = (user, now + SESSION_TTL)
+            self._save()
         return tok
 
     def get(self, tok: str | None) -> str | None:
         if not tok:
             return None
         with self._lock:
-            v = self._s.get(tok)
+            k = self._h(tok)
+            v = self._s.get(k)
             if not v:
                 return None
             if v[1] < time.time():
-                self._s.pop(tok, None)
+                self._s.pop(k, None)
+                self._save()
                 return None
             return v[0]
 
     def drop(self, tok: str | None) -> None:
         with self._lock:
-            self._s.pop(tok or "", None)
+            if self._s.pop(self._h(tok or ""), None):
+                self._save()
 
     def drop_all(self) -> None:
         with self._lock:
             self._s.clear()
+            self._save()
 
 
 class RateLimiter:

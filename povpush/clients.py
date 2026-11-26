@@ -186,8 +186,11 @@ class ScmClient(_Rest):
             j = self.job(job_id)
             status = str(j.get("status_str", "")).upper()
             result = str(j.get("result_str", "")).upper()
-            print(f"    job {job_id}: status={status or '?'} result={result or '?'} "
-                  f"{j.get('percent', '')}%")
+            pct = j.get("percent")
+            print(f"    [{time.strftime('%H:%M:%S')}] push job {job_id}: {status or '?'}"
+                  + (f" {pct}%" if pct not in (None, "") else "")
+                  + (f", result {result}" if result and result != "PEND" else "")
+                  + (f" - {j.get('details', '')[:120]}" if isinstance(j.get('details'), str) and j.get('details') else ""))
             if status == "FIN" or result in ("OK", "FAIL"):
                 return j
             if time.time() > deadline:

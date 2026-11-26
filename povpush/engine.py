@@ -237,6 +237,96 @@ def select_items(plan: list[Planned], patterns: list[str], with_deps: bool = Tru
     return [p for i, p in enumerate(plan) if i in keep], {plan[i].name for i in auto}, unmatched
 
 
+# --------------------------------------------------------------------------- run-log wording
+KIND_LABEL = {
+    "tag": "Tag", "address": "Address", "address_group": "Address group", "application_group": "App group",
+    "application_filter": "App filter", "hip_object": "HIP object", "hip_profile": "HIP profile",
+    "url_category": "Custom URL category", "anti_spyware_profile": "Anti-spyware profile",
+    "vulnerability_profile": "Vulnerability profile", "wildfire_av_profile": "WildFire/AV profile",
+    "url_access_profile": "URL filtering profile", "file_blocking_profile": "File blocking profile",
+    "dns_security_profile": "DNS security profile", "decryption_profile": "Decryption profile",
+    "data_filtering_profile": "Data filtering profile", "profile_group": "Profile group",
+    "security_rule": "Security rule", "decryption_rule": "Decryption rule",
+    "pab_custom_app": "Demo app", "pab_signin_rule": "Sign-in rule", "pab_access_rule": "Access & Data rule",
+    "pab_security_rule": "Browser Security rule", "pab_customization_rule": "Customization rule",
+}
+RULEBASE_LABEL = {"pab_signin_rule": "Sign-in", "pab_access_rule": "Access & Data Control",
+                  "pab_security_rule": "Browser Security", "pab_customization_rule": "Browser Customization"}
+
+
+def _l(v) -> str:
+    return ", ".join(map(str, v)) if isinstance(v, list) else str(v)
+
+
+def describe(p: "Planned") -> str:
+    """One line saying what an item does, for the run log."""
+    b = p.body
+    k = p.kind
+    if k == "security_rule":
+        prof = (b.get("profile_setting") or {}).get("group")
+        return (f"{b.get('action', '?').upper()}  users {_l(b.get('source_user', ['any']))} -> "
+                f"dest {_l(b.get('destination', ['any']))} | apps {_l(b.get('application', ['any']))} | "
+                f"URL cat {_l(b.get('category', ['any']))}" + (f" | profiles {_l(prof)}" if prof else ""))
+    if k == "decryption_rule":
+        return f"{b.get('action', '?').upper()}  URL cat {_l(b.get('category', ['any']))} | profile {b.get('profile', '-')}"
+    if k == "profile_group":
+        parts = [f"{x}={_l(v)}" for x, v in b.items() if x not in ("name", "description")]
+        return "bundles " + "; ".join(parts)
+    if k == "url_access_profile":
+        return " | ".join(f"{a} {len(b[a])} categories" for a in ("block", "continue", "alert", "allow") if b.get(a))
+    if k == "url_category":
+        return f"URL list: {_l(b.get('list', []))}"
+    if k == "address":
+        return f"IP {b.get('ip_netmask') or b.get('fqdn') or '?'}"
+    if k == "address_group":
+        return f"members {_l(b.get('static', []))}"
+    if k == "tag":
+        return f"colour {b.get('color', '-')}"
+    if k == "pab_custom_app":
+        return f"URLs {_l(b.get('urls', []))}"
+    if k in ("pab_security_rule", "pab_customization_rule"):
+        return "controls: " + ", ".join((b.get("controls") or {}).keys())
+    if k == "pab_access_rule":
+        apps = []
+        for seg, v in (b.get("applications") or {}).items():
+            if v.get("accessMode") == "specific":
+                apps += [str(x) for x in (v.get("specific") or {}).get("applicationIds", [])]
+            else:
+                apps.append(f"{seg}:{v.get('accessMode')}")
+        ctl = list((b.get("dataControls") or {}).keys()) + list((b.get("loginControls") or {}).keys())
+        return (f"access {(b.get('access') or {}).get('action', '?')} on {_l(apps)}"
+                + (f" | controls: {', '.join(ctl)}" if ctl else ""))
+    if k == "pab_signin_rule":
+        return f"sign-in {b.get('action', '?')}"
+    return b.get("description", "")
+
+
+def failure_hint(detail: str, kind: str) -> str:
+    d = detail.lower()
+    if "http 401" in d:
+        return "the token was rejected - check the client ID and secret."
+    if "http 403" in d:
+        return ("the service account lacks permission. Prisma Browser writes need the Superuser role; "
+                "SCM needs a role that can edit configuration.") 
+    if "http 404" in d and kind.startswith("pab_"):
+        return ("the Prisma Browser API returned 'not found' - the Policy API (Beta) may not be enabled on this "
+                "tenant, or there is no Prisma Browser license.")
+    if "http 404" in d:
+        return "the API path or folder was not found - check the folder name (e.g. 'Mobile Users')."
+    if "http 409" in d or "already exists" in d or "not unique" in d:
+        return "an item with this name exists elsewhere (another folder or snippet). Rename it or remove the other copy."
+    if "http 400" in d or "invalid" in d or "e016" in d:
+        return ("the tenant rejected a value - usually a referenced name that doesn't exist there "
+                "(zone, App-ID, URL category, profile, EDL). Check the names in the error above.")
+    if "http 5" in d:
+        return "a server error on the Palo Alto side - wait a minute and run again (existing items are skipped)."
+    if "does not exist" in d and "custom app" in d:
+        return "the demo app this rule targets was not created - see the Demo app lines above."
+    if "timed out" in d or "connection" in d:
+        return "network problem reaching the Palo Alto API from this machine."
+    return ""
+
+
 # --------------------------------------------------------------------------- results
 @dataclass
 class Result:
@@ -259,15 +349,35 @@ class Runner:
         self.continue_on_error = continue_on_error
         self.results: list[Result] = []
         self.refs: dict[str, str] = {}  # custom app name -> id
+        self.total = 0
 
-    def _log(self, r: Result):
+    def _log(self, r: Result, plan_item: "Planned | None" = None):
         self.results.append(r)
         icon = {"created": "+", "updated": "~", "exists": "=", "deleted": "-", "absent": " ",
                 "skipped": ".", "failed": "!", "would-create": "?"}.get(r.action, " ")
-        line = f"  [{icon}] {r.kind:<22} {r.name:<45} {r.action}"
-        if r.detail:
-            line += f"  ({r.detail})"
-        print(line)
+        verb = {
+            "created": "created",
+            "updated": "updated (overwritten with the pack version)",
+            "exists": "already on the tenant - left unchanged (tick 'Overwrite existing' to replace it)",
+            "deleted": "deleted",
+            "absent": "not on the tenant - nothing to delete",
+            "skipped": "skipped",
+            "failed": "FAILED",
+        }.get(r.action, r.action)
+        n = len(self.results)
+        prog = f"{n}/{self.total}" if self.total else str(n)
+        print(f"  [{icon}] ({prog}) {KIND_LABEL.get(r.kind, r.kind)}: {r.name} - {verb}")
+        if plan_item is not None and r.action in ("created", "updated"):
+            d = describe(plan_item)
+            if d:
+                print(f"        {d}")
+        if r.action == "failed":
+            print(f"        error: {r.detail}")
+            hint = failure_hint(r.detail, r.kind)
+            if hint:
+                print(f"        likely cause: {hint}")
+        elif r.detail:
+            print(f"        {r.detail}")
 
     # ---- preflight
     def preflight(self, order: list[str], cases: dict[str, UseCase], variables: dict) -> list[str]:
@@ -297,6 +407,7 @@ class Runner:
     # ---- apply
     def apply(self, plan: list[Planned]) -> dict[str, list[str]]:
         rule_ids: dict[str, list[str]] = {}
+        self.total = len(plan)
         for p in plan:
             try:
                 if p.is_pab:
@@ -306,7 +417,8 @@ class Runner:
                     if p.is_rule and obj_id:
                         rule_ids.setdefault(p.kind, []).append(obj_id)
             except ApiError as e:
-                self._log(Result(p.usecase, p.kind, p.name, "failed", str(e)))
+                self._log(Result(p.usecase, p.kind, p.name, "failed", str(e)
+                                 + (" (optional item - the rest continues)" if p.optional else "")))
                 if not self.continue_on_error and not p.optional:
                     raise
         return rule_ids
@@ -317,13 +429,14 @@ class Runner:
             oid = existing.get("id", "")
             if self.update:
                 self.scm.update(p.kind, oid, p.body, self.position)
-                self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid))
+                self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid), p)
             else:
-                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid))
+                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), p)
             return oid
         created = self.scm.create(p.kind, p.body, self.folder, self.position)
         oid = created.get("id", "")
-        self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=oid))
+        self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=oid,
+                         detail=f"in folder '{self.folder}'" + (f", {self.position}-rulebase" if p.is_rule else "")), p)
         return oid
 
     def resolve_refs(self, value: Any) -> Any:
@@ -347,12 +460,13 @@ class Runner:
             oid = existing.get("id", "")
             if self.update:
                 self.pab.update_app(oid, p.body)
-                self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid))
+                self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid), p)
             else:
-                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid))
+                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), p)
         else:
             oid = self.pab.create_app(p.body).get("id", "")
-            self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=oid))
+            self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=oid,
+                             detail=f"Prisma Browser > Applications, id {oid}"), p)
         self.refs[p.name] = oid
 
     def _apply_pab(self, p: Planned):
@@ -361,6 +475,7 @@ class Runner:
             return
         if p.kind == PAB_APP_KIND:
             return self._apply_pab_app(p)
+        orig = p  # keep app names (not IDs) for the run log
         p = Planned(p.usecase, p.kind, p.name, self.resolve_refs(p.body), p.optional, p.order)
         existing = self.pab.find(p.kind, p.name)
         if existing:
@@ -368,12 +483,14 @@ class Runner:
             if self.update:
                 body = {k: v for k, v in p.body.items() if k != "name"}
                 self.pab.update(p.kind, oid, body)
-                self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid))
+                self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid), orig)
             else:
-                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid))
+                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), orig)
             return
         created = self.pab.create(p.kind, p.body)
-        self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=created.get("id", "")))
+        self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=created.get("id", ""),
+                         detail=f"Prisma Browser > {RULEBASE_LABEL.get(p.kind, p.kind)} rulebase (draft), "
+                                f"mode {p.body.get('mode', '?')}"), orig)
 
     def existing_rule_ids(self, plan: list[Planned]) -> dict[str, list[str]]:
         """IDs of the plan's SCM rules that exist on the tenant, in plan order (for re-ordering after a
@@ -390,19 +507,28 @@ class Runner:
                 out.setdefault(p.kind, []).append(ex["id"])
         return out
 
-    def move_rules_to_top(self, rule_ids: dict[str, list[str]]):
+    def move_rules_to_top(self, rule_ids: dict[str, list[str]], names: dict[str, str] | None = None):
         """Move rules to the top of the pre-rulebase, preserving the order they appear in the packs."""
+        names = names or {}
         for kind, ids in rule_ids.items():
+            failed = 0
             for oid in reversed(ids):
                 try:
                     self.scm.move_rule(kind, oid, "top", self.position)
                 except ApiError as e:
-                    print(f"  [!] could not move {kind} {oid} to top: {e}")
-            print(f"  moved {len(ids)} {kind}(s) to top of {self.position}-rulebase in '{self.folder}'")
+                    failed += 1
+                    print(f"  [!] could not move {names.get(oid, oid)}: {e}")
+            print(f"  {KIND_LABEL.get(kind, kind)}s now at the top of the {self.position}-rulebase in "
+                  f"'{self.folder}', in this order:")
+            for i, oid in enumerate(ids, 1):
+                print(f"     {i:>2}. {names.get(oid, oid)}")
+            if failed:
+                print(f"  {failed} rule(s) could not be moved - check their position in SCM.")
 
     # ---- cleanup
     def cleanup(self, plan: list[Planned]):
         rank = {k: i for i, k in enumerate(CLEANUP_ORDER)}
+        self.total = len(plan)
         for p in sorted(plan, key=lambda x: rank.get(x.kind, 99)):
             try:
                 if p.is_pab:
@@ -423,6 +549,23 @@ class Runner:
                 self._log(Result(p.usecase, p.kind, p.name, "deleted" if existing else "absent"))
             except ApiError as e:
                 self._log(Result(p.usecase, p.kind, p.name, "failed", str(e)))
+
+    def summary_table(self) -> str:
+        acts = ["created", "updated", "exists", "deleted", "absent", "failed", "skipped"]
+        by: dict[str, dict[str, int]] = {}
+        for r in self.results:
+            by.setdefault(r.kind, {}).setdefault(r.action, 0)
+            by[r.kind][r.action] += 1
+        used = [a for a in acts if any(a in v for v in by.values())]
+        if not by:
+            return "  (nothing was processed)"
+        w = max(len(KIND_LABEL.get(k, k)) for k in by) + 2
+        lines = ["  " + "".ljust(w) + "".join(a.rjust(9) for a in used)]
+        for k, v in by.items():
+            lines.append("  " + KIND_LABEL.get(k, k).ljust(w) + "".join(str(v.get(a, "")).rjust(9) for a in used))
+        tot = {a: sum(v.get(a, 0) for v in by.values()) for a in used}
+        lines.append("  " + "Total".ljust(w) + "".join(str(tot[a]).rjust(9) for a in used))
+        return "\n".join(lines)
 
     def summary(self) -> dict[str, int]:
         out: dict[str, int] = {}
