@@ -1,5 +1,5 @@
 # Builds the toolkit image and publishes it to GitHub Container Registry (ghcr.io).
-#   push to main      -> ghcr.io/<owner>/<repo>:latest  and :sha-<short>
+#   push to main      -> ghcr.io/s-asadraza/<repo>:latest  and :sha-<short>
 #   tag v2.1.0        -> :2.1.0, :2.1, :latest
 #   pull request      -> tests + build only (nothing pushed)
 name: Build and publish image
