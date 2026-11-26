@@ -201,7 +201,7 @@ def test_end_to_end(tmp_path=None):
     sec_rules = {o["id"]: o["name"] for (p, f), objs in fake.store.items() if p.endswith("security-rules")
                  for o in objs.values()}
     first_moved = next(sec_rules[m[0]] for m in fake.moves if m[0] in sec_rules)
-    assert first_moved == "POV890-Internet-Allow-Inspected", first_moved  # TSG ..890 -> prefix POV890; moved first => ends lowest
+    assert first_moved == "Internet-Allow-Inspected-POV890", first_moved  # TSG ..890 -> suffix POV890; moved first => ends lowest
     # every POST for rules carried position=pre
     assert all(c[2].get("position") == "pre" for c in fake.calls if c[0] == "POST" and "rules" in c[1] and ":move" not in c[1]
                and c[1].startswith("/config"))
@@ -232,9 +232,9 @@ def test_browser():
     assert counts == {"_apps": 7, "sign-in": 1, "access-and-data": 14, "security": 9, "customization": 5}, counts
     assert fake.published == 1
     # controls the tenant isn't licensed for are left out, the rule is still created
-    dev = [r for r in fake.pab["security"].values() if r["name"].endswith("Sec-Device-APIs")][0]
+    dev = [r for r in fake.pab["security"].values() if r["name"].startswith("PAB-Sec-Device-APIs")][0]
     assert "localNetworkAccessRestrictions" not in dev["controls"] and "webUsbApi" in dev["controls"]
-    dl = [r for r in fake.pab["access-and-data"].values() if r["name"].endswith("DevTools-Downloads")][0]
+    dl = [r for r in fake.pab["access-and-data"].values() if r["name"].startswith("PAB-Sensitive-DevTools-Downloads")][0]
     assert "developerToolsOnWebPages" not in dl["dataControls"] and "fileProtection" in dl["dataControls"]
     assert not any(p.startswith("/config") for _, p, _ in fake.calls), "browser tool must not call SCM"
     # rule targets resolved to app IDs
@@ -261,35 +261,35 @@ def test_only_selection():
 
     fake = FakeTenant()
     # 1. one rule -> the rule + the tags it references, nothing else
-    rc = run(fake, ["apply", "-u", "all", "--only", "POV-Block-QUIC"] + common, None)
+    rc = run(fake, ["apply", "-u", "all", "--only", "Block-QUIC-POV"] + common, None)
     assert rc in (0, None), rc
-    assert objs(fake, "security-rules") == ["POV-Block-QUIC"], objs(fake, "security-rules")
-    assert sorted(objs(fake, "/tags")) == ["POV-Block", "POV-Demo"]
+    assert objs(fake, "security-rules") == ["Block-QUIC-POV"], objs(fake, "security-rules")
+    assert sorted(objs(fake, "/tags")) == ["Block-POV", "Demo-POV"]
     assert sum(len(v) for v in fake.store.values()) == 3
     # 2. a rule with a deep dependency chain (rule -> profile group -> URL profile -> custom categories)
-    rc = run(fake, ["apply", "-u", "all", "--only", "POV-DLP-Exfil-Channels"] + common, None)
-    assert "POV-DLP-Profile-Group" in objs(fake, "profile-groups")
-    assert "POV-URL-Filtering" in objs(fake, "url-access-profiles")
-    assert sorted(objs(fake, "url-categories")) == ["POV-Custom-Allow-List", "POV-Custom-Block-List"]
+    rc = run(fake, ["apply", "-u", "all", "--only", "DLP-Exfil-Channels-POV"] + common, None)
+    assert "DLP-Profile-Group-POV" in objs(fake, "profile-groups")
+    assert "URL-Filtering-POV" in objs(fake, "url-access-profiles")
+    assert sorted(objs(fake, "url-categories")) == ["Custom-Allow-List-POV", "Custom-Block-List-POV"]
     # 3. everything, then a partial re-push of the catch-all: ALL POV rules re-ordered, catch-all lowest
     run(fake, ["apply", "-u", "all"] + common, None)
     before = len(fake.moves)
-    run(fake, ["apply", "-u", "all", "--only", "POV-Internet-Allow-Inspected"] + common, None)
+    run(fake, ["apply", "-u", "all", "--only", "Internet-Allow-Inspected-POV"] + common, None)
     moved = fake.moves[before:]
     sec = {o["id"]: o["name"] for (p, f), v in fake.store.items() if p.endswith("security-rules") for o in v.values()}
     sec_moved = [sec[m[0]] for m in moved if m[0] in sec]
     assert len(sec_moved) == 10, sec_moved
-    assert sec_moved[0] == "POV-Internet-Allow-Inspected" and sec_moved[-1] == "POV-Block-Malicious-IPs", sec_moved
+    assert sec_moved[0] == "Internet-Allow-Inspected-POV" and sec_moved[-1] == "Block-Malicious-IPs-POV", sec_moved
     # 4. cleanup --only deletes exactly the pick, not the objects it uses
-    run(fake, ["cleanup", "-u", "all", "--only", "POV-Block-QUIC", "-y"], None)
-    assert "POV-Block-QUIC" not in objs(fake, "security-rules") and len(objs(fake, "security-rules")) == 9
-    assert sorted(objs(fake, "/tags")) == ["POV-Allow", "POV-Block", "POV-Demo"]
+    run(fake, ["cleanup", "-u", "all", "--only", "Block-QUIC-POV", "-y"], None)
+    assert "Block-QUIC-POV" not in objs(fake, "security-rules") and len(objs(fake, "security-rules")) == 9
+    assert sorted(objs(fake, "/tags")) == ["Allow-POV", "Block-POV", "Demo-POV"]
     # 5. Prisma Browser: one access rule + one security rule -> only the demo app it targets is created
     fb = FakeTenant()
-    rc = run(fb, ["apply", "-u", "all", "--only", "*GenAI-No-Paste,POV-PAB-Sec-Network"] + common, None, product="browser")
+    rc = run(fb, ["apply", "-u", "all", "--only", "*GenAI-No-Paste*,PAB-Sec-Network-POV"] + common, None, product="browser")
     counts = {k: len(v) for k, v in fb.pab.items() if v}
     assert counts == {"_apps": 1, "access-and-data": 1, "security": 1}, counts
-    assert list(fb.pab["_apps"].values())[0]["name"] == "POV-PAB-GenAI-Unsanctioned"
+    assert list(fb.pab["_apps"].values())[0]["name"] == "PAB-GenAI-Unsanctioned-POV"
     assert fb.published == 1
     # 6. a pattern that matches nothing fails cleanly
     assert run(FakeTenant(), ["apply", "-u", "all", "--only", "nope"] + common, None) not in (0, None)
@@ -342,7 +342,7 @@ def test_failure_blocks_push():
 
     def bad_render(v, vars_):
         r = orig(v, vars_)
-        if isinstance(r, dict) and r.get("name") == "FAIL-Custom-Block-List":
+        if isinstance(r, dict) and r.get("name") == "Custom-Block-List-FAIL":
             r["name"] = "FAIL-ME"
         return r
     eng.render = bad_render
@@ -378,7 +378,7 @@ def test_legacy_shared_folder_idempotent():
     try:
         r = Runner(ScmClient(TokenProvider("a", "b", "1")), None, "Shared")   # lookups here see nothing
         r.total = 1
-        r._apply_scm(Planned("baseline", "tag", "POV-Demo", {"name": "POV-Demo", "color": "Orange"}))
+        r._apply_scm(Planned("baseline", "tag", "Demo-POV", {"name": "Demo-POV", "color": "Orange"}))
     finally:
         auth.requests.Session = orig
     assert r.results[-1].action == "exists", r.results[-1]
@@ -409,7 +409,7 @@ def test_dlp_profiles():
     assert rc in (0, None), rc
     rules = list(fake.pab["access-and-data"].values())
     assert len(rules) == 16, len(rules)
-    masked = [r for r in rules if r["name"].endswith("Data-Masking")][0]
+    masked = [r for r in rules if r["name"].startswith("PAB-Sensitive-Data-Masking")][0]
     assert masked["dlp"] == {"profileId": "11995007"}, masked.get("dlp")
     print("OK - DLP profiles listed (paged) and applied to Prisma Browser rules")
 
@@ -428,7 +428,7 @@ def test_adem_and_endpoint_dlp():
         assert run(fake, ["apply", "-u", "all", "--push"] + common, None, product="adem") in (0, None)
     out = buf.getvalue()
     names = {o["name"] for (p, f), v in fake.store.items() for o in v.values()}
-    assert {"POV137-ADEM-Agent-Service", "POV137-ADEM-Network-Tests", "POV137-ADEM-No-Decrypt"} <= names, names
+    assert {"ADEM-Agent-Service-POV137", "ADEM-Network-Tests-POV137", "ADEM-No-Decrypt-POV137"} <= names, names
     assert "Manual steps in SCM" in out and "Enable Self-Serve notifications" in out
     assert fake.pushed and fake.pushed[-1]["folders"] == ["Mobile Users", "Remote Networks"]
 
@@ -443,10 +443,10 @@ def test_adem_and_endpoint_dlp():
     assert rc in (0, None), buf.getvalue()[-1500:]
     pols = {p["name"]: p for p in fake.edlp.values()}
     assert len(pols) == 5, list(pols)
-    usb = pols["POV137-EDLP-DIM-USB"]
+    usb = pols["EDLP-DIM-USB-POV137"]
     assert usb["policyType"] == "DATA_IN_MOTION" and usb["peripheralType"] == "USB" and usb["action"] == "BLOCK"
-    assert usb["dataProfileId"] == "11995007" and usb["endUserCoaching"]["templateName"] == "POV137-EDLP-Block"
-    assert pols["POV137-EDLP-Allow-USB-Approved"]["userScope"] == {"type": "SELECTED", "userGroups": ["IT-Admins"]}
+    assert usb["dataProfileId"] == "11995007" and usb["endUserCoaching"]["templateName"] == "EDLP-Block-POV137"
+    assert pols["EDLP-Allow-USB-Approved-POV137"]["userScope"] == {"type": "SELECTED", "userGroups": ["IT-Admins"]}
     assert "Push Policies" in buf.getvalue()
     with redirect_stdout(io.StringIO()):
         assert run(fake, ["inspect"], None, product="edlp") in (0, None)
@@ -469,7 +469,7 @@ def test_every_allow_rule_scans_for_malware():
             if p.kind == "security_rule" and b.get("action") == "allow":
                 g = (b.get("profile_setting") or {}).get("group") or []
                 assert g and groups.get(g[0], {}).get("virus_and_wildfire_analysis"), f"{key}: {b['name']} has no AV/WildFire"
-            if p.kind == "pab_access_rule" and p.name.endswith("Scan-Off-Contrast"):
+            if p.kind == "pab_access_rule" and p.name.startswith("PAB-Scan-Off-Contrast"):
                 assert "maliciousFileProtection" not in (b.get("dataControls") or {}), "contrast rule must not scan"
                 continue
             if p.kind == "pab_access_rule" and isinstance(b.get("dlp"), dict) and b["dlp"].get("profileId"):
@@ -477,7 +477,7 @@ def test_every_allow_rule_scans_for_malware():
             if p.kind == "pab_access_rule" and (b.get("access") or {}).get("action", "allow") != "block":
                 dc = b.get("dataControls") or {}
                 assert "maliciousFileProtection" in dc and "livePageScanning" in dc, f"{b['name']} does not scan"
-            assert not p.name.endswith("Malware-Scanning"), "separate scanning rule should be gone"
+            assert not p.name.startswith("PAB-Malware-Scanning"), "separate scanning rule should be gone"
     cases = load_usecases(cli.PRODUCTS["browser"].packs_dir)
     order = resolve_order(["all"], cases)
     plan = build_plan(order, cases, merged_variables(order, cases, {"pab_dlp": {"profileId": "11995052"}}),
@@ -487,6 +487,25 @@ def test_every_allow_rule_scans_for_malware():
             assert "maliciousFileProtection" not in (p.body.get("dataControls") or {}), p.name
     print("OK - every allow rule (Prisma Access, ADEM, Prisma Browser) scans for malware, except the PB contrast rule"
           " and DLP-profile rules")
+
+
+def test_suffix_naming_and_legacy_cleanup():
+    """Names are <name>-<prefix>; Cleanup also removes items still named the old way (<prefix>-<name>)."""
+    import os
+    os.environ.update(SCM_TSG_ID="1100487137", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    fake = FakeTenant()
+    common = ["--report-dir", "/tmp/povpush-test", "-y"]
+    assert run(fake, ["apply", "-u", "baseline"] + common, None) in (0, None)
+    names = {o["name"] for v in fake.store.values() for o in v.values()}
+    assert "Demo-POV137" in names and "BP-Profile-Group-POV137" in names, names
+    # an old-style item left from an earlier version
+    tags = [k for k in fake.store if k[0].endswith("/tags")][0]
+    lid = str(uuid.uuid4())
+    fake.store[tags][lid] = {"id": lid, "name": "POV137-Demo", "folder": "Prisma Access"}
+    assert run(fake, ["cleanup", "-u", "baseline", "-y"], None) in (0, None)
+    left = {o["name"] for v in fake.store.values() for o in v.values()}
+    assert not left, left
+    print("OK - names end with the tenant suffix; cleanup also removes old prefix-style names")
 
 
 def test_browser_rule_order():
@@ -507,7 +526,7 @@ def test_browser_rule_order():
         got = [r["name"] for r in fake.pab[ptype].values()]
         assert got == want, f"{ptype}: tenant order {got[:3]}... != pack order {want[:3]}..."
     acc = [r["name"] for r in fake.pab["access-and-data"].values()]
-    assert acc[-1].endswith("Social-Login-Restrict") and acc.index("POV-PAB-Block-Site") < acc.index(acc[-1])
+    assert acc[-1].startswith("PAB-Social-Login-Restrict") and acc.index("PAB-Block-Site-POV") < acc.index(acc[-1])
     print("OK - Prisma Browser rules land in pack order (catch-all last) despite insert-at-top")
 
 
@@ -521,5 +540,6 @@ if __name__ == "__main__":
     test_adem_and_endpoint_dlp()
     test_every_allow_rule_scans_for_malware()
     test_browser_rule_order()
+    test_suffix_naming_and_legacy_cleanup()
     test_tsg_from_client_id()
     test_failure_blocks_push()

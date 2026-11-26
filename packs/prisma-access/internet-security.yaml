@@ -15,16 +15,16 @@ variables:
 objects:
   - kind: application_filter
     optional: true
-    body: {name: "${prefix}-AppFilter-Proxies", subcategory: ["proxy"]}
+    body: {name: "AppFilter-Proxies-${prefix}", subcategory: ["proxy"]}
   - kind: application_filter
     optional: true
-    body: {name: "${prefix}-AppFilter-P2P", technology: ["peer-to-peer"]}
+    body: {name: "AppFilter-P2P-${prefix}", technology: ["peer-to-peer"]}
 
   - kind: security_rule
     order: 100
     optional: true
     body:
-      name: "${prefix}-Block-Malicious-IPs"
+      name: "Block-Malicious-IPs-${prefix}"
       description: "Drop traffic to PANW high-risk, known-malicious and bulletproof hosting IP feeds"
       from: "${zone_from}"
       to: "${zone_to}"
@@ -36,13 +36,13 @@ objects:
       category: ["any"]
       action: drop
       log_end: true
-      tag: ["${prefix}-Demo", "${prefix}-Block"]
+      tag: ["Demo-${prefix}", "Block-${prefix}"]
 
   - kind: security_rule
     order: 110
     optional: true
     body:
-      name: "${prefix}-Block-Evasive-Apps"
+      name: "Block-Evasive-Apps-${prefix}"
       description: "Block anonymizers/proxies and peer-to-peer applications"
       from: "${zone_from}"
       to: "${zone_to}"
@@ -50,16 +50,16 @@ objects:
       source_user: "${internet_users}"
       destination: ["any"]
       service: [application-default]
-      application: ["${prefix}-AppFilter-Proxies", "${prefix}-AppFilter-P2P"]
+      application: ["AppFilter-Proxies-${prefix}", "AppFilter-P2P-${prefix}"]
       category: ["any"]
       action: deny
       log_end: true
-      tag: ["${prefix}-Demo", "${prefix}-Block"]
+      tag: ["Demo-${prefix}", "Block-${prefix}"]
 
   - kind: security_rule
     order: 120
     body:
-      name: "${prefix}-Block-QUIC"
+      name: "Block-QUIC-${prefix}"
       description: "Force browsers to fall back to TLS so traffic can be decrypted and inspected"
       from: "${zone_from}"
       to: "${zone_to}"
@@ -71,12 +71,12 @@ objects:
       category: ["any"]
       action: deny
       log_end: true
-      tag: ["${prefix}-Demo", "${prefix}-Block"]
+      tag: ["Demo-${prefix}", "Block-${prefix}"]
 
   - kind: security_rule
     order: 900
     body:
-      name: "${prefix}-Internet-Allow-Inspected"
+      name: "Internet-Allow-Inspected-${prefix}"
       description: "Catch-all internet access with full best-practice threat inspection"
       from: "${zone_from}"
       to: "${zone_to}"
@@ -87,15 +87,15 @@ objects:
       application: ["any"]
       category: ["any"]
       action: allow
-      profile_setting: {group: ["${prefix}-BP-Profile-Group"]}
+      profile_setting: {group: ["BP-Profile-Group-${prefix}"]}
       log_end: true
-      tag: ["${prefix}-Demo", "${prefix}-Allow"]
+      tag: ["Demo-${prefix}", "Allow-${prefix}"]
 
 demo:
   - show: Malware download is blocked by Advanced Threat Prevention / WildFire
     how: From a connected GlobalProtect client, download the EICAR test file from https://secure.eicar.org/eicar.com.txt (needs decryption) or http://www.eicar.org
     expect: Download is reset; a threat log entry appears
-    where: Activity > Log Viewer > Threat (filter rule = ${prefix}-Internet-Allow-Inspected)
+    where: Activity > Log Viewer > Threat (filter rule = Internet-Allow-Inspected-${prefix})
   - show: URL Filtering block page on a malicious category
     how: Browse to http://urlfiltering.paloaltonetworks.com/test-malware and /test-phishing
     expect: Prisma Access block page
@@ -105,10 +105,10 @@ demo:
     expect: Continue page; user can proceed and the decision is logged
   - show: Customer-defined block list
     how: Browse to one of ${demo_blocked_urls}
-    expect: Block page referencing ${prefix}-Custom-Block-List
+    expect: Block page referencing Custom-Block-List-${prefix}
   - show: DNS Security sinkhole / C2 detection
     how: Run nslookup test-c2.testpanw.com and test-malware.testpanw.com from the endpoint
     expect: Query is sinkholed; DNS Security entry in threat log
   - show: Evasive app control
     how: Try to start a BitTorrent client or a web proxy (e.g. hide.me)
-    expect: Traffic denied by ${prefix}-Block-Evasive-Apps
+    expect: Traffic denied by Block-Evasive-Apps-${prefix}

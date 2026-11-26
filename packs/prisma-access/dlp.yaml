@@ -30,19 +30,19 @@ requires:
 objects:
   - kind: profile_group
     body:
-      name: "${prefix}-DLP-Profile-Group"
+      name: "DLP-Profile-Group-${prefix}"
       spyware: ["${bp_spyware}"]
       vulnerability: ["${bp_vulnerability}"]
       virus_and_wildfire_analysis: ["${bp_wildfire_av}"]
       file_blocking: ["${bp_file_blocking}"]
       dns_security: ["${bp_dns_security}"]
-      url_filtering: ["${prefix}-URL-Filtering"]
+      url_filtering: ["URL-Filtering-${prefix}"]
       data_filtering: "${dlp_data_profiles}"
 
   - kind: security_rule
     order: 400
     body:
-      name: "${prefix}-DLP-Exfil-Channels"
+      name: "DLP-Exfil-Channels-${prefix}"
       description: "Inspect uploads to cloud storage, webmail and GenAI with Enterprise DLP"
       from: ["any"]
       to: ["any"]
@@ -53,9 +53,9 @@ objects:
       application: ["any"]
       category: "${dlp_categories}"
       action: allow
-      profile_setting: {group: ["${prefix}-DLP-Profile-Group"]}
+      profile_setting: {group: ["DLP-Profile-Group-${prefix}"]}
       log_end: true
-      tag: ["${prefix}-Demo", "${prefix}-Allow"]
+      tag: ["Demo-${prefix}", "Allow-${prefix}"]
 
 demo:
   - show: Upload of sensitive data is detected/blocked

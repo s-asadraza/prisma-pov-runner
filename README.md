@@ -35,11 +35,12 @@ Commands (both tools): `list`, `show <pack>`, `plan [--check] [--output json]`, 
 
 ### Object names
 
-Every object and rule is named `<prefix>-...`. The prefix defaults to **POV + the last 3 characters of the
-tenant's TSG ID** (TSG 1100487137 -> `POV137-Block-QUIC`), so POV items are unique to the tenant and can't
-collide with the customer's own objects. Override it with the `prefix` variable (GUI Variables tab,
+Every object and rule is named `...-<suffix>`. The suffix defaults to **POV + the last 3 characters of the
+tenant's TSG ID** (TSG 1100487137 -> `Block-QUIC-POV137`), so POV items are unique to the tenant and can't
+collide with the customer's own objects. Cleanup also removes items still named the older way
+(`POV137-Block-QUIC`). Override it with the `prefix` variable (GUI Variables tab,
 `--var prefix=ACME`, or `variables: {prefix: ACME}` in tenants.yaml). Cleanup finds items by name, so run it
-with the same prefix the items were created with.
+with the same suffix the items were created with.
 
 ### Push vs Push and commit (GUI)
 
@@ -59,9 +60,9 @@ picked rule needs (profile groups, URL profiles, custom categories, tags, demo a
 and marked **required**. CLI: `--only` with names, comma separated, `*` wildcards:
 
 ```bash
-python prisma_access.py  apply -t acme-pov -u all --only POV137-DLP-Exfil-Channels --push
-python prisma_browser.py apply -t acme-pov -u all --only "POV137-PAB-GenAI-*,POV137-PAB-Sec-Network"
-python prisma_access.py  cleanup -t acme-pov -u all --only POV137-Block-QUIC   # deletes only that rule
+python prisma_access.py  apply -t acme-pov -u all --only DLP-Exfil-Channels-POV137 --push
+python prisma_browser.py apply -t acme-pov -u all --only "PAB-GenAI-*,PAB-Sec-Network-POV137"
+python prisma_access.py  cleanup -t acme-pov -u all --only Block-QUIC-POV137   # deletes only that rule
 ```
 
 A partial Prisma Access push re-orders all POV rules already on the tenant, so a single rule never lands
@@ -89,7 +90,7 @@ ADEM (`packs/adem/`, `prisma_adem.py`, GUI tab **ADEM**) - pushed through SCM li
 | Pack | What it does |
 |---|---|
 | service | FQDN objects for the ADEM service, an allow rule for agent registration/upload, and a no-decrypt rule (ADEM uses certificate auth) - at the top of the rulebase |
-| synthetic-tests | allow rules for ADEM path tests (ping, traceroute, ICMP) and web tests to the app test targets, tagged `<prefix>-ADEM` |
+| synthetic-tests | allow rules for ADEM path tests (ping, traceroute, ICMP) and web tests to the app test targets, tagged `ADEM-<suffix>` |
 | app-tests | guided: best-practice app tests (M365, Teams and Zoom split-tunnelled, Salesforce, Google, one private app) |
 | self-serve | guided: End User Coaching brand profile and ADEM Self-Serve notifications (CPU, memory, Wi-Fi, internet outage) for the POV group, with message text |
 

@@ -16,7 +16,7 @@ objects:
     order: 10
     when: edlp_usb_approved_groups
     body:
-      name: "${prefix}-EDLP-Allow-USB-Approved"
+      name: "EDLP-Allow-USB-Approved-${prefix}"
       description: "Approved group may use USB storage (content still inspected by the data-in-motion rules)"
       rule_type: peripheral_control
       peripheral: usb
@@ -28,7 +28,7 @@ objects:
     order: 90
     when: edlp_block_all_usb
     body:
-      name: "${prefix}-EDLP-Block-USB"
+      name: "EDLP-Block-USB-${prefix}"
       description: "Block USB storage for everyone else - write access revoked, user is notified"
       rule_type: peripheral_control
       peripheral: usb

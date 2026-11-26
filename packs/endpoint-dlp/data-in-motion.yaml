@@ -18,7 +18,7 @@ objects:
     order: 30
     when: edlp_data_profile
     body:
-      name: "${prefix}-EDLP-DIM-USB"
+      name: "EDLP-DIM-USB-${prefix}"
       description: "Block sensitive files copied to USB storage; other files are allowed"
       rule_type: data_in_motion
       peripheral: usb
@@ -32,7 +32,7 @@ objects:
     order: 31
     when: edlp_data_profile
     body:
-      name: "${prefix}-EDLP-DIM-Print"
+      name: "EDLP-DIM-Print-${prefix}"
       description: "Block printing of sensitive documents"
       rule_type: data_in_motion
       peripheral: printer
@@ -46,7 +46,7 @@ objects:
     order: 32
     when: edlp_data_profile
     body:
-      name: "${prefix}-EDLP-DIM-Network-Share"
+      name: "EDLP-DIM-Network-Share-${prefix}"
       description: "Alert (coach) on sensitive files copied to network shares - allowed and logged"
       rule_type: data_in_motion
       peripheral: network_share

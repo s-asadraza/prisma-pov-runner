@@ -708,33 +708,45 @@ class Runner:
                 print(f"  {failed} rule(s) could not be moved - check their position in SCM.")
 
     # ---- cleanup
-    def cleanup(self, plan: list[Planned]):
+    def _delete_named(self, p: Planned, name: str):
+        """Delete one item by name; returns the deleted object or None."""
+        if p.is_edlp:
+            existing = self.edlp.find(p.kind, name) if self.edlp else None
+            if existing:
+                self.edlp.delete(p.kind, str(existing["id"]))
+        elif p.is_pab:
+            if not self.pab:
+                return None
+            if p.kind == PAB_APP_KIND:
+                existing = self.pab.find_app(name)
+                if existing:
+                    self.pab.delete_app(existing["id"])
+            else:
+                existing = self.pab.find(p.kind, name)
+                if existing:
+                    self.pab.delete(p.kind, existing["id"])
+        else:
+            existing = self.scm.find(p.kind, name, self.folder, self.position)
+            if existing:
+                self.scm.delete(p.kind, existing["id"])
+        return existing
+
+    def cleanup(self, plan: list[Planned], prefix: str | None = None):
+        """Delete what the packs define. With `prefix`, items still named the old way (<prefix>-<name>, before
+        names moved to <name>-<prefix>) are deleted too."""
         rank = {k: i for i, k in enumerate(CLEANUP_ORDER)}
         self.total = len(plan)
         for p in sorted(plan, key=lambda x: rank.get(x.kind, 99)):
-            try:
-                if p.is_edlp:
-                    existing = self.edlp.find(p.kind, p.name) if self.edlp else None
-                    if existing:
-                        self.edlp.delete(p.kind, str(existing["id"]))
-                elif p.is_pab:
-                    if not self.pab:
-                        continue
-                    if p.kind == PAB_APP_KIND:
-                        existing = self.pab.find_app(p.name)
-                        if existing:
-                            self.pab.delete_app(existing["id"])
-                    else:
-                        existing = self.pab.find(p.kind, p.name)
-                        if existing:
-                            self.pab.delete(p.kind, existing["id"])
-                else:
-                    existing = self.scm.find(p.kind, p.name, self.folder, self.position)
-                    if existing:
-                        self.scm.delete(p.kind, existing["id"])
-                self._log(Result(p.usecase, p.kind, p.name, "deleted" if existing else "absent"))
-            except ApiError as e:
-                self._log(Result(p.usecase, p.kind, p.name, "failed", str(e)))
+            names = [p.name]
+            if prefix and p.name.endswith(f"-{prefix}"):
+                names.append(f"{prefix}-{p.name[:-len(prefix) - 1]}")
+            for name in names:
+                try:
+                    existing = self._delete_named(p, name)
+                    if existing or name == p.name:
+                        self._log(Result(p.usecase, p.kind, name, "deleted" if existing else "absent"))
+                except ApiError as e:
+                    self._log(Result(p.usecase, p.kind, name, "failed", str(e)))
 
     def summary_table(self) -> str:
         acts = ["created", "updated", "exists", "deleted", "absent", "failed", "skipped"]

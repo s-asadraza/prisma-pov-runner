@@ -18,7 +18,7 @@ objects:
   - kind: pab_security_rule
     order: 100
     body:
-      name: "${prefix}-PAB-Sec-Extensions"
+      name: "PAB-Sec-Extensions-${prefix}"
       description: "Block risky extensions, dev-mode extensions and dangerous extension permissions"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -33,7 +33,7 @@ objects:
   - kind: pab_security_rule
     order: 110
     body:
-      name: "${prefix}-PAB-Sec-Web-Protection"
+      name: "PAB-Sec-Web-Protection-${prefix}"
       description: "Force HTTPS, block SSL-error and mixed-content pages, basic auth over HTTP, popups and notifications"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -49,7 +49,7 @@ objects:
   - kind: pab_security_rule
     order: 120
     body:
-      name: "${prefix}-PAB-Sec-Device-APIs"
+      name: "PAB-Sec-Device-APIs-${prefix}"
       description: "Block web access to USB, Bluetooth, serial, HID and sensors; restrict local network access"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -66,7 +66,7 @@ objects:
   - kind: pab_security_rule
     order: 130
     body:
-      name: "${prefix}-PAB-Sec-Exploit-Mitigation"
+      name: "PAB-Sec-Exploit-Mitigation-${prefix}"
       description: "Reduce attack surface: no JIT, strict site isolation, self-protection, protected profile"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -82,7 +82,7 @@ objects:
   - kind: pab_security_rule
     order: 140
     body:
-      name: "${prefix}-PAB-Sec-Session-Trust"
+      name: "PAB-Sec-Session-Trust-${prefix}"
       description: "Session lifetime and re-auth, cookie theft protection, hardware-bound keys, device limit"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -96,7 +96,7 @@ objects:
   - kind: pab_security_rule
     order: 150
     body:
-      name: "${prefix}-PAB-Sec-Browser-Lock-PIN"
+      name: "PAB-Sec-Browser-Lock-PIN-${prefix}"
       description: "Lock the browser when idle; unlock with a 6-digit PIN"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -107,7 +107,7 @@ objects:
   - kind: pab_security_rule
     order: 160
     body:
-      name: "${prefix}-PAB-Sec-Credentials-Privacy"
+      name: "PAB-Sec-Credentials-Privacy-${prefix}"
       description: "Keylogging protection, MFA-protected password manager, no card autofill, no history deletion"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -122,7 +122,7 @@ objects:
   - kind: pab_security_rule
     order: 170
     body:
-      name: "${prefix}-PAB-Sec-Network"
+      name: "PAB-Sec-Network-${prefix}"
       description: "Block WebRTC except meeting apps, block QUIC and browser DoH so traffic stays inspectable"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -134,7 +134,7 @@ objects:
   - kind: pab_security_rule
     order: 180
     body:
-      name: "${prefix}-PAB-Sec-External-Apps"
+      name: "PAB-Sec-External-Apps-${prefix}"
       description: "Ask before launching external applications"
       mode: "${pab_mode}"
       scope: "${pab_scope}"

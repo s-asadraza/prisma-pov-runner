@@ -18,7 +18,7 @@ variables:
 objects:
   - kind: url_category
     body:
-      name: "${prefix}-ADEM-Test-Targets"
+      name: "ADEM-Test-Targets-${prefix}"
       type: URL List
       description: "Targets of the POV ADEM app tests"
       list: "${adem_test_targets}"
@@ -26,7 +26,7 @@ objects:
   - kind: security_rule
     order: 6
     body:
-      name: "${prefix}-ADEM-Network-Tests"
+      name: "ADEM-Network-Tests-${prefix}"
       description: "ADEM path tests: ICMP ping and traceroute from the agent to any test target"
       from: ["any"]
       to: ["any"]
@@ -37,14 +37,14 @@ objects:
       application: [ping, traceroute, icmp]
       category: ["any"]
       action: allow
-      profile_setting: {group: ["${prefix}-ADEM-Profile-Group"]}
+      profile_setting: {group: ["ADEM-Profile-Group-${prefix}"]}
       log_end: true
-      tag: ["${prefix}-ADEM"]
+      tag: ["ADEM-${prefix}"]
 
   - kind: security_rule
     order: 7
     body:
-      name: "${prefix}-ADEM-Web-Tests"
+      name: "ADEM-Web-Tests-${prefix}"
       description: "ADEM web tests (HTTP/HTTPS) to the POV app test targets"
       from: ["any"]
       to: ["any"]
@@ -53,16 +53,16 @@ objects:
       destination: ["any"]
       service: [application-default]
       application: [ssl, web-browsing]
-      category: ["${prefix}-ADEM-Test-Targets"]
+      category: ["ADEM-Test-Targets-${prefix}"]
       action: allow
-      profile_setting: {group: ["${prefix}-ADEM-Profile-Group"]}
+      profile_setting: {group: ["ADEM-Profile-Group-${prefix}"]}
       log_end: true
-      tag: ["${prefix}-ADEM"]
+      tag: ["ADEM-${prefix}"]
 
 demo:
   - show: Hop-by-hop path from the endpoint
     how: Insights > Application Experience > pick an app test > a user > Network path
     expect: Every segment (device, Wi-Fi, local network, ISP, Prisma Access, app) has a score
   - show: Synthetic traffic is identifiable
-    how: Log Viewer, filter on tag ${prefix}-ADEM
+    how: Log Viewer, filter on tag ADEM-${prefix}
     expect: ping/traceroute and ssl to the test targets, allowed by the ADEM rules

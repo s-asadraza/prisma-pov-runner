@@ -26,21 +26,21 @@ requires:
 
 objects:
   - kind: tag
-    body: {name: "${prefix}-Demo", color: Orange, comments: "Created by POV policy pusher"}
+    body: {name: "Demo-${prefix}", color: Orange, comments: "Created by POV policy pusher"}
   - kind: tag
-    body: {name: "${prefix}-Block", color: Red, comments: "POV block rules"}
+    body: {name: "Block-${prefix}", color: Red, comments: "POV block rules"}
   - kind: tag
-    body: {name: "${prefix}-Allow", color: Green, comments: "POV allow rules"}
+    body: {name: "Allow-${prefix}", color: Green, comments: "POV allow rules"}
 
   - kind: url_category
     body:
-      name: "${prefix}-Custom-Block-List"
+      name: "Custom-Block-List-${prefix}"
       type: URL List
       description: "Customer-specified sites blocked for the POV demo"
       list: "${demo_blocked_urls}"
   - kind: url_category
     body:
-      name: "${prefix}-Custom-Allow-List"
+      name: "Custom-Allow-List-${prefix}"
       type: URL List
       description: "Sanctioned sites that are always allowed"
       list: "${demo_allowed_urls}"
@@ -50,16 +50,16 @@ objects:
   # alert (log) on everything else for full visibility, inline cloud categorization on.
   - kind: url_access_profile
     body:
-      name: "${prefix}-URL-Filtering"
+      name: "URL-Filtering-${prefix}"
       description: "POV best-practice URL Filtering"
       cloud_inline_cat: true
       local_inline_cat: true
       log_http_hdr_referer: true
       log_http_hdr_user_agent: true
       log_http_hdr_xff: true
-      allow: ["${prefix}-Custom-Allow-List"]
+      allow: ["Custom-Allow-List-${prefix}"]
       block:
-        - "${prefix}-Custom-Block-List"
+        - "Custom-Block-List-${prefix}"
         - command-and-control
         - malware
         - phishing
@@ -114,12 +114,12 @@ objects:
 
   - kind: profile_group
     body:
-      name: "${prefix}-BP-Profile-Group"
+      name: "BP-Profile-Group-${prefix}"
       spyware: ["${bp_spyware}"]
       vulnerability: ["${bp_vulnerability}"]
       virus_and_wildfire_analysis: ["${bp_wildfire_av}"]
       file_blocking: ["${bp_file_blocking}"]
       dns_security: ["${bp_dns_security}"]
-      url_filtering: ["${prefix}-URL-Filtering"]
+      url_filtering: ["URL-Filtering-${prefix}"]
 
 demo: []

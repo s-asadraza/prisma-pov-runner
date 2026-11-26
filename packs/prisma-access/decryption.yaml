@@ -20,7 +20,7 @@ objects:
   - kind: decryption_rule
     order: 100
     body:
-      name: "${prefix}-No-Decrypt-Privacy"
+      name: "No-Decrypt-Privacy-${prefix}"
       description: "Do not decrypt privacy-sensitive categories (best practice)"
       action: no-decrypt
       from: ["any"]
@@ -34,12 +34,12 @@ objects:
       profile: "${bp_decryption}"
       log_success: true
       log_fail: true
-      tag: ["${prefix}-Demo"]
+      tag: ["Demo-${prefix}"]
 
   - kind: decryption_rule
     order: 900
     body:
-      name: "${prefix}-Decrypt-Web"
+      name: "Decrypt-Web-${prefix}"
       description: "Decrypt all other outbound web traffic"
       action: decrypt
       from: ["any"]
@@ -53,16 +53,16 @@ objects:
       profile: "${bp_decryption}"
       log_success: true
       log_fail: true
-      tag: ["${prefix}-Demo"]
+      tag: ["Demo-${prefix}"]
 
 demo:
   - show: Traffic is decrypted and inspected
     how: Browse to https://www.google.com and view the certificate in the browser
     expect: Issuer is the Prisma Access Forward Trust CA
-    where: Log Viewer > Decryption (rule ${prefix}-Decrypt-Web)
+    where: Log Viewer > Decryption (rule Decrypt-Web-${prefix})
   - show: Privacy categories are not decrypted
     how: Browse to a bank website
-    expect: Original site certificate; decryption log shows no-decrypt by ${prefix}-No-Decrypt-Privacy
+    expect: Original site certificate; decryption log shows no-decrypt by No-Decrypt-Privacy-${prefix}
   - show: Threats inside HTTPS are now caught
     how: Download https://secure.eicar.org/eicar.com.txt
     expect: Blocked by the antivirus/WildFire profile

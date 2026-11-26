@@ -13,8 +13,8 @@ prerequisites:
 variables:
   company_name: "ACME IT"
   helpdesk_contact: "helpdesk@acme.example"
-  edlp_block_template: "${prefix}-EDLP-Block"
-  edlp_alert_template: "${prefix}-EDLP-Coach"
+  edlp_block_template: "EDLP-Block-${prefix}"
+  edlp_alert_template: "EDLP-Coach-${prefix}"
 
 checklist:
   - title: Brand profile (shared with ADEM notifications)
@@ -42,7 +42,7 @@ checklist:
 
 demo:
   - show: Branded block notification
-    how: Copy a file with test credit-card numbers to a USB stick (rule ${prefix}-EDLP-DIM-USB)
+    how: Copy a file with test credit-card numbers to a USB stick (rule EDLP-DIM-USB-${prefix})
     expect: Copy is stopped; the '${edlp_block_template}' pop-up names the file and the policy
   - show: Coaching without blocking
     how: Copy the same file to the network share (monitor-mode rule)

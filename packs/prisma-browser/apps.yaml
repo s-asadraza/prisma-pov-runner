@@ -25,37 +25,37 @@ objects:
   - kind: pab_custom_app
     when: pab_scan_contrast
     body:
-      name: "${prefix}-PAB-Scan-Off-Test"
+      name: "PAB-Scan-Off-Test-${prefix}"
       description: "Contrast site for the malware-scanning demo: the only place scanning is turned off"
       urls: "${noscan_test_urls}"
   - kind: pab_custom_app
     body:
-      name: "${prefix}-PAB-Sensitive-App"
+      name: "PAB-Sensitive-App-${prefix}"
       description: "Stand-in for a sensitive business app (CRM/HR/finance). Override sensitive_app_urls."
       urls: "${sensitive_app_urls}"
   - kind: pab_custom_app
     body:
-      name: "${prefix}-PAB-Personal-Storage"
+      name: "PAB-Personal-Storage-${prefix}"
       description: "Personal file sharing / storage sites"
       urls: "${personal_storage_urls}"
   - kind: pab_custom_app
     body:
-      name: "${prefix}-PAB-Social-Media"
+      name: "PAB-Social-Media-${prefix}"
       description: "Social networks - read-only demo"
       urls: "${social_media_urls}"
   - kind: pab_custom_app
     body:
-      name: "${prefix}-PAB-GenAI-Unsanctioned"
+      name: "PAB-GenAI-Unsanctioned-${prefix}"
       description: "Generative AI tools not approved by the company"
       urls: "${genai_unsanctioned_urls}"
   - kind: pab_custom_app
     body:
-      name: "${prefix}-PAB-Blocked-Site"
+      name: "PAB-Blocked-Site-${prefix}"
       description: "Site blocked for the demo"
       urls: "${blocked_site_urls}"
   - kind: pab_custom_app
     body:
-      name: "${prefix}-PAB-Header-Test"
+      name: "PAB-Header-Test-${prefix}"
       description: "Echo site used to prove custom headers / user agent"
       urls: "${header_test_urls}"
 

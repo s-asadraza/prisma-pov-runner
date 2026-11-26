@@ -21,25 +21,25 @@ variables:
 
 objects:
   - kind: address
-    body: {name: "${prefix}-Private-Web-App", ip_netmask: "${private_web_app_ip}", tag: ["${prefix}-Demo"]}
+    body: {name: "Private-Web-App-${prefix}", ip_netmask: "${private_web_app_ip}", tag: ["Demo-${prefix}"]}
   - kind: address
-    body: {name: "${prefix}-Private-SSH-Host", ip_netmask: "${private_ssh_app_ip}", tag: ["${prefix}-Demo"]}
+    body: {name: "Private-SSH-Host-${prefix}", ip_netmask: "${private_ssh_app_ip}", tag: ["Demo-${prefix}"]}
   - kind: address
-    body: {name: "${prefix}-RFC1918-10", ip_netmask: 10.0.0.0/8}
+    body: {name: "RFC1918-10-${prefix}", ip_netmask: 10.0.0.0/8}
   - kind: address
-    body: {name: "${prefix}-RFC1918-172", ip_netmask: 172.16.0.0/12}
+    body: {name: "RFC1918-172-${prefix}", ip_netmask: 172.16.0.0/12}
   - kind: address
-    body: {name: "${prefix}-RFC1918-192", ip_netmask: 192.168.0.0/16}
+    body: {name: "RFC1918-192-${prefix}", ip_netmask: 192.168.0.0/16}
   - kind: address_group
     body:
-      name: "${prefix}-RFC1918"
-      static: ["${prefix}-RFC1918-10", "${prefix}-RFC1918-172", "${prefix}-RFC1918-192"]
+      name: "RFC1918-${prefix}"
+      static: ["RFC1918-10-${prefix}", "RFC1918-172-${prefix}", "RFC1918-192-${prefix}"]
 
   - kind: hip_object
     when: use_hip
     optional: true
     body:
-      name: "${prefix}-HIP-Endpoint"
+      name: "HIP-Endpoint-${prefix}"
       description: "Anti-malware with real-time protection and disk encryption installed"
       anti_malware: {criteria: {is_installed: true, real_time_protection: "yes"}}
       disk_encryption: {criteria: {is_installed: true}}
@@ -47,79 +47,79 @@ objects:
     when: use_hip
     optional: true
     body:
-      name: "${prefix}-HIP-Compliant"
-      match: "\"${prefix}-HIP-Endpoint\""
+      name: "HIP-Compliant-${prefix}"
+      match: "\"HIP-Endpoint-${prefix}\""
 
   - kind: security_rule
     order: 200
     when: "!use_hip"
     body: &webrule
-      name: "${prefix}-ZTNA-Web-App"
+      name: "ZTNA-Web-App-${prefix}"
       description: "Least-privilege access to the private web app"
       from: ["any"]
       to: ["any"]
       source: ["any"]
       source_user: "${ztna_web_users}"
-      destination: ["${prefix}-Private-Web-App"]
+      destination: ["Private-Web-App-${prefix}"]
       service: [application-default]
       application: [web-browsing, ssl]
       category: ["any"]
       action: allow
-      profile_setting: {group: ["${prefix}-BP-Profile-Group"]}
+      profile_setting: {group: ["BP-Profile-Group-${prefix}"]}
       log_end: true
-      tag: ["${prefix}-Demo", "${prefix}-Allow"]
+      tag: ["Demo-${prefix}", "Allow-${prefix}"]
   - kind: security_rule
     order: 200
     when: use_hip
     body:
       <<: *webrule
-      source_hip: ["${prefix}-HIP-Compliant"]
+      source_hip: ["HIP-Compliant-${prefix}"]
 
   - kind: security_rule
     order: 210
     body:
-      name: "${prefix}-ZTNA-SSH-Admins"
+      name: "ZTNA-SSH-Admins-${prefix}"
       description: "Only admins may SSH to the private host"
       from: ["any"]
       to: ["any"]
       source: ["any"]
       source_user: "${ztna_admin_users}"
-      destination: ["${prefix}-Private-SSH-Host"]
+      destination: ["Private-SSH-Host-${prefix}"]
       service: [application-default]
       application: [ssh]
       category: ["any"]
       action: allow
-      profile_setting: {group: ["${prefix}-BP-Profile-Group"]}
+      profile_setting: {group: ["BP-Profile-Group-${prefix}"]}
       log_end: true
-      tag: ["${prefix}-Demo", "${prefix}-Allow"]
+      tag: ["Demo-${prefix}", "Allow-${prefix}"]
 
   - kind: security_rule
     order: 250
     body:
-      name: "${prefix}-ZTNA-Deny-Other-Private"
+      name: "ZTNA-Deny-Other-Private-${prefix}"
       description: "Deny everything else to internal address space (no lateral discovery)"
       from: ["any"]
       to: ["any"]
       source: ["any"]
       source_user: ["any"]
-      destination: ["${prefix}-RFC1918"]
+      destination: ["RFC1918-${prefix}"]
       service: ["any"]
       application: ["any"]
       category: ["any"]
       action: deny
       log_end: true
-      tag: ["${prefix}-Demo", "${prefix}-Block"]
+      tag: ["Demo-${prefix}", "Block-${prefix}"]
 
 demo:
   - show: Entitled user reaches the private web app
     how: Connect GlobalProtect, browse to http://<private_web_app_ip>
-    expect: Page loads; traffic logged on ${prefix}-ZTNA-Web-App with App-ID web-browsing
+    expect: Page loads; traffic logged on ZTNA-Web-App-${prefix} with App-ID web-browsing
   - show: App-ID enforcement on the same host
     how: Try SSH or RDP to the web app server
     expect: Denied - only web-browsing/ssl is permitted to that server
   - show: No lateral discovery
     how: Ping or port-scan another internal subnet
-    expect: Denied by ${prefix}-ZTNA-Deny-Other-Private
+    expect: Denied by ZTNA-Deny-Other-Private-${prefix}
   - show: Posture-based access (if use_hip=true)
     how: Disable disk encryption / AV on a test machine and retry
     expect: Access to the web app is denied; HIP Match log shows non-compliance

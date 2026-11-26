@@ -24,7 +24,7 @@ objects:
   - kind: pab_customization_rule
     order: 100
     body:
-      name: "${prefix}-PAB-Cust-Branding"
+      name: "PAB-Cust-Branding-${prefix}"
       description: "Company name and brand colours"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -36,7 +36,7 @@ objects:
   - kind: pab_customization_rule
     order: 110
     body:
-      name: "${prefix}-PAB-Cust-Startup-Home"
+      name: "PAB-Cust-Startup-Home-${prefix}"
       description: "Managed home page and startup pages"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -47,7 +47,7 @@ objects:
   - kind: pab_customization_rule
     order: 120
     body:
-      name: "${prefix}-PAB-Cust-Shortcuts-Sidebar"
+      name: "PAB-Cust-Shortcuts-Sidebar-${prefix}"
       description: "Managed shortcuts on the new-tab page and work apps in the sidebar"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -58,7 +58,7 @@ objects:
   - kind: pab_customization_rule
     order: 130
     body:
-      name: "${prefix}-PAB-Cust-Notices"
+      name: "PAB-Cust-Notices-${prefix}"
       description: "One-time welcome notice and an admin message"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -72,7 +72,7 @@ objects:
   - kind: pab_customization_rule
     order: 140
     body:
-      name: "${prefix}-PAB-Cust-Safe-Search"
+      name: "PAB-Cust-Safe-Search-${prefix}"
       description: "Enforce safe search on Google, Bing and YouTube"
       mode: "${pab_mode}"
       scope: "${pab_scope}"

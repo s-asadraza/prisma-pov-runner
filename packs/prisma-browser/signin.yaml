@@ -15,7 +15,7 @@ objects:
     order: 100
     when: pab_block_location_ids
     body:
-      name: "${prefix}-PAB-SignIn-Block-Locations"
+      name: "PAB-SignIn-Block-Locations-${prefix}"
       description: "Block sign-in from restricted geographies"
       mode: "${pab_mode}"
       scope: {locations: {locations: "${pab_block_location_ids}"}}
@@ -25,7 +25,7 @@ objects:
     order: 200
     when: pab_prompt_device_group_ids
     body:
-      name: "${prefix}-PAB-SignIn-Prompt-BYOD"
+      name: "PAB-SignIn-Prompt-BYOD-${prefix}"
       description: "Warn users signing in from unmanaged devices"
       mode: "${pab_mode}"
       scope: {deviceGroups: {deviceGroups: "${pab_prompt_device_group_ids}"}}
@@ -34,7 +34,7 @@ objects:
   - kind: pab_signin_rule
     order: 900
     body:
-      name: "${prefix}-PAB-SignIn-Allow-POV-Users"
+      name: "PAB-SignIn-Allow-POV-Users-${prefix}"
       description: "Allow POV users to sign in to Prisma Browser"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
