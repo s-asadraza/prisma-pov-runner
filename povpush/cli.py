@@ -1,0 +1,437 @@
+"""Command-line interface shared by the two product tools.
+
+    python prisma_access.py  list | show | plan | test | apply | push | cleanup | export
+    python prisma_browser.py list | show | plan | test | apply | publish | cleanup | export
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from . import __version__
+from .auth import AuthError, TokenProvider
+from .clients import ALL_PAB_KINDS, PAB_BASE, SCM_BASE, SCM_KINDS, ApiError, PabClient, ScmClient
+from .engine import (Runner, build_plan, load_usecases, merged_variables, resolve_order,
+                     write_report)
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG = Path(os.environ.get("POV_CONFIG") or ROOT / "tenants.yaml")
+
+
+@dataclass(frozen=True)
+class Product:
+    key: str
+    name: str
+    prog: str
+    packs_dir: Path
+    kinds: frozenset
+
+
+PRODUCTS = {
+    "access": Product("access", "Prisma Access", "prisma_access.py", ROOT / "packs" / "prisma-access",
+                      frozenset(SCM_KINDS)),
+    "browser": Product("browser", "Prisma Browser", "prisma_browser.py", ROOT / "packs" / "prisma-browser",
+                       frozenset(ALL_PAB_KINDS)),
+}
+
+
+# --------------------------------------------------------------------------- config helpers
+def load_tenant(args) -> dict:
+    cfg: dict = {}
+    if getattr(args, "tenant", None):
+        path = Path(args.config)
+        if not path.exists():
+            raise SystemExit(f"Config file {path} not found (copy tenants.example.yaml to tenants.yaml)")
+        tenants = (yaml.safe_load(path.read_text()) or {}).get("tenants", {})
+        if args.tenant not in tenants:
+            raise SystemExit(f"Tenant '{args.tenant}' not in {path}. Known: {', '.join(tenants) or 'none'}")
+        cfg = dict(tenants[args.tenant])
+        cfg["_name"] = args.tenant
+    else:
+        cfg["_name"] = os.environ.get("SCM_TENANT_NAME", "env-tenant")
+    cfg["tsg_id"] = str(os.environ.get("SCM_TSG_ID") or cfg.get("tsg_id") or "")
+    cfg["client_id"] = os.environ.get("SCM_CLIENT_ID") or cfg.get("client_id") or ""
+    secret = os.environ.get("SCM_CLIENT_SECRET") or ""
+    if not secret and cfg.get("client_secret_env"):
+        secret = os.environ.get(cfg["client_secret_env"], "")
+    cfg["client_secret"] = secret or cfg.get("client_secret", "")
+    return cfg
+
+
+def tenant_variables(cfg: dict, product: Product) -> dict:
+    """Tenant variables: shared 'variables' plus product-specific 'access_variables'/'browser_variables'."""
+    return (cfg.get("variables") or {}) | (cfg.get(f"{product.key}_variables") or {})
+
+
+def parse_vars(pairs: list[str]) -> dict:
+    out = {}
+    for p in pairs or []:
+        if "=" not in p:
+            raise SystemExit(f"--var expects key=value, got '{p}'")
+        k, v = p.split("=", 1)
+        out[k.strip()] = yaml.safe_load(v) if v.strip() else ""
+    return out
+
+
+def split_list(values: list[str]) -> list[str]:
+    out: list[str] = []
+    for v in values or []:
+        out += [x.strip() for x in v.split(",") if x.strip()]
+    return out
+
+
+def make_clients(cfg: dict, args, need_scm: bool, need_pab: bool):
+    missing = [k for k in ("tsg_id", "client_id", "client_secret") if not cfg.get(k)]
+    if missing:
+        raise SystemExit("Missing credentials: " + ", ".join(missing) +
+                         " (set in tenants.yaml or SCM_TSG_ID / SCM_CLIENT_ID / SCM_CLIENT_SECRET)")
+    tokens = TokenProvider(cfg["client_id"], cfg["client_secret"], cfg["tsg_id"])
+    scm = ScmClient(tokens, base=cfg.get("scm_base", SCM_BASE), verbose=args.verbose) if need_scm else None
+    pab = PabClient(tokens, base=cfg.get("pab_base", PAB_BASE), verbose=args.verbose) if need_pab else None
+    return tokens, scm, pab
+
+
+def confirm(msg: str, assume_yes: bool) -> None:
+    if assume_yes:
+        return
+    if not sys.stdin.isatty():
+        raise SystemExit("Refusing to run non-interactively without --yes")
+    if input(f"{msg} [y/N]: ").strip().lower() not in ("y", "yes"):
+        raise SystemExit("Aborted.")
+
+
+def context(args, product: Product):
+    cases = load_usecases(product.packs_dir)
+    cfg = load_tenant(args)
+    default_key = f"{product.key}_usecases"
+    selected = split_list(args.usecase) or cfg.get(default_key) or []
+    if not selected:
+        raise SystemExit("Choose at least one --usecase (or 'all'). Run 'list' to see options.")
+    order = resolve_order(selected, cases, with_deps=not getattr(args, "no_deps", False))
+    overrides = tenant_variables(cfg, product) | parse_vars(args.var)
+    if product.key == "browser" and getattr(args, "mode", None):
+        overrides["pab_mode"] = args.mode
+    variables = merged_variables(order, cases, overrides)
+    folder = getattr(args, "folder", None) or cfg.get("folder") or "Mobile Users"
+    # cleanup ignores 'when' so it also removes items created earlier with different variables
+    plan = build_plan(order, cases, variables, allowed_kinds=set(product.kinds),
+                      ignore_when=getattr(args, "cmd", "") == "cleanup")
+    return cases, cfg, order, variables, folder, plan
+
+
+# --------------------------------------------------------------------------- commands
+def cmd_list(args, product):
+    cases = load_usecases(product.packs_dir)
+    print(f"{product.name} packs\n")
+    print(f"{'PACK':<26} {'ITEMS':>5}  TITLE")
+    for k, uc in cases.items():
+        deps = f"  (needs: {', '.join(uc.depends_on)})" if uc.depends_on else ""
+        print(f"{k:<26} {len(uc.objects):>5}  {uc.title}{deps}")
+
+
+def cmd_show(args, product):
+    cases = load_usecases(product.packs_dir)
+    for k in split_list([args.usecase_name]):
+        uc = cases.get(k) or sys.exit(f"Unknown pack {k}")
+        print(f"\n== {uc.title} ({k})\n{uc.description}\n")
+        if uc.prerequisites:
+            print("Prerequisites:")
+            for p in uc.prerequisites:
+                print(f"  - {p}")
+        print("\nVariables (override with --var key=value or tenants.yaml):")
+        for vk, vv in uc.variables.items():
+            print(f"  {vk} = {json.dumps(vv)}")
+        print("\nItems:")
+        for o in uc.objects:
+            cond = f"   [when {o['when']}]" if o.get("when") else ""
+            print(f"  - {o['kind']:<24} {o['body'].get('name')}{cond}")
+        if uc.demo:
+            print("\nDemo steps:")
+            for i, s in enumerate(uc.demo, 1):
+                print(f"  {i}. {s.get('show')}")
+
+
+def cmd_plan(args, product):
+    cases, cfg, order, variables, folder, plan = context(args, product)
+    if args.output == "json":
+        print(json.dumps([{"usecase": p.usecase, "kind": p.kind, "body": p.body} for p in plan], indent=2))
+        return
+    where = f"folder '{folder}'" if product.key == "access" else "Prisma Browser draft"
+    print(f"Plan for {where} - packs: {', '.join(order)}\n")
+    for p in plan:
+        print(f"  {p.usecase:<24} {p.kind:<24} {p.name}")
+    print(f"\n{len(plan)} items. Use --output json to see full payloads.")
+    if args.check:
+        need_scm = product.key == "access"
+        _, scm, pab = make_clients(cfg, args, need_scm=need_scm, need_pab=not need_scm)
+        print("\nChecking tenant for existing items...")
+        for p in plan:
+            try:
+                if p.kind == "pab_custom_app":
+                    ex = pab.find_app(p.name)
+                elif p.is_pab:
+                    ex = pab.find(p.kind, p.name)
+                else:
+                    ex = scm.find(p.kind, p.name, folder)
+            except ApiError as e:
+                print(f"  [!] {p.kind:<24} {p.name}: {e}")
+                continue
+            print(f"  [{'=' if ex else '+'}] {p.kind:<24} {p.name}  {'exists' if ex else 'will create'}")
+        if scm:
+            for w in Runner(scm, None, folder).preflight(order, cases, variables):
+                print(f"  WARNING: {w}")
+
+
+def cmd_test(args, product):
+    cfg = load_tenant(args)
+    tokens, scm, pab = make_clients(cfg, args, need_scm=True, need_pab=True)
+    try:
+        tokens.token()
+        print(f"OK   token issued for TSG {cfg['tsg_id']}")
+    except AuthError as e:
+        raise SystemExit(f"FAIL {e}")
+    if product.key == "access":
+        try:
+            folders = scm.list_folders()
+            print(f"OK   SCM config API reachable - folders: {', '.join(f.get('name', '?') for f in folders)}")
+        except ApiError as e:
+            raise SystemExit(f"FAIL SCM config API: {e}")
+    else:
+        try:
+            pab.request("GET", "/policy/security", params={"limit": 1})
+            print("OK   Prisma Browser policy API reachable")
+        except ApiError as e:
+            raise SystemExit(f"FAIL Prisma Browser API ({e.status}): {e}. Needs a Prisma Browser license, the "
+                             "Policy API (Beta) enabled by the account team, and a Superuser service account.")
+
+
+def _do_push(scm: ScmClient, folders: list[str], desc: str, wait: bool) -> str:
+    print(f"\nPushing candidate config to: {', '.join(folders)}")
+    job_id = scm.push(folders, desc)
+    print(f"  push job id: {job_id or '(none returned)'}")
+    if wait and job_id:
+        res = str(scm.wait_for_job(job_id).get("result_str", "")).upper()
+        print(f"  push result: {res}")
+        return f"job {job_id} -> {res}"
+    return f"job {job_id} (not waited)"
+
+
+def _do_publish(pab: PabClient, desc: str) -> str:
+    print("\nPublishing Prisma Browser draft...")
+    try:
+        ok = pab.publish(desc)
+        print("  published - new active version is live" if ok else "  nothing to publish")
+        return "published" if ok else "nothing to publish"
+    except ApiError as e:
+        print(f"  [!] publish failed: {e}")
+        return f"publish failed: {e}"
+
+
+def cmd_apply(args, product):
+    cases, cfg, order, variables, folder, plan = context(args, product)
+    tenant = cfg.get("_name")
+    is_access = product.key == "access"
+    push_folders = split_list(args.push_folders) if is_access else []
+    push_folders = push_folders or cfg.get("push_folders") or [folder]
+
+    print(f"{product.name} | tenant: {tenant}  TSG: {cfg.get('tsg_id')}")
+    print(f"Packs: {', '.join(order)}  ({len(plan)} items)")
+    if is_access:
+        print(f"Folder: {folder}   Push after apply: {'yes -> ' + ', '.join(push_folders) if args.push else 'no'}")
+    else:
+        print(f"Rule mode: {variables.get('pab_mode')}   Publish after apply: {'no' if args.no_publish else 'yes'}")
+    confirm("Proceed?", args.yes)
+
+    _, scm, pab = make_clients(cfg, args, need_scm=is_access, need_pab=not is_access)
+    runner = Runner(scm, pab, folder, update=args.update, continue_on_error=not args.stop_on_error)
+
+    warnings: list[str] = []
+    if is_access:
+        print("\nPreflight...")
+        warnings = runner.preflight(order, cases, variables)
+        for w in warnings:
+            print(f"  WARNING: {w}")
+        if warnings and args.strict:
+            raise SystemExit("Preflight warnings with --strict; aborting before changes.")
+
+    print("\nApplying...")
+    rule_ids = runner.apply(plan)
+    failed = [r for r in runner.results if r.action == "failed"]
+    desc = f"POV {product.name}: {', '.join(order)}"
+    deploy = "not requested"
+
+    if is_access:
+        if rule_ids and not args.no_move:
+            print("\nOrdering rules...")
+            runner.move_rules_to_top(rule_ids)
+        if args.push:
+            if failed and not args.push_anyway:
+                deploy = "skipped (failures)"
+                print(f"\n{len(failed)} item(s) failed - NOT pushing. Fix and rerun, or use --push-anyway.")
+            else:
+                deploy = _do_push(scm, push_folders, desc, wait=not args.no_wait)
+    else:
+        changed = any(r.action in ("created", "updated") for r in runner.results)
+        if args.no_publish:
+            deploy = "left in draft (--no-publish)"
+            print("\nChanges left in the Prisma Browser DRAFT. Publish with: prisma_browser.py publish")
+        elif failed and not args.publish_anyway:
+            deploy = "draft not published (failures)"
+            print(f"\n{len(failed)} item(s) failed - draft NOT published. Fix and rerun, or use --publish-anyway.")
+        elif changed:
+            deploy = _do_publish(pab, desc)
+        else:
+            deploy = "no changes"
+
+    report = write_report(
+        Path(args.report_dir) / f"{tenant}-{product.key}-{dt.datetime.now():%Y%m%d-%H%M%S}.md",
+        tenant, folder if is_access else "Prisma Browser", order, cases, variables, runner.results,
+        warnings, deploy)
+    print(f"\nSummary: {runner.summary()}")
+    print(f"Report + demo script: {report}")
+    if failed:
+        sys.exit(2)
+
+
+def cmd_push(args, product):
+    cfg = load_tenant(args)
+    folder = args.folder or cfg.get("folder") or "Mobile Users"
+    push_folders = split_list(args.push_folders) or cfg.get("push_folders") or [folder]
+    confirm(f"Push candidate config on TSG {cfg.get('tsg_id')} to {', '.join(push_folders)}?", args.yes)
+    _, scm, _ = make_clients(cfg, args, need_scm=True, need_pab=False)
+    _do_push(scm, push_folders, args.description, wait=not args.no_wait)
+
+
+def cmd_publish(args, product):
+    cfg = load_tenant(args)
+    confirm(f"Publish the Prisma Browser draft on TSG {cfg.get('tsg_id')}?", args.yes)
+    _, _, pab = make_clients(cfg, args, need_scm=False, need_pab=True)
+    _do_publish(pab, args.description)
+
+
+def cmd_cleanup(args, product):
+    cases, cfg, order, variables, folder, plan = context(args, product)
+    is_access = product.key == "access"
+    print(f"{product.name} | tenant: {cfg.get('_name')}  TSG: {cfg.get('tsg_id')}")
+    print(f"Will DELETE up to {len(plan)} items from packs: {', '.join(order)}")
+    confirm("Delete these POV items?", args.yes)
+    _, scm, pab = make_clients(cfg, args, need_scm=is_access, need_pab=not is_access)
+    runner = Runner(scm, pab, folder)
+    runner.cleanup(plan)
+    if is_access and args.push:
+        push_folders = split_list(args.push_folders) or cfg.get("push_folders") or [folder]
+        _do_push(scm, push_folders, "POV cleanup", wait=not args.no_wait)
+    if not is_access and any(r.action == "deleted" for r in runner.results) and not args.no_publish:
+        _do_publish(pab, "POV cleanup")
+    print(f"\nSummary: {runner.summary()}")
+
+
+def cmd_export(args, product):
+    from .export import export_xlsx
+    cases, cfg, order, variables, folder, plan = context(args, product)
+    out = export_xlsx(product.key, product.name, cases, order, variables, plan, Path(args.file))
+    print(f"Wrote {out} ({len(plan)} items)")
+
+
+# --------------------------------------------------------------------------- parser
+def build_parser(product: Product) -> argparse.ArgumentParser:
+    is_access = product.key == "access"
+    ap = argparse.ArgumentParser(prog=product.prog,
+                                 description=f"Push {product.name} POV demo policies")
+    ap.add_argument("--version", action="version", version=__version__)
+    ap.add_argument("--config", default=str(DEFAULT_CONFIG), help="tenants file (default tenants.yaml)")
+    ap.add_argument("-v", "--verbose", action="store_true", help="print every API call")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def common(p, uc=True):
+        p.add_argument("-t", "--tenant", help="tenant name from tenants.yaml (else env vars)")
+        if uc:
+            p.add_argument("-u", "--usecase", action="append", help="pack(s), comma separated, or 'all'")
+            p.add_argument("--var", action="append", metavar="KEY=VALUE",
+                           help="override a variable (YAML value, e.g. groups='[a,b]')")
+            p.add_argument("--no-deps", action="store_true", help="don't auto-include depends_on packs")
+            if not is_access:
+                p.add_argument("--mode", choices=["active", "monitor", "disabled"],
+                               help="rule mode for all rules (sets pab_mode)")
+        if is_access:
+            p.add_argument("--folder", help="SCM folder (default 'Mobile Users')")
+
+    sub.add_parser("list", help="list available packs")
+    p = sub.add_parser("show", help="describe a pack")
+    p.add_argument("usecase_name")
+
+    p = sub.add_parser("plan", help="render what would be created (offline unless --check)")
+    common(p)
+    p.add_argument("--check", action="store_true", help="also query the tenant for existing items")
+    p.add_argument("--output", choices=["table", "json"], default="table")
+
+    p = sub.add_parser("export", help="write the rendered policy to an Excel workbook")
+    common(p)
+    p.add_argument("--file", default=f"{product.key}-policy.xlsx")
+
+    p = sub.add_parser("test", help="verify credentials and API reachability")
+    common(p, uc=False)
+
+    p = sub.add_parser("apply", help="create the selected packs on the tenant")
+    common(p)
+    p.add_argument("--update", action="store_true", help="overwrite existing items with pack content")
+    p.add_argument("--stop-on-error", action="store_true")
+    p.add_argument("--report-dir", default="runs")
+    p.add_argument("-y", "--yes", action="store_true", help="don't ask for confirmation")
+    if is_access:
+        p.add_argument("--push", action="store_true", help="push config after apply")
+        p.add_argument("--push-folders", action="append", help="folders to push")
+        p.add_argument("--push-anyway", action="store_true", help="push even if some items failed")
+        p.add_argument("--no-wait", action="store_true", help="don't wait for the push job")
+        p.add_argument("--no-move", action="store_true", help="leave new rules at bottom of rulebase")
+        p.add_argument("--strict", action="store_true", help="abort if preflight finds missing references")
+    else:
+        p.add_argument("--no-publish", action="store_true", help="leave changes in the draft")
+        p.add_argument("--publish-anyway", action="store_true", help="publish even if some items failed")
+
+    if is_access:
+        p = sub.add_parser("push", help="push the candidate config")
+        common(p, uc=False)
+        p.add_argument("--push-folders", action="append")
+        p.add_argument("--description", default="POV policy push")
+        p.add_argument("--no-wait", action="store_true")
+        p.add_argument("-y", "--yes", action="store_true")
+    else:
+        p = sub.add_parser("publish", help="publish the Prisma Browser draft")
+        common(p, uc=False)
+        p.add_argument("--description", default="POV Prisma Browser publish")
+        p.add_argument("-y", "--yes", action="store_true")
+
+    p = sub.add_parser("cleanup", help="delete items defined by the selected packs")
+    common(p)
+    p.add_argument("-y", "--yes", action="store_true")
+    if is_access:
+        p.add_argument("--push", action="store_true")
+        p.add_argument("--push-folders", action="append")
+        p.add_argument("--no-wait", action="store_true")
+    else:
+        p.add_argument("--no-publish", action="store_true")
+    return ap
+
+
+HANDLERS = {"list": cmd_list, "show": cmd_show, "plan": cmd_plan, "test": cmd_test, "apply": cmd_apply,
+            "push": cmd_push, "publish": cmd_publish, "cleanup": cmd_cleanup, "export": cmd_export}
+
+
+def main(argv=None, product: str = "access"):
+    prod = PRODUCTS[product]
+    args = build_parser(prod).parse_args(argv)
+    try:
+        HANDLERS[args.cmd](args, prod)
+    except AuthError as e:
+        raise SystemExit(f"Authentication failed: {e}")
+    except KeyboardInterrupt:
+        raise SystemExit("Interrupted.")

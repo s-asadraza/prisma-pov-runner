@@ -1,0 +1,97 @@
+title: Browser Customization (branding & user experience)
+description: >
+  Browser Customization rulebase: company branding, managed home page and startup pages,
+  managed shortcuts, sidebar apps, a one-time welcome notice and admin messages, and safe-search
+  enforcement. Shows how IT controls the browser experience without endpoint tooling.
+
+depends_on: [apps]
+
+variables:
+  customer_name: "Acme Corp"
+  brand_color: "#FA582D"
+  home_url: "https://www.paloaltonetworks.com"
+  shortcuts:
+    - {name: Intranet, url: "https://intranet.example.com", pinned: true}
+    - {name: Service Desk, url: "https://servicedesk.example.com", pinned: true}
+    - {name: Microsoft 365, url: "https://www.office.com", pinned: false}
+  sidebar_apps:
+    - {name: Teams, url: "https://teams.microsoft.com", openInSideview: true}
+    - {name: Outlook, url: "https://outlook.office.com", openInSideview: true}
+  welcome_title: "Welcome to Prisma Browser"
+  welcome_text: "This browser is managed by your company for secure access to work apps. Activity in work apps may be logged."
+
+objects:
+  - kind: pab_customization_rule
+    order: 100
+    body:
+      name: "${prefix}-PAB-Cust-Branding"
+      description: "Company name and brand colours"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        companyName: {mode: setName, name: "${customer_name}"}
+        brandColor: {mode: custom, color: "${brand_color}"}
+        themeColor: {mode: custom, color: "${brand_color}"}
+
+  - kind: pab_customization_rule
+    order: 110
+    body:
+      name: "${prefix}-PAB-Cust-Startup-Home"
+      description: "Managed home page and startup pages"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        homePage: {mode: customUrl, customUrl: "${home_url}", showHomePageButton: true}
+        onBrowserStartup: {action: openUrls, urlsToOpen: ["${home_url}"]}
+
+  - kind: pab_customization_rule
+    order: 120
+    body:
+      name: "${prefix}-PAB-Cust-Shortcuts-Sidebar"
+      description: "Managed shortcuts on the new-tab page and work apps in the sidebar"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        managedShortcuts: {mode: setShortcuts, shortcuts: "${shortcuts}"}
+        sidebar: {action: enable, shortcuts: "${sidebar_apps}"}
+
+  - kind: pab_customization_rule
+    order: 130
+    body:
+      name: "${prefix}-PAB-Cust-Notices"
+      description: "One-time welcome notice and an admin message"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        customNotice: {action: showNotice, frequency: onlyOnce, title: "${welcome_title}", description: "${welcome_text}"}
+        adminMessages:
+          mode: enabled
+          messages:
+            - {title: "${prefix} evaluation in progress", description: "Thanks for testing Prisma Browser. Report issues to your IT contact."}
+
+  - kind: pab_customization_rule
+    order: 140
+    body:
+      name: "${prefix}-PAB-Cust-Safe-Search"
+      description: "Enforce safe search on Google, Bing and YouTube"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        searchEngineContentFiltering: {action: enable, engines: [{name: Google}, {name: Bing}, {name: YouTube}]}
+
+demo:
+  - show: Branded browser
+    how: Launch Prisma Browser
+    expect: Company name and brand colour; welcome notice shown once
+  - show: Managed start experience
+    how: Restart the browser; open a new tab
+    expect: Home page ${home_url} opens; managed shortcuts appear (pinned ones first)
+  - show: Sidebar work apps
+    how: Open the sidebar
+    expect: Teams and Outlook open in a side view
+  - show: Safe search enforced
+    how: Search Google/Bing for an explicit term; open YouTube
+    expect: SafeSearch locked on; YouTube restricted mode
+  - show: Admin messages
+    how: Open the browser's message centre
+    expect: The POV admin message is listed

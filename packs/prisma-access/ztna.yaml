@@ -1,0 +1,125 @@
+title: ZTNA - Private Application Access
+description: >
+  Zero Trust access to private applications behind a Service Connection or ZTNA Connector:
+  least-privilege allow rules per app (specific users, specific App-IDs, application-default
+  ports, full threat inspection), optional HIP posture check, and an explicit deny of all other
+  RFC1918 destinations so users can reach only what they are entitled to.
+
+depends_on: [baseline]
+
+prerequisites:
+  - Private apps reachable from Prisma Access (Service Connection or ZTNA Connector) - set the IPs below
+  - User groups available from Cloud Identity Engine if you want per-group rules (else "any")
+  - For HIP checks set --var use_hip=true and make sure GlobalProtect collects HIP data
+
+variables:
+  private_web_app_ip: 10.10.10.10/32
+  private_ssh_app_ip: 10.10.10.20/32
+  ztna_web_users: ["any"]
+  ztna_admin_users: ["any"]
+  use_hip: false
+
+objects:
+  - kind: address
+    body: {name: "${prefix}-Private-Web-App", ip_netmask: "${private_web_app_ip}", tag: ["${prefix}-Demo"]}
+  - kind: address
+    body: {name: "${prefix}-Private-SSH-Host", ip_netmask: "${private_ssh_app_ip}", tag: ["${prefix}-Demo"]}
+  - kind: address
+    body: {name: "${prefix}-RFC1918-10", ip_netmask: 10.0.0.0/8}
+  - kind: address
+    body: {name: "${prefix}-RFC1918-172", ip_netmask: 172.16.0.0/12}
+  - kind: address
+    body: {name: "${prefix}-RFC1918-192", ip_netmask: 192.168.0.0/16}
+  - kind: address_group
+    body:
+      name: "${prefix}-RFC1918"
+      static: ["${prefix}-RFC1918-10", "${prefix}-RFC1918-172", "${prefix}-RFC1918-192"]
+
+  - kind: hip_object
+    when: use_hip
+    optional: true
+    body:
+      name: "${prefix}-HIP-Endpoint"
+      description: "Anti-malware with real-time protection and disk encryption installed"
+      anti_malware: {criteria: {is_installed: true, real_time_protection: "yes"}}
+      disk_encryption: {criteria: {is_installed: true}}
+  - kind: hip_profile
+    when: use_hip
+    optional: true
+    body:
+      name: "${prefix}-HIP-Compliant"
+      match: "\"${prefix}-HIP-Endpoint\""
+
+  - kind: security_rule
+    order: 200
+    when: "!use_hip"
+    body: &webrule
+      name: "${prefix}-ZTNA-Web-App"
+      description: "Least-privilege access to the private web app"
+      from: ["any"]
+      to: ["any"]
+      source: ["any"]
+      source_user: "${ztna_web_users}"
+      destination: ["${prefix}-Private-Web-App"]
+      service: [application-default]
+      application: [web-browsing, ssl]
+      category: ["any"]
+      action: allow
+      profile_setting: {group: ["${prefix}-BP-Profile-Group"]}
+      log_end: true
+      tag: ["${prefix}-Demo", "${prefix}-Allow"]
+  - kind: security_rule
+    order: 200
+    when: use_hip
+    body:
+      <<: *webrule
+      source_hip: ["${prefix}-HIP-Compliant"]
+
+  - kind: security_rule
+    order: 210
+    body:
+      name: "${prefix}-ZTNA-SSH-Admins"
+      description: "Only admins may SSH to the private host"
+      from: ["any"]
+      to: ["any"]
+      source: ["any"]
+      source_user: "${ztna_admin_users}"
+      destination: ["${prefix}-Private-SSH-Host"]
+      service: [application-default]
+      application: [ssh]
+      category: ["any"]
+      action: allow
+      profile_setting: {group: ["${prefix}-BP-Profile-Group"]}
+      log_end: true
+      tag: ["${prefix}-Demo", "${prefix}-Allow"]
+
+  - kind: security_rule
+    order: 250
+    body:
+      name: "${prefix}-ZTNA-Deny-Other-Private"
+      description: "Deny everything else to internal address space (no lateral discovery)"
+      from: ["any"]
+      to: ["any"]
+      source: ["any"]
+      source_user: ["any"]
+      destination: ["${prefix}-RFC1918"]
+      service: ["any"]
+      application: ["any"]
+      category: ["any"]
+      action: deny
+      log_end: true
+      tag: ["${prefix}-Demo", "${prefix}-Block"]
+
+demo:
+  - show: Entitled user reaches the private web app
+    how: Connect GlobalProtect, browse to http://<private_web_app_ip>
+    expect: Page loads; traffic logged on ${prefix}-ZTNA-Web-App with App-ID web-browsing
+  - show: App-ID enforcement on the same host
+    how: Try SSH or RDP to the web app server
+    expect: Denied - only web-browsing/ssl is permitted to that server
+  - show: No lateral discovery
+    how: Ping or port-scan another internal subnet
+    expect: Denied by ${prefix}-ZTNA-Deny-Other-Private
+  - show: Posture-based access (if use_hip=true)
+    how: Disable disk encryption / AV on a test machine and retry
+    expect: Access to the web app is denied; HIP Match log shows non-compliance

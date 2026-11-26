@@ -1,0 +1,239 @@
+"""Offline end-to-end test against an in-memory fake of the SCM + Prisma Browser APIs.
+
+    python -m pytest tests/  (or)  python tests/test_mock.py
+"""
+
+import json
+import re
+import sys
+import uuid
+from pathlib import Path
+from urllib.parse import urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import requests  # noqa: E402
+
+from povpush import cli  # noqa: E402
+
+
+class FakeResp:
+    def __init__(self, status, body=None):
+        self.status_code = status
+        self._body = body
+        self.content = b"" if body is None else json.dumps(body).encode()
+        self.text = self.content.decode()
+        self.headers = {}
+
+    def json(self):
+        return self._body
+
+
+class FakeTenant(requests.Session):
+    def __init__(self):
+        super().__init__()
+        self.store = {}          # (path, folder) -> {id: obj}
+        self.pab = {}            # ptype -> {id: obj}
+        self.calls = []
+        self.moves = []
+        self.pushed = []
+        self.published = 0
+
+    def post(self, url, **kw):  # token endpoint
+        return FakeResp(200, {"access_token": "tok", "expires_in": 899})
+
+    def request(self, method, url, params=None, json=None, headers=None, timeout=None):
+        path = urlparse(url).path
+        params = params or {}
+        self.calls.append((method, path, dict(params)))
+        if path.startswith("/seb-api/v1"):
+            return self._pab(method, path[len("/seb-api/v1"):], json)
+        if path.endswith("candidate:push"):
+            self.pushed.append(json)
+            return FakeResp(201, {"success": True, "job_id": "42"})
+        if path.startswith("/config/operations/v1/jobs/"):
+            return FakeResp(200, {"data": [{"id": "42", "status_str": "FIN", "result_str": "OK"}]})
+        if path == "/config/setup/v1/folders":
+            return FakeResp(200, {"data": [{"name": "Mobile Users"}, {"name": "Remote Networks"}]})
+        m = re.match(r"(.*)/([0-9a-f-]{36}):move$", path)
+        if m:
+            self.moves.append((m.group(2), json))
+            return FakeResp(200, {})
+        m = re.match(r"(.*)/([0-9a-f-]{36})$", path)
+        if m:
+            base, oid = m.groups()
+            for (p, f), objs in self.store.items():
+                if p == base and oid in objs:
+                    if method == "DELETE":
+                        del objs[oid]
+                        return FakeResp(200, {})
+                    objs[oid].update(json)
+                    return FakeResp(200, objs[oid])
+            return FakeResp(404, {"_errors": [{"message": "not found"}]})
+        key = (path, params.get("folder"))
+        if method == "GET":
+            objs = self.store.get(key, {}).values()
+            if "name" in params:
+                objs = [o for o in objs if o["name"] == params["name"]]
+            return FakeResp(200, {"data": list(objs), "total": len(objs)})
+        if method == "POST":
+            body = dict(json)
+            if "name" not in body or "folder" not in body:
+                return FakeResp(400, {"_errors": [{"message": "name/folder required"}]})
+            if "url-categories" in path and body.get("name") == "FAIL-ME":
+                return FakeResp(400, {"_errors": [{"code": "E016", "message": "Invalid Object"}]})
+            body["id"] = str(uuid.uuid4())
+            self.store.setdefault((path, body["folder"]), {})[body["id"]] = body
+            return FakeResp(201, body)
+        return FakeResp(405, {})
+
+    def _pab(self, method, path, body):
+        if path.startswith("/applications/type/custom"):
+            apps = self.pab.setdefault("_apps", {})
+            parts = path.split("/")
+            if method == "GET":
+                return FakeResp(200, {"data": list(apps.values())})
+            if method == "POST":
+                assert body["type"] == "custom" and all(isinstance(u, dict) for u in body["urls"])
+                nid = "0AP" + uuid.uuid4().hex[:24]
+                apps[nid] = {"id": nid, "name": body["name"], "type": "custom"}
+                return FakeResp(201, {"id": nid})
+            if method == "DELETE":
+                apps.pop(parts[-1], None)
+                return FakeResp(204)
+        if path == "/configuration-management/draft/publish":
+            self.published += 1
+            return FakeResp(201, {"version": self.published})
+        m = re.match(r"/policy/([a-z-]+)(?:/rules(?:/(.+))?)?$", path)
+        ptype, oid = m.group(1), m.group(2)
+        rules = self.pab.setdefault(ptype, {})
+        if method == "GET" and not path.endswith("/rules") and oid is None:
+            return FakeResp(200, {"data": [{"type": "rule", "id": k, "name": v["name"]} for k, v in rules.items()]})
+        if method == "POST":
+            refs = json.dumps(body)
+            assert "@app:" not in refs, "unresolved app reference sent to API"
+            for k in ("name", "mode"):
+                if k not in body:
+                    return FakeResp(400, {"message": f"{k} required"})
+            nid = "0RL" + uuid.uuid4().hex[:24]
+            rules[nid] = dict(body)
+            return FakeResp(201, {"id": nid})
+        if method == "DELETE":
+            rules.pop(oid, None)
+            return FakeResp(204)
+        if method == "PATCH":
+            rules[oid].update(body)
+            return FakeResp(200, {"id": oid})
+        return FakeResp(405, {})
+
+
+def run(fake, argv, monkey_env, product="access"):
+    import povpush.auth as auth
+    orig = auth.requests.Session
+    auth.requests.Session = lambda: fake
+    try:
+        cli.main(argv, product=product)
+    except SystemExit as e:
+        return e.code
+    finally:
+        auth.requests.Session = orig
+    return 0
+
+
+def test_end_to_end(tmp_path=None):
+    import os
+    tmp = Path(tmp_path or "/tmp/povpush-test")
+    tmp.mkdir(exist_ok=True)
+    os.environ.update(SCM_TSG_ID="1234567890", SCM_CLIENT_ID="sa@1234567890.iam.panserviceaccount.com",
+                      SCM_CLIENT_SECRET="x")
+    fake = FakeTenant()
+    common = ["--report-dir", str(tmp), "-y"]
+
+    rc = run(fake, ["apply", "-u", "all", "--push"] + common, None)
+    assert rc in (0, None), rc
+    n_scm = sum(len(v) for v in fake.store.values())
+    n_pab = sum(len(v) for v in fake.pab.values())
+    assert n_scm == 32 and n_pab == 0, (n_scm, n_pab)
+    assert fake.pushed == [{"folders": ["Mobile Users"], "description": fake.pushed[0]["description"]}]
+    assert fake.published == 0
+    # move-to-top called for every rule, last-wanted first
+    assert len(fake.moves) == 12
+    sec_rules = {o["id"]: o["name"] for (p, f), objs in fake.store.items() if p.endswith("security-rules")
+                 for o in objs.values()}
+    first_moved = next(sec_rules[m[0]] for m in fake.moves if m[0] in sec_rules)
+    assert first_moved == "POV-Internet-Allow-Inspected", first_moved  # moved first => ends lowest
+    # every POST for rules carried position=pre
+    assert all(c[2].get("position") == "pre" for c in fake.calls if c[0] == "POST" and "rules" in c[1] and ":move" not in c[1]
+               and c[1].startswith("/config"))
+
+    # idempotent re-run: nothing new created
+    before = n_scm
+    rc = run(fake, ["apply", "-u", "all"] + common, None)
+    assert sum(len(v) for v in fake.store.values()) == before
+
+    # cleanup removes everything
+    rc = run(fake, ["cleanup", "-u", "all", "-y", "--push"], None)
+    assert sum(len(v) for v in fake.store.values()) == 0
+    assert sum(len(v) for v in fake.pab.values()) == 0
+    reports = list(tmp.glob("*.md"))
+    assert reports, "report not written"
+    print("OK - end-to-end mock test passed;", len(reports), "report(s) in", tmp)
+
+
+def test_browser():
+    import os
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    fake = FakeTenant()
+    common = ["--report-dir", "/tmp/povpush-test", "-y"]
+    rc = run(fake, ["apply", "-u", "all"] + common, None, product="browser")
+    assert rc in (0, None), rc
+    counts = {k: len(v) for k, v in fake.pab.items()}
+    assert counts == {"_apps": 6, "sign-in": 1, "access-and-data": 16, "security": 9, "customization": 5}, counts
+    assert fake.published == 1
+    assert not any(p.startswith("/config") for _, p, _ in fake.calls), "browser tool must not call SCM"
+    # rule targets resolved to app IDs
+    ad = list(fake.pab["access-and-data"].values())
+    ids = ad[0]["applications"]["saas"]["specific"]["applicationIds"]
+    assert ids[0] in fake.pab["_apps"], ids
+    # monitor mode + optional rules via variables
+    rc = run(fake, ["apply", "-u", "access-data", "--mode", "monitor", "--var", "pab_corp_email_domains=['@acme.com']"]
+             + common, None, product="browser")
+    assert len(fake.pab["access-and-data"]) == 17
+    rc = run(fake, ["cleanup", "-u", "all", "-y"], None, product="browser")
+    assert all(len(v) == 0 for v in fake.pab.values()), {k: len(v) for k, v in fake.pab.items()}
+    assert fake.published == 3
+    print("OK - Prisma Browser apply/refs/publish/cleanup")
+
+
+def test_failure_blocks_push():
+    import os
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    fake = FakeTenant()
+    rc = run(fake, ["apply", "-u", "baseline", "--push", "--var", "prefix=FAIL", "-y",
+                    "--report-dir", "/tmp/povpush-test",
+                    "--var", "demo_blocked_urls=[x]"], None)
+    # force a failure by naming a url category FAIL-ME
+    fake2 = FakeTenant()
+    import povpush.engine as eng
+    orig = eng.render
+
+    def bad_render(v, vars_):
+        r = orig(v, vars_)
+        if isinstance(r, dict) and r.get("name") == "FAIL-Custom-Block-List":
+            r["name"] = "FAIL-ME"
+        return r
+    eng.render = bad_render
+    try:
+        rc = run(fake2, ["apply", "-u", "baseline", "--push", "--var", "prefix=FAIL", "-y",
+                         "--report-dir", "/tmp/povpush-test"], None)
+    finally:
+        eng.render = orig
+    assert rc == 2, rc
+    assert fake2.pushed == [], "must not push when objects failed"
+    print("OK - failed object prevents push")
+
+
+if __name__ == "__main__":
+    test_end_to_end()
+    test_browser()
+    test_failure_blocks_push()

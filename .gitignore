@@ -1,0 +1,8 @@
+config/tenants.yaml
+tenants.yaml
+.env
+runs/*
+!runs/.gitkeep
+exports/*
+!exports/.gitkeep
+__pycache__/

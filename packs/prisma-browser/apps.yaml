@@ -1,0 +1,56 @@
+title: Demo Applications (test targets)
+description: >
+  Creates Prisma Browser custom applications that the other packs target, so every control can
+  be tested on a known site without looking up application IDs. Each app is defined by URLs you
+  can override per customer (point "Sensitive App" at their real CRM/HR app for a live demo).
+  Rules reference these apps as "@app:<name>" and the tool fills in the IDs.
+
+prerequisites:
+  - Prisma Access Browser license; Prisma Browser Policy API (Beta) enabled on the tenant
+  - Service account with Superuser role (write calls return 403 otherwise)
+
+variables:
+  prefix: POV
+  pab_mode: active                       # active | monitor (access & data only) | disabled
+  pab_scope: {users: {isAny: true}}       # e.g. {users: {userGroups: ["0UG..."]}} to limit to a test group
+  # URLs for each demo app (host patterns; tool adds *:// and /* automatically)
+  sensitive_app_urls: ["dlptest.com"]
+  personal_storage_urls: ["dropbox.com", "wetransfer.com", "mega.nz", "box.com"]
+  social_media_urls: ["facebook.com", "x.com", "twitter.com", "linkedin.com", "reddit.com", "instagram.com"]
+  genai_unsanctioned_urls: ["chatgpt.com", "chat.openai.com", "claude.ai", "perplexity.ai", "chat.deepseek.com"]
+  blocked_site_urls: ["example.org"]
+  header_test_urls: ["httpbin.org"]
+
+objects:
+  - kind: pab_custom_app
+    body:
+      name: "${prefix}-PAB-Sensitive-App"
+      description: "Stand-in for a sensitive business app (CRM/HR/finance). Override sensitive_app_urls."
+      urls: "${sensitive_app_urls}"
+  - kind: pab_custom_app
+    body:
+      name: "${prefix}-PAB-Personal-Storage"
+      description: "Personal file sharing / storage sites"
+      urls: "${personal_storage_urls}"
+  - kind: pab_custom_app
+    body:
+      name: "${prefix}-PAB-Social-Media"
+      description: "Social networks - read-only demo"
+      urls: "${social_media_urls}"
+  - kind: pab_custom_app
+    body:
+      name: "${prefix}-PAB-GenAI-Unsanctioned"
+      description: "Generative AI tools not approved by the company"
+      urls: "${genai_unsanctioned_urls}"
+  - kind: pab_custom_app
+    body:
+      name: "${prefix}-PAB-Blocked-Site"
+      description: "Site blocked for the demo"
+      urls: "${blocked_site_urls}"
+  - kind: pab_custom_app
+    body:
+      name: "${prefix}-PAB-Header-Test"
+      description: "Echo site used to prove custom headers / user agent"
+      urls: "${header_test_urls}"
+
+demo: []

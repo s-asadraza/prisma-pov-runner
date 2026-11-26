@@ -1,0 +1,26 @@
+# Run the published image (no source checkout needed):
+#   docker login ghcr.io                     # only if the repo/package is private
+#   docker compose pull && docker compose up -d     -> GUI at http://127.0.0.1:8765
+# Build from source instead:  docker compose up -d --build
+# CLIs:  docker compose run --rm pov-toolkit prisma_browser.py plan -u all
+
+services:
+  pov-toolkit:
+    image: ${POV_IMAGE:-ghcr.io/OWNER/prisma-pov-toolkit:latest}   # set POV_IMAGE in .env
+    build: .
+    container_name: pov-toolkit
+    # Published on localhost only. To reach it from other machines, change to "8765:8765"
+    # AND set POV_GUI_PASSWORD in .env.
+    ports:
+      - "127.0.0.1:8765:8765"
+    env_file:
+      - path: .env              # secrets referenced by tenants.yaml (client_secret_env), POV_GUI_PASSWORD
+        required: false
+    volumes:
+      - ./config:/app/config:ro   # put tenants.yaml here
+      - ./runs:/app/runs          # run reports + demo scripts
+      - ./exports:/app/exports    # Excel exports
+      # Optional: use packs edited on the host instead of the ones in the image.
+      # Only enable if ./packs exists, otherwise the container sees no packs.
+      # - ./packs:/app/packs:ro
+    restart: unless-stopped

@@ -1,0 +1,346 @@
+title: Access & Data Control (last-mile data protection)
+description: >
+  One rule per feature so each can be demonstrated and toggled on its own: watermarking,
+  clipboard, print, screenshot, data masking and DevTools control on a sensitive app; upload
+  control to personal storage; read-only social media with camera/mic blocked; GenAI
+  justification, paste blocking and typing guard; access block with a custom message;
+  malicious-file and live-page scanning; social-login restriction; custom header and user agent.
+  Optional: corporate-only login, element hiding, DLP profile, contain all downloads.
+
+depends_on: [apps]
+
+prerequisites:
+  - Apps pack applied (rules target its custom applications)
+  - Malicious file protection uses Advanced WildFire - needs the corresponding license, else that rule fails harmlessly
+  - 'For DLP set pab_dlp to {profileId: "<E-DLP data profile ID>"}'
+
+variables:
+  pab_dlp: __omit__                   # e.g. {profileId: "11995044"} (from the Enterprise DLP API)
+  pab_corp_email_domains: []          # e.g. ["@acme.com"] -> only corporate accounts may log in to the sensitive app
+  pab_ui_selectors: []                # e.g. [{name: Export button, selector: "#export", action: disable}]
+  pab_contain_all_downloads: false    # true -> files from ANY SaaS open only in Prisma Browser
+  watermark_opacity: 25
+  genai_prompt_minutes: "240"
+
+objects:
+  # ---------------------------------------------------------------- sensitive app
+  - kind: pab_access_rule
+    order: 100
+    body:
+      name: "${prefix}-PAB-Sensitive-Watermark"
+      description: "Visible user watermark on the sensitive app (deters photos of the screen)"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Sensitive-App"]}}}
+      access: {action: allow}
+      dataControls:
+        webpageWatermarking:
+          action: enable
+          settings: {opacityPercentage: "${watermark_opacity}", rotationDegrees: "-45", densityLevel: standard,
+                     showTextDetails: true, showQrCode: true, showCompanyLogo: false}
+      tracking: {logLevel: "on"}
+
+  - kind: pab_access_rule
+    order: 110
+    body:
+      name: "${prefix}-PAB-Sensitive-Clipboard"
+      description: "Block copying data out of the sensitive app"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Sensitive-App"]}}}
+      access: {action: allow}
+      dataControls:
+        clipboard:
+          dataOut: {active: true, action: block}
+      dlp: "${pab_dlp}"
+      tracking: {logLevel: enhanced}
+
+  - kind: pab_access_rule
+    order: 120
+    body:
+      name: "${prefix}-PAB-Sensitive-Print"
+      description: "Block printing from the sensitive app"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Sensitive-App"]}}}
+      access: {action: allow}
+      dataControls:
+        print: {action: block}
+      tracking: {logLevel: "on"}
+
+  - kind: pab_access_rule
+    order: 130
+    body:
+      name: "${prefix}-PAB-Sensitive-Screenshot"
+      description: "Block screenshots and screen sharing of the sensitive app"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Sensitive-App"]}}}
+      access: {action: allow}
+      dataControls:
+        screenshot: {action: block}
+      tracking: {logLevel: "on"}
+
+  - kind: pab_access_rule
+    order: 140
+    body:
+      name: "${prefix}-PAB-Sensitive-Data-Masking"
+      description: "Mask sensitive values on the page, showing only the last 4 characters"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Sensitive-App"]}}}
+      access: {action: allow}
+      dataControls:
+        webpageDataMasking: {action: enable, maskType: showLast, visibleCharacterCount: "4"}
+      tracking: {logLevel: "on"}
+
+  - kind: pab_access_rule
+    order: 150
+    body:
+      name: "${prefix}-PAB-Sensitive-DevTools-Downloads"
+      description: "Block DevTools on the page and keep downloaded files inside Prisma Browser"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Sensitive-App"]}}}
+      access: {action: allow}
+      dataControls:
+        developerToolsOnWebPages: {action: block}
+        fileProtection:
+          fileDownload: {action: useInPrismaBrowserOnly}
+      tracking: {logLevel: "on"}
+
+  - kind: pab_access_rule
+    order: 160
+    when: pab_corp_email_domains
+    body:
+      name: "${prefix}-PAB-Sensitive-Corp-Login-Only"
+      description: "Only corporate accounts may log in; personal accounts are blocked (account protection on)"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Sensitive-App"]}}}
+      access: {action: allow}
+      loginControls:
+        formLogin: {action: allowSpecificDomains, domains: "${pab_corp_email_domains}", accountProtection: true}
+      tracking: {logLevel: "on"}
+
+  - kind: pab_access_rule
+    order: 170
+    when: pab_ui_selectors
+    body:
+      name: "${prefix}-PAB-Sensitive-Hide-Elements"
+      description: "Hide, disable or mask specific page elements (e.g. Export button)"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Sensitive-App"]}}}
+      access: {action: allow}
+      dataControls:
+        webUserInteraction: {action: enable, selectors: "${pab_ui_selectors}"}
+      tracking: {logLevel: "on"}
+
+  # ---------------------------------------------------------------- personal storage
+  - kind: pab_access_rule
+    order: 200
+    body:
+      name: "${prefix}-PAB-Storage-Upload-Block"
+      description: "Block uploading documents, archives and source code to personal storage"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Personal-Storage"]}}}
+      access: {action: allow}
+      dataControls:
+        fileProtection:
+          fileUpload:
+            action: block
+            applyOn: specific
+            fileTypeFilter: {operator: in, predefinedTypes: [documents, archives, sourceCode]}
+      dlp: "${pab_dlp}"
+      tracking: {logLevel: enhanced}
+
+  # ---------------------------------------------------------------- social media
+  - kind: pab_access_rule
+    order: 300
+    body:
+      name: "${prefix}-PAB-Social-Read-Only"
+      description: "Social media is read-only: no posting or form submission (login still allowed)"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Social-Media"]}}}
+      access: {action: allow}
+      dataControls:
+        readOnlyWebpage: {action: enable, allowLoginForms: true}
+      tracking: {logLevel: "on"}
+
+  - kind: pab_access_rule
+    order: 310
+    body:
+      name: "${prefix}-PAB-Social-Camera-Mic"
+      description: "Block camera and microphone on social media"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Social-Media"]}}}
+      access: {action: allow}
+      dataControls:
+        camera: {action: block}
+        microphone: {action: block}
+      tracking: {logLevel: "on"}
+
+  # ---------------------------------------------------------------- generative AI
+  - kind: pab_access_rule
+    order: 400
+    body:
+      name: "${prefix}-PAB-GenAI-Justify"
+      description: "Unsanctioned GenAI requires a business justification"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-GenAI-Unsanctioned"]}}}
+      access:
+        action: prompt
+        userPrompt: {mode: proceedWithReason, durationMinutes: "${genai_prompt_minutes}"}
+      tracking: {logLevel: enhanced}
+
+  - kind: pab_access_rule
+    order: 410
+    body:
+      name: "${prefix}-PAB-GenAI-No-Paste"
+      description: "Block pasting into unsanctioned GenAI (address bar excluded)"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-GenAI-Unsanctioned"]}}}
+      access: {action: allow}
+      dataControls:
+        clipboard:
+          dataIn: {active: true, action: block, excludeOmnibox: true}
+      tracking: {logLevel: enhanced}
+
+  - kind: pab_access_rule
+    order: 420
+    body:
+      name: "${prefix}-PAB-GenAI-Typing-Guard"
+      description: "Typing guard sanitizes sensitive data typed into GenAI prompts"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-GenAI-Unsanctioned"]}}}
+      access: {action: allow}
+      dataControls:
+        typingGuard: {action: enable}
+      tracking: {logLevel: enhanced}
+
+  # ---------------------------------------------------------------- access block
+  - kind: pab_access_rule
+    order: 500
+    body:
+      name: "${prefix}-PAB-Block-Site"
+      description: "Block a site with a custom explanation"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Blocked-Site"]}}}
+      access:
+        action: block
+        customDialogText: {title: "Blocked by company policy", description: "This site is not allowed during the ${prefix} evaluation."}
+      tracking: {logLevel: "on"}
+
+  # ---------------------------------------------------------------- header / UA proof
+  - kind: pab_access_rule
+    order: 600
+    body:
+      name: "${prefix}-PAB-Header-UserAgent"
+      description: "Inject a custom HTTP header and user-agent tag (lets SaaS apps allow only Prisma Browser)"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Header-Test"]}}}
+      access: {action: allow}
+      dataControls:
+        customHttpHeader: {mode: custom, customHeaderName: X-Prisma-Browser-POV, customHeaderValue: "${prefix}"}
+        userAgent: {mode: custom, additionalComponent: "PrismaBrowser-${prefix}"}
+      tracking: {logLevel: "on"}
+
+  # ---------------------------------------------------------------- any SaaS
+  - kind: pab_access_rule
+    order: 800
+    body:
+      name: "${prefix}-PAB-Social-Login-Restrict"
+      description: "Block 'Sign in with Facebook / X' on any site"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: any}}
+      access: {action: allow}
+      loginControls:
+        socialLogin: {action: blockSpecific, providers: [facebook, x]}
+      tracking: {logLevel: "on"}
+
+  - kind: pab_access_rule
+    order: 810
+    optional: true
+    body:
+      name: "${prefix}-PAB-Malware-Scanning"
+      description: "Scan downloads/uploads with Advanced WildFire and scan live pages for phishing"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: any}}
+      access: {action: allow}
+      dataControls:
+        maliciousFileProtection:
+          action: enable
+          detectionAction: prevent
+          provider: advancedWildFire
+          scanDownloads: true
+          scanUploads: true
+          blockOnScanError: false
+        livePageScanning: {action: enable}
+      tracking: {logLevel: "on"}
+
+  - kind: pab_access_rule
+    order: 820
+    when: pab_contain_all_downloads
+    body:
+      name: "${prefix}-PAB-All-Downloads-Contained"
+      description: "Files downloaded from any SaaS app open only in Prisma Browser"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: any}}
+      access: {action: allow}
+      dataControls:
+        fileProtection:
+          fileDownload: {action: useInPrismaBrowserOnly}
+      tracking: {logLevel: "on"}
+
+demo:
+  - show: Watermark on the sensitive app
+    how: Open ${sensitive_app_urls} in Prisma Browser
+    expect: Diagonal watermark with the user's details and a QR code over the page
+  - show: Copy-out blocked
+    how: Copy text from the sensitive app and paste into Notepad / another app
+    expect: Paste is empty or blocked with a notification; event logged
+  - show: Print and screenshot blocked
+    how: Ctrl+P, then a screenshot / Snipping Tool / Teams screen share of the page
+    expect: Print blocked; captured image is blank or blocked
+  - show: Data masking
+    how: Open https://dlptest.com/sample-data/ (credit card / SSN samples) in Prisma Browser
+    expect: Sensitive values masked except the last 4 characters
+  - show: DevTools blocked and downloads contained
+    how: Press F12 on the sensitive app; download a file and open it from Explorer/Finder
+    expect: DevTools do not open; the downloaded file only opens inside Prisma Browser
+  - show: Upload control to personal storage
+    how: Upload a .docx or .zip to Dropbox / WeTransfer, then upload a .png
+    expect: Document/archive upload blocked; image allowed
+  - show: Read-only social media, no camera/mic
+    how: Try to post on LinkedIn/X/Reddit; start a camera/mic feature
+    expect: Posting/form submission blocked (login still works); camera and microphone denied
+  - show: GenAI justification, paste block and typing guard
+    how: Open chatgpt.com or claude.ai, enter a reason; paste text into the prompt; type a test card number
+    expect: Justification dialog with reason logged; paste blocked; sensitive typed data sanitized
+  - show: Site block with custom message
+    how: Open ${blocked_site_urls}
+    expect: Block page with the custom title and description
+  - show: Custom header and user agent
+    how: Open https://httpbin.org/headers in Prisma Browser and in another browser
+    expect: Prisma Browser request shows X-Prisma-Browser-POV and the PrismaBrowser-... user-agent tag
+  - show: Social login restriction
+    how: On any site offering 'Continue with Facebook', click it
+    expect: Social login blocked
+  - show: Malicious file and phishing protection
+    how: Download the EICAR test file (https://secure.eicar.org/eicar.com.txt)
+    expect: Download prevented by Advanced WildFire scanning
+  - show: Visibility
+    how: Open Prisma Browser > Events / Insights
+    expect: Every blocked or prompted action above appears with user, app and reason

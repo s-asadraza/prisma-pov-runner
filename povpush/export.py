@@ -1,0 +1,270 @@
+"""Export a rendered plan to an Excel workbook (requires openpyxl)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+try:
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+except ImportError as e:  # pragma: no cover
+    raise SystemExit("Excel export needs openpyxl: pip install openpyxl") from e
+
+F = "Arial"
+HDR = PatternFill("solid", fgColor="1F3864")
+HFONT = Font(name=F, bold=True, color="FFFFFF", size=10)
+BODY = Font(name=F, size=10)
+BOLD = Font(name=F, size=10, bold=True)
+NOTE = Font(name=F, size=10, italic=True, color="595959")
+thin = Side(style="thin", color="BFBFBF")
+BRD = Border(left=thin, right=thin, top=thin, bottom=thin)
+WRAP = Alignment(wrap_text=True, vertical="top")
+FILL = {"deny": "F8D7DA", "drop": "F8D7DA", "block": "F8D7DA", "allow": "D4EDDA", "enable": "D4EDDA",
+        "decrypt": "D1ECF1", "no-decrypt": "FFF3CD", "continue": "FFF3CD", "prompt": "FFF3CD",
+        "alert": "E2E3E5", "disable": "E2E3E5"}
+RULEBASE = {"pab_signin_rule": "Sign-in", "pab_access_rule": "Access & Data Control",
+            "pab_security_rule": "Browser Security", "pab_customization_rule": "Browser Customization"}
+
+
+def _j(v):
+    if v is None:
+        return ""
+    if isinstance(v, list):
+        return "\n".join(_j(x) if isinstance(x, (dict, list)) else str(x) for x in v)
+    if isinstance(v, dict):
+        return json.dumps(v)
+    return str(v)
+
+
+def _flat(d: dict, prefix="") -> str:
+    parts = []
+    for k, v in d.items():
+        if isinstance(v, dict):
+            parts.append(_flat(v, f"{prefix}{k}."))
+        else:
+            parts.append(f"{prefix}{k}={_j(v) if not isinstance(v, list) else ', '.join(map(_short, v))}")
+    return "; ".join(p for p in parts if p)
+
+
+def _short(v):
+    return json.dumps(v) if isinstance(v, dict) else str(v)
+
+
+def _sheet(wb, title, headers, rows, widths, action_col=None, note=None):
+    ws = wb.create_sheet(title)
+    r0 = 1
+    if note:
+        ws.cell(1, 1, note).font = NOTE
+        r0 = 3
+    for c, h in enumerate(headers, 1):
+        cell = ws.cell(r0, c, h)
+        cell.font, cell.fill, cell.alignment, cell.border = HFONT, HDR, WRAP, BRD
+    for i, row in enumerate(rows, r0 + 1):
+        for c, v in enumerate(row, 1):
+            cell = ws.cell(i, c, v)
+            cell.font, cell.alignment, cell.border = BODY, WRAP, BRD
+        if action_col is not None:
+            a = str(row[action_col]).lower()
+            if a in FILL:
+                ws.cell(i, action_col + 1).fill = PatternFill("solid", fgColor=FILL[a])
+                ws.cell(i, action_col + 1).font = BOLD
+    for c, w in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(c)].width = w
+    ws.freeze_panes = ws.cell(r0 + 1, 3 if len(headers) > 3 else 2)
+    if rows:
+        ws.auto_filter.ref = f"A{r0}:{get_column_letter(len(headers))}{r0 + len(rows)}"
+    return ws
+
+
+def _overview(ws, title, subtitle, cases, order, count_cols):
+    ws["A1"] = title
+    ws["A1"].font = Font(name=F, size=14, bold=True, color="1F3864")
+    ws["A2"] = subtitle
+    ws["A2"].font = NOTE
+    hdr = ["Pack", "Title"] + [c[0] for c in count_cols] + ["Prerequisites"]
+    for c, h in enumerate(hdr, 1):
+        cell = ws.cell(4, c, h)
+        cell.font, cell.fill, cell.alignment, cell.border = HFONT, HDR, WRAP, BRD
+    r = 5
+    for k in order:
+        uc = cases[k]
+        vals = [k, uc.title] + [f"=COUNTIF('{sheet}'!${col}:${col},A{r})" for _, sheet, col in count_cols]
+        vals.append("\n".join(uc.prerequisites) or "-")
+        for c, v in enumerate(vals, 1):
+            cell = ws.cell(r, c, v)
+            cell.font, cell.alignment, cell.border = BODY, WRAP, BRD
+        r += 1
+    ws.cell(r, 1, "Total").font = BOLD
+    for i in range(len(count_cols)):
+        L = get_column_letter(3 + i)
+        cell = ws.cell(r, 3 + i, f"=SUM({L}5:{L}{r - 1})")
+        cell.font, cell.border = BOLD, BRD
+    for c, w in enumerate([18, 44] + [14] * len(count_cols) + [70], 1):
+        ws.column_dimensions[get_column_letter(c)].width = w
+
+
+def _variables(wb, cases, variables):
+    used: dict[str, list[str]] = {}
+    for k, uc in cases.items():
+        for v in uc.variables:
+            used.setdefault(v, []).append(k)
+    rows = [[k, "(omitted)" if variables.get(k) == "__omit__" else _j(variables.get(k)),
+             ", ".join(used.get(k, ["global"]))] for k in sorted(variables)]
+    _sheet(wb, "Variables", ["Variable", "Value used", "Defined in pack"], rows, [26, 60, 30],
+           note="Override with --var key=value, the GUI, or variables: in tenants.yaml.")
+
+
+# --------------------------------------------------------------------------- Prisma Access
+def _access(wb, cases, order, variables, plan):
+    sec = [p for p in plan if p.kind == "security_rule"]
+    rows = []
+    for i, p in enumerate(sec, 1):
+        b = p.body
+        rows.append([i, b["name"], p.usecase, b["action"], _j(b.get("from")), _j(b.get("source")),
+                     _j(b.get("source_user")), _j(b.get("source_hip", ["any"])), _j(b.get("to")),
+                     _j(b.get("destination")), _j(b.get("application")), _j(b.get("service")),
+                     _j(b.get("category")), _j((b.get("profile_setting") or {}).get("group", ["none"])),
+                     "Yes" if b.get("log_end") else "No", _j(b.get("tag")), b.get("description", "")])
+    _sheet(wb, "Security Rules",
+           ["#", "Rule name", "Pack", "Action", "From zone", "Source", "Source user", "Source HIP", "To zone",
+            "Destination", "Application", "Service", "URL category", "Profile group", "Log at end", "Tags",
+            "Description"],
+           rows, [5, 32, 16, 9, 9, 9, 12, 16, 9, 28, 26, 18, 26, 24, 8, 16, 42], action_col=3,
+           note="Final top-to-bottom order in the pre-rulebase after apply.")
+
+    dec = [p for p in plan if p.kind == "decryption_rule"]
+    rows = [[i, p.body["name"], p.usecase, p.body["action"], "SSL Forward Proxy", _j(p.body.get("source_user")),
+             _j(p.body.get("category")), p.body.get("profile"), p.body.get("description", "")]
+            for i, p in enumerate(dec, 1)]
+    _sheet(wb, "Decryption Rules", ["#", "Rule name", "Pack", "Action", "Type", "Source user", "URL category",
+                                    "Decryption profile", "Description"],
+           rows, [5, 28, 13, 12, 18, 12, 28, 18, 44], action_col=3)
+
+    comps = ["spyware", "vulnerability", "virus_and_wildfire_analysis", "file_blocking", "dns_security",
+             "url_filtering", "data_filtering"]
+    rows = [[p.body["name"], p.usecase] + [_j(p.body.get(c, ["-"])) for c in comps]
+            for p in plan if p.kind == "profile_group"]
+    _sheet(wb, "Profile Groups", ["Profile group", "Pack", "Anti-Spyware", "Vulnerability", "AV / WildFire",
+                                  "File Blocking", "DNS Security", "URL Filtering", "Data Filtering (E-DLP)"],
+           rows, [26, 13, 15, 15, 15, 14, 14, 24, 22])
+
+    rows = []
+    for p in [p for p in plan if p.kind == "url_access_profile"]:
+        for act in ("block", "continue", "alert", "allow"):
+            for cat in p.body.get(act, []):
+                rows.append([p.body["name"], cat, act,
+                             "Custom" if str(cat).startswith(str(variables.get("prefix"))) else "PAN-DB"])
+    _sheet(wb, "URL Filtering", ["URL filtering profile", "Category", "Action", "Category type"], rows,
+           [26, 34, 11, 13], action_col=2, note="Categories not listed are allowed without logging.")
+
+    rows = []
+    for p in plan:
+        if p.kind in ("security_rule", "decryption_rule", "profile_group", "url_access_profile"):
+            continue
+        b = p.body
+        if p.kind == "tag":
+            val = f"Color: {b.get('color')}"
+        elif p.kind == "url_category":
+            val = _j(b.get("list"))
+        elif p.kind == "address":
+            val = b.get("ip_netmask")
+        elif p.kind == "address_group":
+            val = _j(b.get("static"))
+        else:
+            val = _flat({k: v for k, v in b.items() if k not in ("name", "description")})
+        rows.append([b["name"], p.kind.replace("_", " ").title(), p.usecase, val,
+                     b.get("description", b.get("comments", ""))])
+    _sheet(wb, "Objects", ["Name", "Type", "Pack", "Value / members", "Description"], rows, [28, 18, 16, 40, 44])
+    return [("Security rules", "Security Rules", "C"), ("Decryption rules", "Decryption Rules", "C")]
+
+
+# --------------------------------------------------------------------------- Prisma Browser
+def _apps_label(b, appnames):
+    apps = b.get("applications") or {}
+    parts = []
+    for seg, v in apps.items():
+        if v.get("accessMode") == "specific":
+            ids = v.get("specific", {}).get("applicationIds") or v.get("specific", {}).get("applicationGroupIds") or []
+            parts.append(", ".join(str(i).replace("@app:", "") for i in ids))
+        else:
+            parts.append(f"{seg}: {v.get('accessMode')}")
+    return "\n".join(parts) or "-"
+
+
+def _scope_label(scope):
+    if not scope:
+        return "Everyone"
+    if scope.get("users", {}).get("isAny"):
+        return "All users"
+    return _flat(scope)
+
+
+def _browser(wb, cases, order, variables, plan):
+    apps = [p for p in plan if p.kind == "pab_custom_app"]
+    rows = [[p.body["name"], p.usecase, _j(p.body.get("urls")), p.body.get("description", "")] for p in apps]
+    _sheet(wb, "Demo Apps", ["Custom application", "Pack", "URLs", "Purpose"], rows, [30, 12, 34, 60],
+           note="Created in Prisma Browser > Applications. Rules target them by name; IDs are filled in at apply.")
+
+    long_rows = []
+    for kind, title in RULEBASE.items():
+        rules = [p for p in plan if p.kind == kind]
+        if not rules:
+            continue
+        rows = []
+        for i, p in enumerate(rules, 1):
+            b = p.body
+            if kind == "pab_signin_rule":
+                action, controls = b.get("action"), "-"
+            elif kind == "pab_access_rule":
+                action = (b.get("access") or {}).get("action")
+                ctl = {}
+                ctl.update(b.get("dataControls") or {})
+                ctl.update(b.get("loginControls") or {})
+                if b.get("dlp"):
+                    ctl["dlp"] = b["dlp"]
+                if (b.get("access") or {}).get("userPrompt"):
+                    ctl["userPrompt"] = b["access"]["userPrompt"]
+                controls = "\n".join(f"{k}: {_flat(v) if isinstance(v, dict) else v}" for k, v in ctl.items())
+                for k, v in ctl.items():
+                    long_rows.append([title, b["name"], k, _flat(v) if isinstance(v, dict) else str(v)])
+            else:
+                action = "enforce"
+                controls = "\n".join(f"{k}: {_flat(v)}" for k, v in (b.get("controls") or {}).items())
+                for k, v in (b.get("controls") or {}).items():
+                    long_rows.append([title, b["name"], k, _flat(v)])
+            row = [i, b["name"], p.usecase, b.get("mode"), _scope_label(b.get("scope"))]
+            if kind == "pab_access_rule":
+                row.append(_apps_label(b, None))
+            row += [action, controls, b.get("description", "")]
+            rows.append(row)
+        headers = ["#", "Rule name", "Pack", "Mode", "Scope"]
+        widths = [5, 34, 12, 8, 14]
+        if kind == "pab_access_rule":
+            headers.append("Applications")
+            widths.append(28)
+        headers += ["Action", "Controls", "Description"]
+        widths += [10, 60, 44]
+        _sheet(wb, title[:31], headers, rows, widths, action_col=len(headers) - 3,
+               note=f"Prisma Browser > Policy > Rules > {title}. Created in this order and published from the draft.")
+    _sheet(wb, "All Controls", ["Rulebase", "Rule", "Control", "Setting"], long_rows, [22, 36, 30, 70],
+           note="One row per control - use as the POV test checklist (filter by rulebase or control).")
+    return [("Sign-in", "Sign-in", "C"), ("Access & Data", "Access & Data Control", "C"),
+            ("Security", "Browser Security", "C"),
+            ("Customization", "Browser Customization", "C"), ("Demo apps", "Demo Apps", "B")]
+
+
+def export_xlsx(product_key, product_name, cases, order, variables, plan, path: Path) -> Path:
+    wb = Workbook()
+    ov = wb.active
+    ov.title = "Overview"
+    builder = _access if product_key == "access" else _browser
+    counts = builder(wb, cases, order, variables, plan)
+    _overview(ov, f"{product_name} POV - Sample Policy",
+              f"Rendered from the packs with prefix '{variables.get('prefix')}'. Counts are formulas over the other tabs.",
+              cases, order, counts)
+    _variables(wb, cases, variables)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+    return path

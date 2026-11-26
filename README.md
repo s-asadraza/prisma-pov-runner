@@ -1,0 +1,111 @@
+# POV Toolkit for Prisma Access and Prisma Browser
+
+Push best-practice demo policy to a POV tenant from reusable YAML packs. Two separate tools share
+one engine and one tenants file, plus a local web GUI.
+
+| Tool | Talks to | Writes to | Deploys with |
+|---|---|---|---|
+| `prisma_access.py` | SCM configuration API | SCM folder (security/decryption rulebase, profiles, objects) | Push config |
+| `prisma_browser.py` | Prisma Browser management API | Prisma Browser apps + Sign-in, Access & Data, Security, Customization rulebases | Publish draft |
+| `gui.py` | both, via the tools above | — | — |
+
+## Quick start
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp tenants.example.yaml tenants.yaml           # add your POV tenant
+export ACME_SCM_SECRET='...'
+
+python gui.py                                   # GUI at http://127.0.0.1:8765
+
+# or the CLIs
+python prisma_access.py  test  -t acme-pov
+python prisma_access.py  apply -t acme-pov -u all --push
+python prisma_browser.py test  -t acme-pov
+python prisma_browser.py apply -t acme-pov -u all            # publishes the draft
+python prisma_browser.py apply -t acme-pov -u security --mode disabled --no-publish
+```
+
+Commands (both tools): `list`, `show <pack>`, `plan [--check] [--output json]`, `export --file x.xlsx`,
+`test`, `apply`, `cleanup`, plus `push` (Prisma Access) or `publish` (Prisma Browser).
+
+Every `apply` writes `runs/<tenant>-<product>-<timestamp>.md` with what was created and a demo script.
+
+## Packs
+
+Prisma Access (`packs/prisma-access/`): baseline, internet-security, decryption, dlp, genai, ztna.
+
+Prisma Browser (`packs/prisma-browser/`):
+
+| Pack | Rulebase | Rules |
+|---|---|---|
+| apps | Applications | 6 demo custom apps (sensitive app, personal storage, social, unsanctioned GenAI, blocked site, header test) |
+| signin | Sign-in | allow POV users; optional location block, BYOD prompt |
+| access-data | Access & Data Control | 16 granular rules: watermark, clipboard, print, screenshot, data masking, DevTools+download containment, upload control, read-only social, camera/mic, GenAI justify / no-paste / typing guard, site block, custom header + UA, social-login restriction, malware + live-page scanning; optional corp-only login, element hiding, DLP |
+| security | Browser Security | 9 themed rules: extensions, web protection, device APIs, exploit mitigation, session trust, browser lock + PIN, credentials/privacy, network, printing/external apps |
+| customization | Browser Customization | branding, startup/home, shortcuts + sidebar, notices + admin messages, safe search |
+
+Rules target the demo apps as `@app:<name>`; the tool resolves the IDs at apply time.
+Override any value with `--var key=value`, the GUI Variables tab, or `variables` / `access_variables` /
+`browser_variables` in `tenants.yaml`. Add a pack by dropping a YAML file into the product's pack folder.
+
+Offline test: `python tests/test_mock.py`.
+
+## Docker
+
+Every push to `main` builds a multi-arch image (amd64 + arm64) and publishes it to GitHub Container
+Registry as `ghcr.io/<owner>/prisma-pov-toolkit` (see `.github/workflows/docker-publish.yml`).
+
+### Run the published image (no checkout needed)
+
+You only need `docker-compose.yml`, `.env` and a `config/` folder:
+
+```bash
+mkdir -p pov && cd pov && mkdir -p config runs exports
+curl -fsSLO https://raw.githubusercontent.com/<owner>/prisma-pov-toolkit/main/docker-compose.yml   # private repo: copy it instead
+# config/tenants.yaml  -> your tenants (template: tenants.example.yaml)
+# .env                 -> POV_IMAGE=ghcr.io/<owner>/prisma-pov-toolkit:latest and the secrets
+
+echo <PAT with read:packages> | docker login ghcr.io -u <github-user> --password-stdin   # private package only
+docker compose pull && docker compose up -d          # GUI on http://127.0.0.1:8765
+docker compose run --rm pov-toolkit prisma_browser.py apply -t acme-pov -u all
+```
+
+Without compose:
+
+```bash
+docker run -d --name pov-toolkit -p 127.0.0.1:8765:8765 --env-file .env \
+  -v "$PWD/config:/app/config:ro" -v "$PWD/runs:/app/runs" -v "$PWD/exports:/app/exports" \
+  ghcr.io/<owner>/prisma-pov-toolkit:latest
+```
+
+Update to the latest build: `docker compose pull && docker compose up -d`. Pin a release with a tag
+such as `:2.0.0` in `POV_IMAGE`.
+
+| Host path | Container | Purpose |
+|---|---|---|
+| `./config/tenants.yaml` | `/app/config/tenants.yaml` (read-only) | Tenant definitions (`POV_CONFIG`) |
+| `.env` | environment | `POV_IMAGE`, secrets named by `client_secret_env`, optional `POV_GUI_PASSWORD` |
+| `./runs`, `./exports` | `/app/runs`, `/app/exports` | Reports, demo scripts, Excel files |
+| `./packs` (optional, commented out) | `/app/packs` | Use host-edited packs instead of the image's |
+
+The port is published on localhost only. To open it to other machines, change the port mapping to
+`"8765:8765"` and set `POV_GUI_PASSWORD` in `.env`. Anyone who can reach the GUI can push policy with
+the stored credentials. The container runs as UID 1000; if `runs/` or `exports/` are not writable,
+`chown 1000 runs exports`.
+
+### Build from source
+
+```bash
+docker compose up -d --build
+```
+
+## Publishing a release
+
+```bash
+git tag v2.1.0 && git push origin v2.1.0     # -> :2.1.0, :2.1 and :latest
+```
+
+Pull requests run the tests and a test build without publishing. Never commit `config/tenants.yaml`
+or `.env`; both are git-ignored and excluded from the image.

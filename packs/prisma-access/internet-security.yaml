@@ -1,0 +1,114 @@
+title: Internet Security (SWG + Advanced Threat Prevention)
+description: >
+  Secure Web Gateway for Prisma Access users: drop traffic to Palo Alto Networks
+  high-risk/known-malicious IP feeds, block evasive and P2P applications, block QUIC so
+  browsers fall back to TLS (needed for URL/decryption visibility), and a catch-all
+  internet allow rule that applies the best-practice Security Profile Group with logging.
+
+depends_on: [baseline]
+
+variables:
+  internet_users: ["any"]       # e.g. ["acme\\pov-users"] once Cloud Identity Engine groups exist
+  zone_from: ["any"]            # Prisma Access mobile-user zone is usually "trust"
+  zone_to: ["any"]              # internet zone is usually "untrust"
+
+objects:
+  - kind: application_filter
+    optional: true
+    body: {name: "${prefix}-AppFilter-Proxies", subcategory: ["proxy"]}
+  - kind: application_filter
+    optional: true
+    body: {name: "${prefix}-AppFilter-P2P", technology: ["peer-to-peer"]}
+
+  - kind: security_rule
+    order: 100
+    optional: true
+    body:
+      name: "${prefix}-Block-Malicious-IPs"
+      description: "Drop traffic to PANW high-risk, known-malicious and bulletproof hosting IP feeds"
+      from: "${zone_from}"
+      to: "${zone_to}"
+      source: ["any"]
+      source_user: ["any"]
+      destination: [panw-highrisk-ip-list, panw-known-ip-list, panw-bulletproof-ip-list]
+      service: ["any"]
+      application: ["any"]
+      category: ["any"]
+      action: drop
+      log_end: true
+      tag: ["${prefix}-Demo", "${prefix}-Block"]
+
+  - kind: security_rule
+    order: 110
+    optional: true
+    body:
+      name: "${prefix}-Block-Evasive-Apps"
+      description: "Block anonymizers/proxies and peer-to-peer applications"
+      from: "${zone_from}"
+      to: "${zone_to}"
+      source: ["any"]
+      source_user: "${internet_users}"
+      destination: ["any"]
+      service: [application-default]
+      application: ["${prefix}-AppFilter-Proxies", "${prefix}-AppFilter-P2P"]
+      category: ["any"]
+      action: deny
+      log_end: true
+      tag: ["${prefix}-Demo", "${prefix}-Block"]
+
+  - kind: security_rule
+    order: 120
+    body:
+      name: "${prefix}-Block-QUIC"
+      description: "Force browsers to fall back to TLS so traffic can be decrypted and inspected"
+      from: "${zone_from}"
+      to: "${zone_to}"
+      source: ["any"]
+      source_user: ["any"]
+      destination: ["any"]
+      service: ["any"]
+      application: [quic]
+      category: ["any"]
+      action: deny
+      log_end: true
+      tag: ["${prefix}-Demo", "${prefix}-Block"]
+
+  - kind: security_rule
+    order: 900
+    body:
+      name: "${prefix}-Internet-Allow-Inspected"
+      description: "Catch-all internet access with full best-practice threat inspection"
+      from: "${zone_from}"
+      to: "${zone_to}"
+      source: ["any"]
+      source_user: "${internet_users}"
+      destination: ["any"]
+      service: [application-default]
+      application: ["any"]
+      category: ["any"]
+      action: allow
+      profile_setting: {group: ["${prefix}-BP-Profile-Group"]}
+      log_end: true
+      tag: ["${prefix}-Demo", "${prefix}-Allow"]
+
+demo:
+  - show: Malware download is blocked by Advanced Threat Prevention / WildFire
+    how: From a connected GlobalProtect client, download the EICAR test file from https://secure.eicar.org/eicar.com.txt (needs decryption) or http://www.eicar.org
+    expect: Download is reset; a threat log entry appears
+    where: Activity > Log Viewer > Threat (filter rule = ${prefix}-Internet-Allow-Inspected)
+  - show: URL Filtering block page on a malicious category
+    how: Browse to http://urlfiltering.paloaltonetworks.com/test-malware and /test-phishing
+    expect: Prisma Access block page
+    where: Log Viewer > URL
+  - show: Coaching (Continue) page for risky categories
+    how: Browse to http://urlfiltering.paloaltonetworks.com/test-newly-registered-domain (or test-high-risk)
+    expect: Continue page; user can proceed and the decision is logged
+  - show: Customer-defined block list
+    how: Browse to one of ${demo_blocked_urls}
+    expect: Block page referencing ${prefix}-Custom-Block-List
+  - show: DNS Security sinkhole / C2 detection
+    how: Run nslookup test-c2.testpanw.com and test-malware.testpanw.com from the endpoint
+    expect: Query is sinkholed; DNS Security entry in threat log
+  - show: Evasive app control
+    how: Try to start a BitTorrent client or a web proxy (e.g. hide.me)
+    expect: Traffic denied by ${prefix}-Block-Evasive-Apps

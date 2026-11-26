@@ -1,0 +1,277 @@
+"""Thin REST clients for the SCM configuration API and the Prisma Browser management API."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import requests
+
+from .auth import TokenProvider
+
+SCM_BASE = "https://api.strata.paloaltonetworks.com"
+PAB_BASE = "https://api.sase.paloaltonetworks.com/seb-api/v1"
+
+# kind -> (endpoint path, is_rule)
+SCM_KINDS: dict[str, tuple[str, bool]] = {
+    "tag": ("/config/objects/v1/tags", False),
+    "address": ("/config/objects/v1/addresses", False),
+    "address_group": ("/config/objects/v1/address-groups", False),
+    "application_group": ("/config/objects/v1/application-groups", False),
+    "application_filter": ("/config/objects/v1/application-filters", False),
+    "hip_object": ("/config/objects/v1/hip-objects", False),
+    "hip_profile": ("/config/objects/v1/hip-profiles", False),
+    "url_category": ("/config/security/v1/url-categories", False),
+    "anti_spyware_profile": ("/config/security/v1/anti-spyware-profiles", False),
+    "vulnerability_profile": ("/config/security/v1/vulnerability-protection-profiles", False),
+    "wildfire_av_profile": ("/config/security/v1/wildfire-anti-virus-profiles", False),
+    "url_access_profile": ("/config/security/v1/url-access-profiles", False),
+    "file_blocking_profile": ("/config/security/v1/file-blocking-profiles", False),
+    "dns_security_profile": ("/config/security/v1/dns-security-profiles", False),
+    "decryption_profile": ("/config/security/v1/decryption-profiles", False),
+    "data_filtering_profile": ("/config/security/v1/data-filtering-profiles", False),
+    "profile_group": ("/config/security/v1/profile-groups", False),
+    "security_rule": ("/config/security/v1/security-rules", True),
+    "decryption_rule": ("/config/security/v1/decryption-rules", True),
+}
+
+# kind -> Prisma Browser policy type path segment
+PAB_KINDS: dict[str, str] = {
+    "pab_signin_rule": "sign-in",
+    "pab_access_rule": "access-and-data",
+    "pab_security_rule": "security",
+    "pab_customization_rule": "customization",
+}
+# Prisma Browser custom application (a URL-defined app that rules can target via "@app:<name>")
+PAB_APP_KIND = "pab_custom_app"
+ALL_PAB_KINDS = set(PAB_KINDS) | {PAB_APP_KIND}
+
+# Deletion order for cleanup (rules first, tags last)
+CLEANUP_ORDER = [
+    "pab_signin_rule", "pab_access_rule", "pab_security_rule", "pab_customization_rule", "pab_custom_app",
+    "security_rule", "decryption_rule",
+    "profile_group",
+    "url_access_profile", "anti_spyware_profile", "vulnerability_profile", "wildfire_av_profile",
+    "file_blocking_profile", "dns_security_profile", "decryption_profile", "data_filtering_profile",
+    "hip_profile", "hip_object",
+    "url_category", "application_group", "application_filter", "address_group", "address",
+    "tag",
+]
+
+
+class ApiError(RuntimeError):
+    def __init__(self, status: int, message: str, payload: Any = None):
+        super().__init__(f"HTTP {status}: {message}")
+        self.status = status
+        self.payload = payload
+
+
+def _error_text(resp: requests.Response) -> str:
+    try:
+        body = resp.json()
+    except ValueError:
+        return resp.text[:800]
+    errs = body.get("_errors") if isinstance(body, dict) else None
+    if errs:
+        parts = []
+        for e in errs:
+            msg = e.get("message", "")
+            det = e.get("details")
+            parts.append(f"{e.get('code', '')} {msg} {det if det else ''}".strip())
+        return " | ".join(parts)
+    return str(body)[:800]
+
+
+class _Rest:
+    def __init__(self, tokens: TokenProvider, base: str, session: requests.Session | None = None,
+                 verbose: bool = False):
+        self.tokens = tokens
+        self.base = base.rstrip("/")
+        self.session = session or tokens.session
+        self.verbose = verbose
+
+    def request(self, method: str, path: str, *, params=None, json=None, headers=None,
+                ok=(200, 201, 202, 204)) -> Any:
+        url = f"{self.base}{path}"
+        attempt = 0
+        while True:
+            attempt += 1
+            hdrs = {"Authorization": f"Bearer {self.tokens.token()}", "Accept": "application/json"}
+            if json is not None:
+                hdrs["Content-Type"] = "application/json"
+            if headers:
+                hdrs.update(headers)
+            if self.verbose:
+                print(f"    > {method} {url} {params or ''}")
+            resp = self.session.request(method, url, params=params, json=json, headers=hdrs, timeout=60)
+            if resp.status_code == 401 and attempt == 1:
+                self.tokens.token(force=True)
+                continue
+            if resp.status_code in (429, 502, 503, 504) and attempt <= 5:
+                wait = min(2 ** attempt, 30)
+                time.sleep(float(resp.headers.get("Retry-After", wait)))
+                continue
+            if resp.status_code not in ok:
+                raise ApiError(resp.status_code, _error_text(resp), payload=resp.text)
+            if resp.status_code == 204 or not resp.content:
+                return {}
+            try:
+                return resp.json()
+            except ValueError:
+                return {"raw": resp.text}
+
+
+class ScmClient(_Rest):
+    def __init__(self, tokens: TokenProvider, base: str = SCM_BASE, **kw):
+        super().__init__(tokens, base, **kw)
+
+    @staticmethod
+    def _scope(folder: str, kind: str, position: str) -> dict:
+        params = {"folder": folder}
+        if SCM_KINDS[kind][1]:
+            params["position"] = position
+        return params
+
+    def find(self, kind: str, name: str, folder: str, position: str = "pre") -> dict | None:
+        path = SCM_KINDS[kind][0]
+        params = self._scope(folder, kind, position) | {"name": name}
+        try:
+            data = self.request("GET", path, params=params)
+        except ApiError as e:
+            if e.status == 404:
+                return None
+            raise
+        items = data.get("data", []) if isinstance(data, dict) else []
+        for item in items:
+            if item.get("name") == name:
+                return item
+        return None
+
+    def create(self, kind: str, body: dict, folder: str, position: str = "pre") -> dict:
+        path = SCM_KINDS[kind][0]
+        params = {"position": position} if SCM_KINDS[kind][1] else None
+        return self.request("POST", path, params=params, json=body | {"folder": folder})
+
+    def update(self, kind: str, obj_id: str, body: dict, position: str = "pre") -> dict:
+        path = SCM_KINDS[kind][0]
+        params = {"position": position} if SCM_KINDS[kind][1] else None
+        return self.request("PUT", f"{path}/{obj_id}", params=params, json=body)
+
+    def delete(self, kind: str, obj_id: str) -> None:
+        self.request("DELETE", f"{SCM_KINDS[kind][0]}/{obj_id}")
+
+    def move_rule(self, kind: str, obj_id: str, destination: str = "top", rulebase: str = "pre",
+                  destination_rule: str | None = None) -> None:
+        body = {"destination": destination, "rulebase": rulebase}
+        if destination_rule:
+            body["destination_rule"] = destination_rule
+        self.request("POST", f"{SCM_KINDS[kind][0]}/{obj_id}:move", json=body)
+
+    def list_folders(self) -> list[dict]:
+        return self.request("GET", "/config/setup/v1/folders").get("data", [])
+
+    def push(self, folders: list[str], description: str) -> str:
+        data = self.request("POST", "/config/operations/v1/config-versions/candidate:push",
+                            json={"folders": folders, "description": description})
+        return str(data.get("job_id") or data.get("id") or "")
+
+    def job(self, job_id: str) -> dict:
+        data = self.request("GET", f"/config/operations/v1/jobs/{job_id}")
+        items = data.get("data") if isinstance(data, dict) else None
+        return items[0] if items else data
+
+    def wait_for_job(self, job_id: str, timeout: int = 1200, interval: int = 15) -> dict:
+        deadline = time.time() + timeout
+        while True:
+            j = self.job(job_id)
+            status = str(j.get("status_str", "")).upper()
+            result = str(j.get("result_str", "")).upper()
+            print(f"    job {job_id}: status={status or '?'} result={result or '?'} "
+                  f"{j.get('percent', '')}%")
+            if status == "FIN" or result in ("OK", "FAIL"):
+                return j
+            if time.time() > deadline:
+                raise TimeoutError(f"Push job {job_id} still running after {timeout}s - check SCM UI")
+            time.sleep(interval)
+
+
+class PabClient(_Rest):
+    """Prisma Browser management API. Writes go to a per-tenant draft that must be published."""
+
+    def __init__(self, tokens: TokenProvider, base: str = PAB_BASE, **kw):
+        super().__init__(tokens, base, **kw)
+
+    @staticmethod
+    def _walk_named(obj: Any):
+        if isinstance(obj, dict):
+            if "name" in obj and "id" in obj:
+                yield obj
+            for v in obj.values():
+                yield from PabClient._walk_named(v)
+        elif isinstance(obj, list):
+            for v in obj:
+                yield from PabClient._walk_named(v)
+
+    def find(self, kind: str, name: str) -> dict | None:
+        ptype = PAB_KINDS[kind]
+        cursor = None
+        for _ in range(50):
+            params = {"limit": 100}
+            if cursor:
+                params["cursor"] = cursor
+            data = self.request("GET", f"/policy/{ptype}", params=params)
+            for item in self._walk_named(data):
+                if item.get("name") == name and str(item.get("type", "rule")).lower() != "section":
+                    return item
+            cursor = None
+            if isinstance(data, dict):
+                cursor = (data.get("nextCursor") or data.get("next_cursor")
+                          or (data.get("pagination") or {}).get("nextCursor"))
+            if not cursor:
+                return None
+        return None
+
+    def create(self, kind: str, body: dict) -> dict:
+        return self.request("POST", f"/policy/{PAB_KINDS[kind]}/rules", json=body)
+
+    def update(self, kind: str, obj_id: str, body: dict) -> dict:
+        return self.request("PATCH", f"/policy/{PAB_KINDS[kind]}/rules/{obj_id}", json=body)
+
+    def delete(self, kind: str, obj_id: str) -> None:
+        self.request("DELETE", f"/policy/{PAB_KINDS[kind]}/rules/{obj_id}")
+
+    # ---- custom applications
+    def find_app(self, name: str) -> dict | None:
+        data = self.request("GET", "/applications/type/custom", params={"name": name, "limit": 100})
+        for item in (data.get("data") or []) if isinstance(data, dict) else []:
+            if item.get("name") == name:
+                return item
+        return None
+
+    @staticmethod
+    def _app_body(body: dict) -> dict:
+        """Allow 'urls' as plain host strings in packs; the API wants [{"url": ...}]."""
+        out = {"type": "custom"} | body
+        if isinstance(out.get("urls"), list):
+            out["urls"] = [u if isinstance(u, dict) else {"url": str(u)} for u in out["urls"]]
+        return out
+
+    def create_app(self, body: dict) -> dict:
+        return self.request("POST", "/applications/type/custom", json=self._app_body(body))
+
+    def update_app(self, obj_id: str, body: dict) -> dict:
+        return self.request("PATCH", f"/applications/type/custom/{obj_id}", json=self._app_body(body))
+
+    def delete_app(self, obj_id: str) -> None:
+        self.request("DELETE", f"/applications/type/custom/{obj_id}")
+
+    def publish(self, description: str) -> bool:
+        """Publish the draft. Returns False if there was nothing to publish."""
+        try:
+            self.request("POST", "/configuration-management/draft/publish",
+                         json={"description": description})
+            return True
+        except ApiError as e:
+            if e.status == 409:
+                return False
+            raise

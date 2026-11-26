@@ -1,0 +1,126 @@
+title: Baseline - Best-Practice Security Profiles
+description: >
+  Shared building blocks every other pack uses: POV tags, a custom URL block/allow list,
+  a best-practice URL Filtering profile, and a Security Profile Group that combines the
+  Palo Alto Networks predefined "best-practice" Anti-Spyware, Vulnerability Protection,
+  WildFire/Antivirus, File Blocking and DNS Security profiles with the POV URL profile.
+  Creates no rules on its own.
+
+variables:
+  prefix: POV
+  # Predefined best-practice profile names in SCM. Override if the tenant uses different names.
+  bp_spyware: best-practice
+  bp_vulnerability: best-practice
+  bp_wildfire_av: best-practice
+  bp_file_blocking: best-practice
+  bp_dns_security: best-practice
+  # Sites the customer wants to see blocked / always allowed during the demo
+  demo_blocked_urls: ["example.org", "www.example.org"]
+  demo_allowed_urls: ["paloaltonetworks.com", "*.paloaltonetworks.com"]
+
+requires:
+  - {kind: anti_spyware_profile, name: "${bp_spyware}", hint: "Set --var bp_spyware=<name> to another Anti-Spyware profile."}
+  - {kind: vulnerability_profile, name: "${bp_vulnerability}"}
+  - {kind: wildfire_av_profile, name: "${bp_wildfire_av}"}
+  - {kind: file_blocking_profile, name: "${bp_file_blocking}"}
+  - {kind: dns_security_profile, name: "${bp_dns_security}"}
+
+objects:
+  - kind: tag
+    body: {name: "${prefix}-Demo", color: Orange, comments: "Created by POV policy pusher"}
+  - kind: tag
+    body: {name: "${prefix}-Block", color: Red, comments: "POV block rules"}
+  - kind: tag
+    body: {name: "${prefix}-Allow", color: Green, comments: "POV allow rules"}
+
+  - kind: url_category
+    body:
+      name: "${prefix}-Custom-Block-List"
+      type: URL List
+      description: "Customer-specified sites blocked for the POV demo"
+      list: "${demo_blocked_urls}"
+  - kind: url_category
+    body:
+      name: "${prefix}-Custom-Allow-List"
+      type: URL List
+      description: "Sanctioned sites that are always allowed"
+      list: "${demo_allowed_urls}"
+
+  # URL Filtering aligned to Palo Alto Networks best practices:
+  # block malicious + policy-violating categories, "continue" (coach) on risky ones,
+  # alert (log) on everything else for full visibility, inline cloud categorization on.
+  - kind: url_access_profile
+    body:
+      name: "${prefix}-URL-Filtering"
+      description: "POV best-practice URL Filtering"
+      cloud_inline_cat: true
+      local_inline_cat: true
+      log_http_hdr_referer: true
+      log_http_hdr_user_agent: true
+      log_http_hdr_xff: true
+      allow: ["${prefix}-Custom-Allow-List"]
+      block:
+        - "${prefix}-Custom-Block-List"
+        - command-and-control
+        - malware
+        - phishing
+        - grayware
+        - ransomware
+        - scanning-activity
+        - dynamic-dns
+        - parked
+        - proxy-avoidance-and-anonymizers
+        - hacking
+        - copyright-infringement
+        - extremism
+        - abused-drugs
+        - adult
+        - gambling
+        - peer-to-peer
+        - questionable
+        - compromised-website
+        - encrypted-dns
+      continue:
+        - high-risk
+        - newly-registered-domain
+        - unknown
+        - insufficient-content
+        - cryptocurrency
+      alert:
+        - medium-risk
+        - low-risk
+        - real-time-detection
+        - artificial-intelligence
+        - online-storage-and-backup
+        - web-based-email
+        - social-networking
+        - streaming-media
+        - personal-sites-and-blogs
+        - shareware-and-freeware
+        - computer-and-internet-info
+        - business-and-economy
+        - financial-services
+        - health-and-medicine
+        - government
+        - news
+        - search-engines
+        - shopping
+        - travel
+        - entertainment-and-arts
+        - educational-institutions
+        - content-delivery-networks
+        - internet-communications-and-telephony
+        - internet-portals
+        - web-advertisements
+
+  - kind: profile_group
+    body:
+      name: "${prefix}-BP-Profile-Group"
+      spyware: ["${bp_spyware}"]
+      vulnerability: ["${bp_vulnerability}"]
+      virus_and_wildfire_analysis: ["${bp_wildfire_av}"]
+      file_blocking: ["${bp_file_blocking}"]
+      dns_security: ["${bp_dns_security}"]
+      url_filtering: ["${prefix}-URL-Filtering"]
+
+demo: []

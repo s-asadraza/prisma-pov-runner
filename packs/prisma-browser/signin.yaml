@@ -1,0 +1,49 @@
+title: Sign-in Rules
+description: >
+  Sign-in rulebase: who may sign in to Prisma Browser and from where. Allows the POV user scope,
+  and optionally blocks sign-in from chosen locations or prompts on chosen device groups
+  (supply the Prisma Browser location / device-group IDs to enable those rules).
+
+depends_on: [apps]
+
+variables:
+  pab_block_location_ids: []      # Prisma Browser location IDs to block sign-in from
+  pab_prompt_device_group_ids: [] # device-group IDs (e.g. unmanaged/BYOD) that get a warning prompt
+
+objects:
+  - kind: pab_signin_rule
+    order: 100
+    when: pab_block_location_ids
+    body:
+      name: "${prefix}-PAB-SignIn-Block-Locations"
+      description: "Block sign-in from restricted geographies"
+      mode: "${pab_mode}"
+      scope: {locations: {locations: "${pab_block_location_ids}"}}
+      action: block
+
+  - kind: pab_signin_rule
+    order: 200
+    when: pab_prompt_device_group_ids
+    body:
+      name: "${prefix}-PAB-SignIn-Prompt-BYOD"
+      description: "Warn users signing in from unmanaged devices"
+      mode: "${pab_mode}"
+      scope: {deviceGroups: {deviceGroups: "${pab_prompt_device_group_ids}"}}
+      action: prompt
+
+  - kind: pab_signin_rule
+    order: 900
+    body:
+      name: "${prefix}-PAB-SignIn-Allow-POV-Users"
+      description: "Allow POV users to sign in to Prisma Browser"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      action: allow
+
+demo:
+  - show: Users in scope can sign in to Prisma Browser
+    how: Install Prisma Browser on a test laptop and sign in with a POV user
+    expect: Sign-in succeeds; event in Prisma Browser > Events
+  - show: Location / device based sign-in control (if IDs supplied)
+    how: Sign in from a blocked location (VPN exit) or from a BYOD device group
+    expect: Sign-in blocked or the user sees a warning prompt
