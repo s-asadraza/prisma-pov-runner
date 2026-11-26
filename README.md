@@ -55,7 +55,7 @@ Offline test: `python tests/test_mock.py`.
 ## Docker
 
 Every push to `main` builds a multi-arch image (amd64 + arm64) and publishes it to GitHub Container
-Registry as `ghcr.io/<owner>/prisma-pov-toolkit` (see `.github/workflows/docker-publish.yml`).
+Registry as `ghcr.io/s-asadraza/prisma-pov-toolkit` (see `.github/workflows/docker-publish.yml`).
 
 ### Run the published image (no checkout needed)
 
@@ -63,9 +63,9 @@ You only need `docker-compose.yml`, `.env` and a `config/` folder:
 
 ```bash
 mkdir -p pov && cd pov && mkdir -p config runs exports
-curl -fsSLO https://raw.githubusercontent.com/<owner>/prisma-pov-toolkit/main/docker-compose.yml   # private repo: copy it instead
+curl -fsSLO https://raw.githubusercontent.com/s-asadraza/prisma-pov-toolkit/main/docker-compose.yml   # private repo: copy it instead
 # config/tenants.yaml  -> your tenants (template: tenants.example.yaml)
-# .env                 -> POV_IMAGE=ghcr.io/<owner>/prisma-pov-toolkit:latest and the secrets
+# .env                 -> POV_IMAGE=ghcr.io/s-asadraza/prisma-pov-toolkit:latest and the secrets
 
 echo <PAT with read:packages> | docker login ghcr.io -u <github-user> --password-stdin   # private package only
 docker compose pull && docker compose up -d          # GUI on http://127.0.0.1:8765
@@ -77,7 +77,7 @@ Without compose:
 ```bash
 docker run -d --name pov-toolkit -p 127.0.0.1:8765:8765 --env-file .env \
   -v "$PWD/config:/app/config:ro" -v "$PWD/runs:/app/runs" -v "$PWD/exports:/app/exports" \
-  ghcr.io/<owner>/prisma-pov-toolkit:latest
+  ghcr.io/s-asadraza/prisma-pov-toolkit:latest
 ```
 
 Update to the latest build: `docker compose pull && docker compose up -d`. Pin a release with a tag
