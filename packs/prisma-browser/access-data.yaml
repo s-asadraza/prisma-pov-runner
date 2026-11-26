@@ -12,7 +12,7 @@ depends_on: [apps]
 prerequisites:
   - Apps pack applied (rules target its custom applications)
   - Malicious file protection uses Advanced WildFire - needs the corresponding license, else that rule fails harmlessly
-  - 'For DLP set pab_dlp to {profileId: "<E-DLP data profile ID>"}'
+  - 'For DLP, data masking and typing guard set pab_dlp to {profileId: "<E-DLP data profile ID>"} (those two rules are skipped without it)'
 
 variables:
   pab_dlp: __omit__                   # e.g. {profileId: "11995044"} (from the Enterprise DLP API)
@@ -83,6 +83,7 @@ objects:
 
   - kind: pab_access_rule
     order: 140
+    when: pab_dlp   # needs a compatible Enterprise DLP data profile (tenant rejects the default)
     body:
       name: "${prefix}-PAB-Sensitive-Data-Masking"
       description: "Mask sensitive values on the page, showing only the last 4 characters"
@@ -92,6 +93,7 @@ objects:
       access: {action: allow}
       dataControls:
         webpageDataMasking: {action: enable, maskType: showLast, visibleCharacterCount: "4"}
+      dlp: "${pab_dlp}"
       tracking: {logLevel: "on"}
 
   - kind: pab_access_rule
@@ -104,7 +106,7 @@ objects:
       applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Sensitive-App"]}}}
       access: {action: allow}
       dataControls:
-        developerToolsOnWebPages: {action: block}
+        developerToolsOnWebPages: {action: block}   # left out automatically where the tenant lacks it
         fileProtection:
           fileDownload: {action: useInPrismaBrowserOnly}
       tracking: {logLevel: "on"}
@@ -214,6 +216,7 @@ objects:
 
   - kind: pab_access_rule
     order: 420
+    when: pab_dlp   # needs a compatible Enterprise DLP data profile (tenant rejects the default)
     body:
       name: "${prefix}-PAB-GenAI-Typing-Guard"
       description: "Typing guard sanitizes sensitive data typed into GenAI prompts"
@@ -223,6 +226,7 @@ objects:
       access: {action: allow}
       dataControls:
         typingGuard: {action: enable}
+      dlp: "${pab_dlp}"
       tracking: {logLevel: enhanced}
 
   # ---------------------------------------------------------------- access block

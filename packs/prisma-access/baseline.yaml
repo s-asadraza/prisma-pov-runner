@@ -7,7 +7,6 @@ description: >
   Creates no rules on its own.
 
 variables:
-  prefix: POV
   # Predefined best-practice profile names in SCM. Override if the tenant uses different names.
   bp_spyware: best-practice
   bp_vulnerability: best-practice

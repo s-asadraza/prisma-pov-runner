@@ -10,7 +10,6 @@ prerequisites:
   - Service account with Superuser role (write calls return 403 otherwise)
 
 variables:
-  prefix: POV
   pab_mode: active                       # active | monitor (access & data only) | disabled
   pab_scope: {users: {isAny: true}}       # e.g. {users: {userGroups: ["0UG..."]}} to limit to a test group
   # URLs for each demo app (host patterns; tool adds *:// and /* automatically)

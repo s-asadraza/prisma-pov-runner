@@ -30,6 +30,25 @@ python prisma_browser.py apply -t acme-pov -u security --mode disabled --no-publ
 Commands (both tools): `list`, `show <pack>`, `plan [--check] [--output json]`, `export --file x.xlsx`,
 `test`, `apply`, `cleanup`, plus `push` (Prisma Access) or `publish` (Prisma Browser).
 
+### Object names
+
+Every object and rule is named `<prefix>-...`. The prefix defaults to **POV + the last 3 characters of the
+tenant's TSG ID** (TSG 1100487137 -> `POV137-Block-QUIC`), so POV items are unique to the tenant and can't
+collide with the customer's own objects. Override it with the `prefix` variable (GUI Variables tab,
+`--var prefix=ACME`, or `variables: {prefix: ACME}` in tenants.yaml). Cleanup finds items by name, so run it
+with the same prefix the items were created with.
+
+### Push vs Push and commit (GUI)
+
+- **Push** creates the ticked policies on the tenant but does not commit: Prisma Access changes wait as
+  pending changes in the SCM candidate config, Prisma Browser rules wait in the draft. Nothing goes live.
+- **Push and commit** creates them and then commits: SCM Push Config to the deployments of the chosen
+  folder, or publishing the Prisma Browser draft. Items already on the tenant are reused, so it also
+  commits an earlier Push.
+
+On the CLI the same choice is `apply` vs `apply --push` (Prisma Access) and `apply --no-publish` vs
+`apply` (Prisma Browser).
+
 ### Push only some rules
 
 GUI: in **Policy preview**, untick rules (or whole groups); *Select all / None / Rules only* help. Objects a
@@ -37,9 +56,9 @@ picked rule needs (profile groups, URL profiles, custom categories, tags, demo a
 and marked **required**. CLI: `--only` with names, comma separated, `*` wildcards:
 
 ```bash
-python prisma_access.py  apply -t acme-pov -u all --only POV-DLP-Exfil-Channels --push
-python prisma_browser.py apply -t acme-pov -u all --only "POV-PAB-GenAI-*,POV-PAB-Sec-Network"
-python prisma_access.py  cleanup -t acme-pov -u all --only POV-Block-QUIC   # deletes only that rule
+python prisma_access.py  apply -t acme-pov -u all --only POV137-DLP-Exfil-Channels --push
+python prisma_browser.py apply -t acme-pov -u all --only "POV137-PAB-GenAI-*,POV137-PAB-Sec-Network"
+python prisma_access.py  cleanup -t acme-pov -u all --only POV137-Block-QUIC   # deletes only that rule
 ```
 
 A partial Prisma Access push re-orders all POV rules already on the tenant, so a single rule never lands

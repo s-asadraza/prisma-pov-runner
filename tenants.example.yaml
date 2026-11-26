@@ -20,7 +20,7 @@ tenants:
 
     # Variables shared by both products
     variables:
-      prefix: ACME                            # every object is named ACME-...
+      prefix: ACME                            # every object is named ACME-... (default: POV + last 3 of the TSG ID)
 
     # Prisma Access only
     access_variables:

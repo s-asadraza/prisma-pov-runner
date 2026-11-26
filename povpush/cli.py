@@ -19,7 +19,8 @@ import yaml
 
 from . import __version__
 from .auth import AuthError, TokenProvider
-from .clients import ALL_PAB_KINDS, PAB_BASE, SCM_BASE, SCM_KINDS, ApiError, PabClient, ScmClient
+from .clients import (ALL_PAB_KINDS, DLP_BASE, PAB_BASE, SCM_BASE, SCM_KINDS, ApiError, DlpClient, PabClient,
+                      ScmClient)
 from .engine import (Runner, build_plan, load_usecases, merged_variables, resolve_order,
                      select_items, write_report)
 
@@ -45,16 +46,32 @@ PRODUCTS = {
 
 
 # --------------------------------------------------------------------------- Prisma Access folders
-# UI name -> API name. The SCM UI shows the top folder as "Prisma Access"; the config API calls it "Shared".
-FOLDER_API = {"prisma access": "Shared", "shared": "Shared", "mobile users container": "Mobile Users Container",
+# UI name -> API name. Real tenants report the top folder as "Prisma Access" (older docs call it "Shared";
+# the API accepts "Shared" on create but returns nothing for it on lookup, which breaks idempotency).
+FOLDER_API = {"prisma access": "Prisma Access", "shared": "Prisma Access",
+              "mobile users container": "Mobile Users Container",
               "remote networks": "Remote Networks", "mobile users": "Mobile Users",
               "mobile users explicit proxy": "Mobile Users Explicit Proxy", "service connections": "Service Connections"}
-FOLDER_LABEL = {"Shared": "Prisma Access"}
+FOLDER_LABEL: dict[str, str] = {"Shared": "Prisma Access"}
 # folders POV policy may be written to, and the deployments a push of that folder must target
-SELECTABLE_FOLDERS = {"Shared": ["Mobile Users", "Remote Networks"],
+SELECTABLE_FOLDERS = {"Prisma Access": ["Mobile Users", "Remote Networks"],
                       "Mobile Users Container": ["Mobile Users"],
                       "Remote Networks": ["Remote Networks"]}
-DEFAULT_FOLDER = "Shared"
+DEFAULT_FOLDER = "Prisma Access"
+
+
+def resolve_folder(scm, folder: str) -> str:
+    """Use the folder name the tenant itself reports (Prisma Access vs the legacy Shared)."""
+    try:
+        names = {f.get("name") for f in scm.list_folders()}
+    except Exception:
+        return folder
+    if folder not in names:
+        for alt in ("Prisma Access", "Shared"):
+            if folder in ("Prisma Access", "Shared") and alt in names:
+                print(f"  folder '{folder}' not on this tenant - using '{alt}'")
+                return alt
+    return folder
 
 
 def api_folder(name: str) -> str:
@@ -142,6 +159,29 @@ def make_clients(cfg: dict, args, need_scm: bool, need_pab: bool):
     return tokens, scm, pab
 
 
+def dlp_client(cfg: dict, verbose: bool = False) -> DlpClient:
+    tokens, _, _ = make_clients(cfg, argparse.Namespace(verbose=verbose), need_scm=False, need_pab=False)
+    return DlpClient(tokens, base=cfg.get("dlp_base", DLP_BASE), verbose=verbose)
+
+
+def cmd_dlp_profiles(args, product):
+    cfg = load_tenant(args)
+    try:
+        profiles = dlp_client(cfg, args.verbose).list_data_profiles()
+    except ApiError as e:
+        raise SystemExit(f"FAIL Enterprise DLP API ({e.status}): {e}. The service account needs access to "
+                         "Enterprise DLP on this tenant.")
+    if not profiles:
+        print("No DLP data profiles returned.")
+        return
+    print(f"{len(profiles)} DLP data profile(s):\n")
+    print(f"  {'ID':<14} NAME")
+    for p in profiles:
+        print(f"  {str(p.get('id')):<14} {p.get('name', '')}")
+    print("\nPrisma Browser: --var 'pab_dlp={profileId: \"<ID>\"}'   "
+          "Prisma Access: --var 'dlp_data_profiles=[\"<NAME>\"]'")
+
+
 def confirm(msg: str, assume_yes: bool) -> None:
     if assume_yes:
         return
@@ -162,7 +202,7 @@ def context(args, product: Product):
     overrides = tenant_variables(cfg, product) | parse_vars(args.var)
     if product.key == "browser" and getattr(args, "mode", None):
         overrides["pab_mode"] = args.mode
-    variables = merged_variables(order, cases, overrides)
+    variables = merged_variables(order, cases, overrides, tsg_id=cfg.get("tsg_id"))
     folder = api_folder(getattr(args, "folder", None) or cfg.get("folder") or DEFAULT_FOLDER)
     # cleanup ignores 'when' so it also removes items created earlier with different variables
     plan = build_plan(order, cases, variables, allowed_kinds=set(product.kinds),
@@ -301,8 +341,8 @@ def _do_publish(pab: PabClient, desc: str) -> str:
         ok = pab.publish(desc)
         print(f"  [{_ts()}] published - the new rules are live for users in scope" if ok else
               "  nothing to publish - the draft had no changes.\n"
-              "  Publishing does not create rules. To create and publish policies run 'apply'\n"
-              "  (GUI: 'Push selected policies').")
+              "  Committing does not create rules. To create and commit policies run 'apply'\n"
+              "  (GUI: 'Push and commit').")
         return "published" if ok else "nothing to publish"
     except ApiError as e:
         print(f"  [!] publish failed: {e}")
@@ -320,7 +360,9 @@ def cmd_apply(args, product):
     from .engine import KIND_LABEL
 
     print("=" * 72)
-    print(f" {product.name} - push selected policies          {dt.datetime.now():%Y-%m-%d %H:%M:%S}")
+    committing = args.push if is_access else not args.no_publish
+    title = "push and commit" if committing else "push (no commit)"
+    print(f" {product.name} - {title:<28}{dt.datetime.now():%Y-%m-%d %H:%M:%S}")
     print("=" * 72)
     print(f" Tenant    : {tenant}   TSG {cfg.get('tsg_id')}   client {_mask(cfg.get('client_id', ''))}")
     print(f" Packs     : {', '.join(order)}")
@@ -341,6 +383,8 @@ def cmd_apply(args, product):
     tokens, scm, pab = make_clients(cfg, args, need_scm=is_access, need_pab=not is_access)
     tokens.token()
     print(f"  signed in to TSG {cfg.get('tsg_id')} with the service account")
+    if is_access:
+        folder = resolve_folder(scm, folder)
     runner = Runner(scm, pab, folder, update=args.update, continue_on_error=not args.stop_on_error)
 
     warnings: list[str] = []
@@ -390,14 +434,15 @@ def cmd_apply(args, product):
             else:
                 deploy = _do_push(scm, push_folders, desc, wait=not args.no_wait)
         else:
-            print("  not pushing (Push after apply is off) - review in SCM, then push from SCM or 'Push pending changes'")
+            print("  not committing (you chose Push) - the changes wait in SCM's candidate config.\n"
+                  "  To make them live: 'Push and commit' (existing items are skipped), or Push Config in SCM.")
     else:
         step(3, total, "publishing")
         changed = any(r.action in ("created", "updated") for r in runner.results)
         if args.no_publish:
             deploy = "left in draft (--no-publish)"
-            print("  changes left in the Prisma Browser DRAFT (Publish draft is off). "
-                  "Review them, then use 'Publish pending draft'.")
+            print("  not committing (you chose Push) - the rules wait in the Prisma Browser draft.\n"
+                  "  To make them live: 'Push and commit', or publish the draft in the Prisma Browser console.")
         elif failed and not args.publish_anyway:
             deploy = "draft not published (failures)"
             print(f"  NOT publishing: {len(failed)} item(s) failed. Fix them and run again, "
@@ -423,6 +468,15 @@ def cmd_apply(args, product):
         print(f"\n {len(failed)} item(s) failed - see the 'likely cause' lines above. Fix and run again;")
         print(" items already created are skipped, so a re-run only retries what failed.")
     else:
+        rules_made = [r for r in runner.results if r.kind.endswith("_rule") and r.action in ("created", "updated")]
+        if is_access and not any(p.kind.endswith("_rule") for p in plan):
+            print("\n NOTE   : this selection contained NO security rules - only shared objects (tags, URL")
+            print("          categories, profiles). Nothing will show in the Security Policy rulebase.")
+            print("          Tick Internet security / GenAI / DLP / ZTNA / Decryption to create rules.")
+        if is_access and not args.push and (rules_made or any(r.action == "created" for r in runner.results)):
+            print("\n NOTE   : NOT COMMITTED. The items are in the SCM candidate config of folder "
+                  f"'{folder_label(folder)}' and are not live yet.")
+            print("          Use 'Push and commit' to make them live, or Push Config in SCM.")
         print("\n Next   : open the Demo script tab (or the report) and walk through the tests.")
     if failed:
         sys.exit(2)
@@ -430,7 +484,7 @@ def cmd_apply(args, product):
 
 def cmd_push(args, product):
     print("Note: 'push' only deploys changes already in the SCM candidate config; it creates no policies.\n"
-          "      To create and push policies run 'apply --push' (GUI: 'Push selected policies').\n")
+          "      To create and commit policies run 'apply --push' (GUI: 'Push and commit').\n")
     cfg = load_tenant(args)
     folder = api_folder(args.folder or cfg.get("folder") or DEFAULT_FOLDER)
     push_folders = split_list(args.push_folders) or cfg.get("push_folders") or push_targets(folder)
@@ -453,6 +507,8 @@ def cmd_cleanup(args, product):
     print(f"Will DELETE up to {len(plan)} items from packs: {', '.join(order)}")
     confirm("Delete these POV items?", args.yes)
     _, scm, pab = make_clients(cfg, args, need_scm=is_access, need_pab=not is_access)
+    if is_access:
+        folder = resolve_folder(scm, folder)
     runner = Runner(scm, pab, folder)
     print(f"\n[{_ts()}] Deleting {len(plan)} item(s) - rules first, then the objects they used")
     runner.cleanup(plan)
@@ -545,6 +601,9 @@ def build_parser(product: Product) -> argparse.ArgumentParser:
         p.add_argument("--description", default="POV Prisma Browser publish")
         p.add_argument("-y", "--yes", action="store_true")
 
+    p = sub.add_parser("dlp-profiles", help="list the tenant's Enterprise DLP data profiles (name and ID)")
+    common(p, uc=False)
+
     p = sub.add_parser("cleanup", help="delete items defined by the selected packs")
     common(p)
     p.add_argument("-y", "--yes", action="store_true")
@@ -558,7 +617,8 @@ def build_parser(product: Product) -> argparse.ArgumentParser:
 
 
 HANDLERS = {"list": cmd_list, "show": cmd_show, "plan": cmd_plan, "test": cmd_test, "apply": cmd_apply,
-            "push": cmd_push, "publish": cmd_publish, "cleanup": cmd_cleanup, "export": cmd_export}
+            "push": cmd_push, "publish": cmd_publish, "cleanup": cmd_cleanup, "export": cmd_export,
+            "dlp-profiles": lambda a, p: cmd_dlp_profiles(a, p)}
 
 
 def main(argv=None, product: str = "access"):

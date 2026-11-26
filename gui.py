@@ -40,7 +40,7 @@ from povpush.cli import (DEFAULT_CONFIG, DEFAULT_FOLDER, PRODUCTS, SELECTABLE_FO
                          api_folder, folder_label, load_tenant, main as cli_main, tenant_variables,
                          tsg_from_client_id)
 from povpush.auth import AuthError, TokenProvider  # noqa: E402
-from povpush.clients import ApiError, ScmClient  # noqa: E402
+from povpush.clients import ApiError, DlpClient, ScmClient  # noqa: E402
 from povpush.engine import (build_plan, load_usecases, merged_variables, resolve_order,  # noqa: E402
                             select_items)
 from povpush import webauth  # noqa: E402
@@ -138,7 +138,8 @@ def tenant_summary() -> list[dict]:
         tsg = str(t.get("tsg_id") or tsg_from_client_id(t.get("client_id", "")) or "?")
         out.append({"name": name, "tsg_id": tsg, "folder": api_folder(t.get("folder") or DEFAULT_FOLDER),
                     "push_folders": t.get("push_folders") or [], "secret_available": secret_ok,
-                    "secret_env": t.get("client_secret_env", ""), "source": "file"})
+                    "secret_env": t.get("client_secret_env", ""), "source": "file",
+                    "client_id": t.get("client_id", "")})
     for name, t in STATE.load()["tenants"].items():
         out.append({"name": name, "tsg_id": t.get("tsg_id", "?"), "folder": api_folder(t.get("folder") or DEFAULT_FOLDER),
                     "push_folders": t.get("push_folders") or [], "secret_available": True,
@@ -209,6 +210,18 @@ def list_folders(req: dict) -> dict:
     return {"folders": out, "default": DEFAULT_FOLDER}
 
 
+def list_dlp_profiles(req: dict) -> dict:
+    """Enterprise DLP data profiles of the tenant (id + name), for the DLP profile pickers."""
+    cfg = creds_for(req)
+    if not (cfg.get("client_id") and cfg.get("client_secret") and cfg.get("tsg_id")):
+        raise ValueError("Enter or save the tenant's credentials first.")
+    try:
+        profiles = DlpClient(TokenProvider(cfg["client_id"], cfg["client_secret"], cfg["tsg_id"])).list_data_profiles()
+    except ApiError as e:
+        raise ValueError(f"Enterprise DLP API: HTTP {e.status} - the service account may not have DLP access")
+    return {"profiles": [{"id": str(p.get("id")), "name": str(p.get("name") or p.get("id"))} for p in profiles]}
+
+
 def selection(plan, exclude: list[str]) -> dict[str, str]:
     """name -> 'on' (picked), 'auto' (unpicked but required by a picked item) or 'off'."""
     excl = set(exclude)
@@ -260,6 +273,8 @@ def build_argv(req: dict) -> list[str]:
     if cmd == "cleanup":
         if product == "access" and opts.get("push"):
             argv.append("--push")
+            for pf in opts.get("push_folders") or []:
+                argv += ["--push-folders", pf]
         if product == "browser" and opts.get("no_publish"):
             argv.append("--no-publish")
     if cmd == "export":
@@ -523,13 +538,22 @@ class Handler(BaseHTTPRequestHandler):
                 overrides = tvars | (req.get("vars") or {})
                 if req["product"] == "browser" and (req.get("options") or {}).get("mode"):
                     overrides["pab_mode"] = req["options"]["mode"]
-                variables = merged_variables(order, cases, overrides)
+                try:
+                    tsg = creds_for(req).get("tsg_id")
+                except (SystemExit, KeyError, ValueError):
+                    tsg = None
+                variables = merged_variables(order, cases, overrides, tsg_id=tsg)
                 plan = build_plan(order, cases, variables, allowed_kinds=set(prod.kinds))
                 sel = selection(plan, req.get("exclude") or [])
                 return self._send(200, {"order": order, "variables": variables, "tenant_variables": tvars,
                                         "items": [{"usecase": p.usecase, "kind": p.kind, "name": p.name,
                                                    "body": p.body, "sel": sel[p.name]} for p in plan]})
             except (SystemExit, KeyError, ValueError) as e:
+                return self._send(400, {"error": str(e)})
+        if u.path == "/api/dlp-profiles":
+            try:
+                return self._send(200, list_dlp_profiles(req))
+            except (ValueError, SystemExit) as e:
                 return self._send(400, {"error": str(e)})
         if u.path == "/api/folders":
             try:

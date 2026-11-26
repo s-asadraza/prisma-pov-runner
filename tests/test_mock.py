@@ -46,6 +46,11 @@ class FakeTenant(requests.Session):
         path = urlparse(url).path
         params = params or {}
         self.calls.append((method, path, dict(params)))
+        if path == "/v2/api/data-profiles":   # Enterprise DLP, paged
+            allp = [{"id": str(11995000 + i), "name": f"Profile {i:03d}"} for i in range(130)]
+            pg, sz = int(params.get("page", 0)), int(params.get("size", 50))
+            chunk = allp[pg * sz:(pg + 1) * sz]
+            return FakeResp(200, {"content": chunk, "totalPages": -(-len(allp) // sz), "last": (pg + 1) * sz >= len(allp)})
         if path.startswith("/seb-api/v1"):
             return self._pab(method, path[len("/seb-api/v1"):], json)
         if path.endswith("candidate:push"):
@@ -84,8 +89,13 @@ class FakeTenant(requests.Session):
                 return FakeResp(400, {"_errors": [{"message": "name/folder required"}]})
             if "url-categories" in path and body.get("name") == "FAIL-ME":
                 return FakeResp(400, {"_errors": [{"code": "E016", "message": "Invalid Object"}]})
+            # real tenants: "Shared" is written into the "Prisma Access" container but is invisible to lookups
+            real = "Prisma Access" if body["folder"] == "Shared" else body["folder"]
+            if any(o["name"] == body["name"] for o in self.store.get((path, real), {}).values()):
+                return FakeResp(400, {"errorType": "Operation Failed", "errors": [{"type": "OBJECT_ALREADY_EXISTS",
+                                      "message": f"Object already exists - container/entry[@name='{real}']"}]})
             body["id"] = str(uuid.uuid4())
-            self.store.setdefault((path, body["folder"]), {})[body["id"]] = body
+            self.store.setdefault((path, real), {})[body["id"]] = body
             return FakeResp(201, body)
         return FakeResp(405, {})
 
@@ -117,6 +127,9 @@ class FakeTenant(requests.Session):
             for k in ("name", "mode"):
                 if k not in body:
                     return FakeResp(400, {"message": f"{k} required"})
+            for k in ("localNetworkAccessRestrictions", "developerToolsOnWebPages"):   # unlicensed on this tenant
+                if k in (body.get("controls") or {}) or k in (body.get("dataControls") or {}):
+                    return FakeResp(403, {"error": {"code": "FORBIDDEN", "message": f"{k} is not available for this tenant"}})
             nid = "0RL" + uuid.uuid4().hex[:24]
             rules[nid] = dict(body)
             return FakeResp(201, {"id": nid})
@@ -156,16 +169,16 @@ def test_end_to_end(tmp_path=None):
     n_scm = sum(len(v) for v in fake.store.values())
     n_pab = sum(len(v) for v in fake.pab.values())
     assert n_scm == 32 and n_pab == 0, (n_scm, n_pab)
-    # default folder is Prisma Access (API 'Shared'): objects there, push to both deployments
+    # default folder is Prisma Access: objects there, push to both deployments
     assert fake.pushed == [{"folders": ["Mobile Users", "Remote Networks"], "description": fake.pushed[0]["description"]}]
-    assert {f for (p, f), v in fake.store.items() if v} == {"Shared"}
+    assert {f for (p, f), v in fake.store.items() if v} == {"Prisma Access"}
     assert fake.published == 0
     # move-to-top called for every rule, last-wanted first
     assert len(fake.moves) == 12
     sec_rules = {o["id"]: o["name"] for (p, f), objs in fake.store.items() if p.endswith("security-rules")
                  for o in objs.values()}
     first_moved = next(sec_rules[m[0]] for m in fake.moves if m[0] in sec_rules)
-    assert first_moved == "POV-Internet-Allow-Inspected", first_moved  # moved first => ends lowest
+    assert first_moved == "POV890-Internet-Allow-Inspected", first_moved  # TSG ..890 -> prefix POV890; moved first => ends lowest
     # every POST for rules carried position=pre
     assert all(c[2].get("position") == "pre" for c in fake.calls if c[0] == "POST" and "rules" in c[1] and ":move" not in c[1]
                and c[1].startswith("/config"))
@@ -192,8 +205,14 @@ def test_browser():
     rc = run(fake, ["apply", "-u", "all"] + common, None, product="browser")
     assert rc in (0, None), rc
     counts = {k: len(v) for k, v in fake.pab.items()}
-    assert counts == {"_apps": 6, "sign-in": 1, "access-and-data": 16, "security": 9, "customization": 5}, counts
+    # masking + typing guard need a DLP profile (pab_dlp) -> 14 of 16 access rules
+    assert counts == {"_apps": 6, "sign-in": 1, "access-and-data": 14, "security": 9, "customization": 5}, counts
     assert fake.published == 1
+    # controls the tenant isn't licensed for are left out, the rule is still created
+    dev = [r for r in fake.pab["security"].values() if r["name"].endswith("Sec-Device-APIs")][0]
+    assert "localNetworkAccessRestrictions" not in dev["controls"] and "webUsbApi" in dev["controls"]
+    dl = [r for r in fake.pab["access-and-data"].values() if r["name"].endswith("DevTools-Downloads")][0]
+    assert "developerToolsOnWebPages" not in dl["dataControls"] and "fileProtection" in dl["dataControls"]
     assert not any(p.startswith("/config") for _, p, _ in fake.calls), "browser tool must not call SCM"
     # rule targets resolved to app IDs
     ad = list(fake.pab["access-and-data"].values())
@@ -202,7 +221,7 @@ def test_browser():
     # monitor mode + optional rules via variables
     rc = run(fake, ["apply", "-u", "access-data", "--mode", "monitor", "--var", "pab_corp_email_domains=['@acme.com']"]
              + common, None, product="browser")
-    assert len(fake.pab["access-and-data"]) == 17
+    assert len(fake.pab["access-and-data"]) == 15
     rc = run(fake, ["cleanup", "-u", "all", "-y"], None, product="browser")
     assert all(len(v) == 0 for v in fake.pab.values()), {k: len(v) for k, v in fake.pab.items()}
     assert fake.published == 3
@@ -314,9 +333,70 @@ def test_failure_blocks_push():
     print("OK - failed object prevents push")
 
 
+def test_legacy_shared_folder_idempotent():
+    """'Shared' maps to 'Prisma Access', so a re-run finds everything; and an 'already exists' on create is
+    recorded as existing, not failed (the lookup can miss objects the tenant still has)."""
+    import os
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    common = ["--report-dir", "/tmp/povpush-test", "-y"]
+    fake = FakeTenant()
+    for _ in range(2):
+        rc = run(fake, ["apply", "-u", "baseline", "--folder", "Shared"] + common, None)
+        assert rc in (0, None), rc
+    assert {f for (p, f), v in fake.store.items() if v} == {"Prisma Access"}
+    assert sum(len(v) for v in fake.store.values()) == 7
+
+    from povpush.auth import TokenProvider
+    from povpush.clients import ScmClient
+    from povpush.engine import Planned, Runner
+    import povpush.auth as auth
+    orig = auth.requests.Session
+    auth.requests.Session = lambda: fake
+    try:
+        r = Runner(ScmClient(TokenProvider("a", "b", "1")), None, "Shared")   # lookups here see nothing
+        r.total = 1
+        r._apply_scm(Planned("baseline", "tag", "POV-Demo", {"name": "POV-Demo", "color": "Orange"}))
+    finally:
+        auth.requests.Session = orig
+    assert r.results[-1].action == "exists", r.results[-1]
+    print("OK - legacy 'Shared' folder: re-run idempotent, already-exists tolerated")
+
+
+def test_tenant_prefix():
+    from povpush.engine import tenant_prefix
+    assert tenant_prefix("1100487137") == "POV137" and tenant_prefix(1795683) == "POV683"
+    assert tenant_prefix(None) == "POV" and tenant_prefix("1") == "POV"
+    print("OK - prefix POV + last 3 of the TSG ID")
+
+
+def test_dlp_profiles():
+    """DLP profiles are listed across pages; choosing one enables the masking + typing-guard rules."""
+    import io
+    import os
+    from contextlib import redirect_stdout
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    fake = FakeTenant()
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        assert run(fake, ["dlp-profiles"], None, product="browser") == 0
+    out = buf.getvalue()
+    assert "130 DLP data profile(s)" in out and "11995129" in out, out[:300]
+    rc = run(fake, ["apply", "-u", "access-data", "-y", "--report-dir", "/tmp/povpush-test",
+                    "--var", 'pab_dlp={"profileId": "11995007"}'], None, product="browser")
+    assert rc in (0, None), rc
+    rules = list(fake.pab["access-and-data"].values())
+    assert len(rules) == 16, len(rules)
+    masked = [r for r in rules if r["name"].endswith("Data-Masking")][0]
+    assert masked["dlp"] == {"profileId": "11995007"}, masked.get("dlp")
+    print("OK - DLP profiles listed (paged) and applied to Prisma Browser rules")
+
+
 if __name__ == "__main__":
     test_end_to_end()
     test_browser()
     test_only_selection()
+    test_legacy_shared_folder_idempotent()
+    test_tenant_prefix()
+    test_dlp_profiles()
     test_tsg_from_client_id()
     test_failure_blocks_push()

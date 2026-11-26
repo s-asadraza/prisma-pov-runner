@@ -11,6 +11,7 @@ from .auth import TokenProvider
 
 SCM_BASE = "https://api.strata.paloaltonetworks.com"
 PAB_BASE = "https://api.sase.paloaltonetworks.com/seb-api/v1"
+DLP_BASE = "https://api.dlp.paloaltonetworks.com"
 
 # kind -> (endpoint path, is_rule)
 SCM_KINDS: dict[str, tuple[str, bool]] = {
@@ -278,3 +279,28 @@ class PabClient(_Rest):
             if e.status == 409:
                 return False
             raise
+
+
+class DlpClient(_Rest):
+    """Enterprise DLP API (separate host, same service account): data profiles for Prisma Browser / Access."""
+
+    def __init__(self, tokens: TokenProvider, base: str = DLP_BASE, **kw):
+        super().__init__(tokens, base, **kw)
+
+    def list_data_profiles(self, size: int = 100) -> list[dict]:
+        out: list[dict] = []
+        for page in range(50):
+            data = self.request("GET", "/v2/api/data-profiles", params={"page": page, "size": size})
+            items = (data.get("content") or data.get("data") or data.get("items") or []) if isinstance(data, dict) \
+                else (data if isinstance(data, list) else [])
+            out += [i for i in items if isinstance(i, dict) and i.get("id") is not None]
+            total_pages = data.get("totalPages") if isinstance(data, dict) else None
+            last = data.get("last") if isinstance(data, dict) else None
+            if not items or len(items) < size or last is True or (total_pages and page + 1 >= total_pages):
+                break
+        seen, uniq = set(), []
+        for i in out:
+            if str(i["id"]) not in seen:
+                seen.add(str(i["id"]))
+                uniq.append(i)
+        return sorted(uniq, key=lambda i: str(i.get("name", "")).lower())

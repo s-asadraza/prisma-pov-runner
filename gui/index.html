@@ -90,7 +90,9 @@
   .actionbar label { display: inline-flex; align-items: center; gap: 6px; }
   main { padding-bottom: 130px; }
   .actionbar .opts input[type=checkbox] { accent-color: var(--accent); }
-  .actionbar .opts select, .actionbar .opts input[type=text] { width: auto; padding: 5px 8px; }
+  .actionbar .opts select, .actionbar .opts input[type=text] { width: auto; max-width: 170px; padding: 5px 8px; }
+  .actionbar .opts { gap: 10px; margin-left: 2px; }
+  #pushTo:empty { display: none; }
   .actionbar .spacer { flex: 1; }
   .status { font-size: 13px; }
 
@@ -140,12 +142,14 @@
           <div class="row" style="margin-top:10px">
             <button class="btn" id="btnSaveTenant" data-tip="Save these credentials on the server so they survive restarts and updates. Saved tenants appear in the list above.">Save tenant</button>
             <button class="btn danger" id="btnDelTenant" style="display:none" data-tip="Remove this saved tenant and its saved variable values from the server.">Delete</button>
+            <button class="btn" id="btnCancelEdit" style="display:none" data-tip="Close the form without changing the saved credentials.">Cancel</button>
           </div>
           <div id="tenantMsg" class="small" style="margin-top:6px"></div>
         </div>
         <div id="tenantInfo" class="small muted" style="margin-top:8px"></div>
         <div class="row" style="margin-top:12px">
           <button class="btn" id="btnTest" data-tip="Get a token and check the API for the selected product is reachable. Changes nothing.">Test connection</button>
+          <button class="btn" id="btnEditTenant" style="display:none" data-tip="Change this tenant's client ID or secret, or delete it from the toolkit.">Edit</button>
           <span id="connPill" class="pill">not tested</span>
         </div>
       </div>
@@ -187,26 +191,29 @@
   <button class="btn" id="btnExport" data-tip="Download the selected policy as an Excel workbook, for review or as a POV test checklist. Changes nothing.">Export Excel</button>
   <div class="opts" id="optsAccess">
     <label>Folder <select id="optFolder" data-tip="Where the policy is created. Prisma Access applies to mobile users and remote networks; Mobile Users Container to GlobalProtect + Explicit Proxy users; Remote Networks to branches. Other folders are greyed out.">
-      <option value="Shared" data-push="Mobile Users,Remote Networks">Prisma Access</option>
+      <option value="Prisma Access" data-push="Mobile Users,Remote Networks">Prisma Access</option>
       <option value="Mobile Users Container" data-push="Mobile Users">Mobile Users Container</option>
       <option value="Remote Networks" data-push="Remote Networks">Remote Networks</option>
     </select></label>
     <button class="btn" id="btnFolders" style="padding:5px 9px" data-tip="Reload the folder list from the tenant.">↻</button>
     <span class="small muted" id="pushTo"></span>
-    <label><input type="checkbox" id="optPush" checked data-tip="After creating everything, push the configuration so it goes live. Untick to review the candidate config in SCM first."> Push after apply</label>
-    <label><input type="checkbox" id="optUpdate" data-tip="If an item with the same name exists, replace it with the pack version. Otherwise existing items are left as they are."> Overwrite existing</label>
+    <label><input type="checkbox" id="optUpdate" data-tip="If an item with the same name exists, replace it with the pack version. Otherwise existing items are left as they are."> Overwrite</label>
   </div>
   <div class="opts" id="optsBrowser" style="display:none">
     <label>Rule mode <select id="optMode" data-tip="Mode for every Prisma Browser rule: active enforces, monitor only logs (Access &amp; Data rules), disabled stages the rule without effect."><option value="">pack default</option><option>active</option><option>monitor</option><option>disabled</option></select></label>
-    <label><input type="checkbox" id="optPublish" checked data-tip="After creating the rules, publish the Prisma Browser draft so it goes live. Untick to review the draft first."> Publish draft</label>
-    <label><input type="checkbox" id="optUpdateB" data-tip="If a rule or demo app with the same name exists, replace it with the pack version. Otherwise existing items are left as they are."> Overwrite existing</label>
+    <label><input type="checkbox" id="optUpdateB" data-tip="If a rule or demo app with the same name exists, replace it with the pack version. Otherwise existing items are left as they are."> Overwrite</label>
+  </div>
+  <div class="opts">
+    <label>DLP <select id="optDlp" data-tip="Enterprise DLP data profile from this tenant. Prisma Access: used in the DLP profile group (default 'Sensitive Content'). Prisma Browser: attached to the clipboard and upload rules, and enables the data-masking and typing-guard rules (skipped without a profile).">
+      <option value="">pack default</option></select></label>
+    <button class="btn" id="btnDlp" style="padding:5px 9px" data-tip="Reload the DLP data profiles from the tenant.">↻</button>
   </div>
   <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="optVerbose" style="accent-color:var(--accent)" data-tip="Also list every API call (method, URL, parameters) in the Run log. Useful when something fails."> Detailed log</label>
   <div class="acts">
   <span class="status muted" id="status"></span>
-  <button class="btn" id="btnDeploy">Push pending changes</button>
   <button class="btn danger" id="btnCleanup">Cleanup</button>
-  <button class="btn primary" id="btnApply">Push selected policies</button>
+  <button class="btn" id="btnApply">Push</button>
+  <button class="btn primary" id="btnCommit">Push and commit</button>
   </div>
 </div>
 
@@ -232,7 +239,7 @@ const GROUP_ORDER = ["pab_custom_app","pab_signin_rule","pab_access_rule","pab_s
   "address","address_group","hip_object","hip_profile","tag"];
 
 const S = { meta: null, product: "access", selected: { access: new Set(), browser: new Set() },
-            plan: null, ov: {}, excl: { access: new Set(), browser: new Set() },
+            plan: null, ov: {}, excl: { access: new Set(), browser: new Set() }, dlp: {},
             job: null, timer: null };
 
 async function api(path, body) {
@@ -263,7 +270,7 @@ async function init() {
   $("#btnSaveTenant").onclick = saveTenant;
   $("#btnFolders").onclick = loadFolders;
   $("#optFolder").onchange = showPushTo;
-  ["#cid", "#csecret"].forEach(id => $(id).addEventListener("change", () => { if (creds() && creds().client_secret && creds().tsg_id) loadFolders(); }));
+  ["#cid", "#csecret"].forEach(id => $(id).addEventListener("change", () => { if (creds() && creds().client_secret && creds().tsg_id) { loadFolders(); loadDlp(); } refresh(); }));
   $("#btnDelTenant").onclick = deleteTenant;
   $("#cid").addEventListener("input", onClientId);
   document.querySelectorAll("#productSeg button").forEach(b => b.onclick = () => setProduct(b.dataset.p));
@@ -273,10 +280,14 @@ async function init() {
   $("#btnTest").onclick = () => run("test");
   $("#btnCheck").onclick = () => run("check");
   $("#btnExport").onclick = () => run("export");
-  $("#btnApply").onclick = () => confirmRun("apply");
-  $("#btnCleanup").onclick = () => confirmRun("cleanup");
-  $("#btnDeploy").onclick = () => confirmRun(S.product === "access" ? "push" : "publish");
+  $("#btnApply").onclick = () => confirmRun("apply", false);
+  $("#btnCommit").onclick = () => confirmRun("apply", true);
+  $("#btnCleanup").onclick = () => confirmRun("cleanup", false);
   $("#optMode").onchange = refresh;
+  $("#btnEditTenant").onclick = () => editTenant(true);
+  $("#btnCancelEdit").onclick = () => editTenant(false);
+  $("#optDlp").onchange = (e) => setDlp(e.target.value);
+  $("#btnDlp").onclick = () => loadDlp();
   setProduct("access");
 }
 
@@ -305,9 +316,12 @@ function pushTargets() {
 }
 function showPushTo() {
   const t = pushTargets();
-  $("#pushTo").textContent = t.length ? "pushes to " + t.join(" + ") : "";
+  const sel = $("#optFolder"); sel.dataset.base ||= sel.dataset.tip;
+  sel.dataset.tip = sel.dataset.base + (t.length ? " Push and commit deploys to: " + t.join(" + ") + "." : "");
+  $("#pushTo").textContent = "";
 }
 function setFolder(name) {
+  if (!name || name === "Shared") name = "Prisma Access";
   const sel = $("#optFolder");
   const ok = [...sel.options].find(o => o.value === name && !o.disabled);
   sel.value = ok ? name : ([...sel.options].find(o => !o.disabled) || {}).value;
@@ -329,6 +343,43 @@ async function loadFolders() {
   }
 }
 
+// ------------------------------------------------------------------ DLP profiles (Enterprise DLP API)
+function ovFor(product) { const t = (S.ov[tkey()] ||= {}); return (t[product] ||= {}); }
+function currentDlp() {
+  const b = ovFor("browser").pab_dlp; if (b && b.profileId) return String(b.profileId);
+  const a = ovFor("access").dlp_data_profiles;
+  const hit = (S.dlp[tkey()] || []).find(p => Array.isArray(a) && a[0] === p.name);
+  return hit ? hit.id : "";
+}
+function renderDlp(note) {
+  const list = S.dlp[tkey()] || []; const cur = currentDlp(); const sel = $("#optDlp");
+  const dflt = S.product === "access" ? "pack default (Sensitive Content)" : "none (masking + typing guard skipped)";
+  sel.innerHTML = `<option value="">${esc(note || dflt)}</option>` +
+    list.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+  sel.value = list.some(p => p.id === cur) ? cur : "";
+}
+let dlpSeq = 0;
+async function loadDlp() {
+  const seq = ++dlpSeq; renderDlp("loading DLP profiles…");
+  try {
+    const r = await api("/api/dlp-profiles", { tenant: tenantName(), creds: creds() });
+    if (seq !== dlpSeq) return;
+    S.dlp[tkey()] = r.profiles; renderDlp();
+    $("#status").textContent = `${r.profiles.length} DLP profile(s) loaded`;
+  } catch (e) { if (seq === dlpSeq) { renderDlp(); $("#status").textContent = "DLP profiles not loaded: " + e.message; } }
+}
+async function setDlp(id) {
+  const p = (S.dlp[tkey()] || []).find(x => x.id === id);
+  const a = ovFor("access"), b = ovFor("browser");
+  if (p) { a.dlp_data_profiles = [p.name]; b.pab_dlp = { profileId: p.id }; }
+  else { delete a.dlp_data_profiles; delete b.pab_dlp; }
+  for (const prod of ["access", "browser"]) {
+    try { await api("/api/overrides", { tenant: tkey(), product: prod, vars: ovFor(prod) }); }
+    catch (e) { $("#status").textContent = "Could not save the DLP profile: " + e.message; }
+  }
+  refresh();
+}
+
 function tkey() { return tenantName() || "__manual__"; }
 function curOv() { const t = (S.ov[tkey()] ||= {}); return (t[S.product] ||= {}); }
 async function saveOv() {
@@ -348,7 +399,7 @@ async function saveTenant() {
       for (const p of Object.keys(S.ov[r.name])) await api("/api/overrides", { tenant: r.name, product: p, vars: S.ov[r.name][p] });
     }
     fillTenants(r.name); store.set("pov.tenant", r.name); onTenant();
-    $("#tenantMsg").innerHTML = `<span style="color:var(--ok)">Saved. It stays available after restarts and updates.</span>`;
+    $("#status").textContent = `Tenant ${r.name} saved - it stays available after restarts and updates.`;
   } catch (e) { $("#tenantMsg").innerHTML = `<span style="color:var(--bad)">${esc(e.message)}</span>`; }
 }
 
@@ -360,13 +411,24 @@ function deleteTenant() {
       S.meta.tenants = r.tenants; delete S.ov[t.name]; fillTenants(null); store.set("pov.tenant", $("#tenant").value); onTenant();
     }, "danger"]]);
 }
+function maskId(cid) { const m = cid.match(/^([^@]{0,3})[^@]*(@.*)$/); return m ? m[1] + "…" + m[2] : cid; }
+function editTenant(open) {
+  S.editing = open;
+  $("#manual").style.display = open ? "" : "none";
+  $("#btnEditTenant").style.display = open ? "none" : "";
+  $("#btnCancelEdit").style.display = open ? "" : "none";
+  $("#tenantMsg").textContent = "";
+}
 function tenantName() { const v = $("#tenant").value; return v === "__manual" ? null : v; }
 function tenantObj() { return S.meta.tenants.find(t => t.name === tenantName()); }
 
 function onTenant() {
   const v = $("#tenant").value; const t = tenantObj();
   const adding = v === "__manual", saved = t && t.source === "saved";
-  $("#manual").style.display = adding || saved ? "" : "none";
+  S.editing = false;
+  $("#manual").style.display = adding ? "" : "none";
+  $("#btnEditTenant").style.display = saved ? "" : "none";
+  $("#btnCancelEdit").style.display = "none";
   $("#tenantMsg").textContent = "";
   if (adding) {
     ["#tname", "#cid", "#csecret", "#tsg"].forEach(id => $(id).value = "");
@@ -380,11 +442,11 @@ function onTenant() {
   }
   onClientId();
   $("#tenantInfo").innerHTML = t
-    ? (saved ? `Saved ${esc(t.saved || "")} · ` : "") + `Folder <b>${esc(t.folder)}</b> · push to ${esc((t.push_folders||[]).join(", ") || t.folder)}`
+    ? `<b>${esc(maskId(t.client_id || ""))}</b><br>TSG ${esc(t.tsg_id || "?")}` + (saved ? ` · saved ${esc(t.saved || "")}` : " · from tenants.yaml")
       + (t.secret_available ? "" : `<br><span style="color:var(--bad)">Secret not found — export ${esc(t.secret_env || "the secret env var")} before starting the GUI.</span>`)
     : `Fill in the service account and click <b>Save tenant</b> to keep it. You can also run without saving.`;
-  setFolder(t ? t.folder : "Shared");
-  if (t && t.secret_available) loadFolders();
+  setFolder(t ? t.folder : "Prisma Access");
+  if (t && t.secret_available) { loadFolders(); loadDlp(); } else renderDlp();
   $("#connPill").className = "pill"; $("#connPill").textContent = "not tested";
   refresh();
 }
@@ -395,14 +457,14 @@ function setProduct(p) {
   $("#optsAccess").style.display = p === "access" ? "" : "none";
   if (p === "access" && S.meta) { const t = tenantObj(); if (t && t.secret_available) loadFolders(); }
   $("#optsBrowser").style.display = p === "browser" ? "" : "none";
-  $("#btnDeploy").textContent = p === "access" ? "Push pending changes" : "Publish pending draft";
-  $("#btnDeploy").dataset.tip = p === "access"
-    ? "Does NOT create policies. Only pushes changes already waiting in SCM (e.g. after 'Push selected policies' with 'Push after apply' unticked)."
-    : "Does NOT create policies. Only publishes changes already waiting in the Prisma Browser draft (e.g. after pushing with 'Publish draft' unticked).";
   $("#btnApply").dataset.tip = p === "access"
-    ? "Creates the ticked policies in SCM, orders the rules, then pushes them live (if 'Push after apply' is ticked). Asks to confirm first."
-    : "Creates the ticked demo apps and rules in Prisma Browser, then publishes them live (if 'Publish draft' is ticked). Asks to confirm first.";
+    ? "Creates the ticked policies in SCM and orders the rules, but does not commit: they wait as pending changes in the candidate config for you to review. Asks to confirm first."
+    : "Creates the ticked demo apps and rules in the Prisma Browser draft, but does not commit: nothing is live until you commit. Asks to confirm first.";
+  $("#btnCommit").dataset.tip = p === "access"
+    ? "Creates the ticked policies, orders the rules, then commits (SCM Push Config) to the deployments of the chosen folder so they go live. Items already on the tenant are reused, so this also commits an earlier Push. Asks to confirm first."
+    : "Creates the ticked demo apps and rules, then commits (publishes) the Prisma Browser draft so they go live. Items already there are reused, so this also commits an earlier Push. Asks to confirm first.";
   $("#btnCleanup").dataset.tip = "Delete the ticked items from the tenant (all items of the selected packs if nothing is unticked). Asks to confirm first.";
+  renderDlp();
   $("#packsTitle").textContent = (p === "access" ? "Prisma Access" : "Prisma Browser") + " packs";
   renderPacks(); refresh();
 }
@@ -457,7 +519,7 @@ async function refresh() {
     $("#cntPlan").textContent = ""; $("#cntVars").textContent = ""; updateButtons(); return;
   }
   try {
-    const plan = await api("/api/plan", { product: S.product, tenant: tenantName(), usecases: sel,
+    const plan = await api("/api/plan", { product: S.product, tenant: tenantName(), creds: creds(), usecases: sel,
                                            vars: curOv(), options: { mode: $("#optMode").value },
                                            exclude: [...S.excl[S.product]] });
     if (seq !== refreshSeq) return;
@@ -566,7 +628,8 @@ function renderVars() {
   const sel = depsOf([...S.selected[S.product]]); [...S.selected[S.product]].forEach(k => sel.add(k));
   const defined = {}; packs().filter(p => sel.has(p.key)).forEach(p => Object.keys(p.variables).forEach(v => (defined[v] ||= []).push(p.key)));
   const ov = curOv(); const tv = S.plan.tenant_variables || {};
-  const keys = Object.keys(defined).sort();
+  defined.prefix = ["POV + last 3 of the TSG ID"];
+  const keys = ["prefix", ...Object.keys(defined).filter(k => k !== "prefix").sort()];
   $("#cntVars").textContent = Object.keys(ov).length ? `${Object.keys(ov).length} changed` : "";
   let html = `<div class="small muted" style="margin-bottom:10px">Values are YAML/JSON (lists like <code>["a","b"]</code>, objects like <code>{users: {isAny: true}}</code>). Changes are saved for this tenant and kept across restarts and updates.</div>
     <table class="vars"><thead><tr><th>Variable</th><th>Value</th><th style="width:120px"></th></tr></thead><tbody>`;
@@ -621,35 +684,46 @@ function creds() {
 function options() {
   const v = { verbose: $("#optVerbose").checked };
   return S.product === "access"
-    ? { ...v, folder: $("#optFolder").value, push_folders: pushTargets(), push: $("#optPush").checked, update: $("#optUpdate").checked }
-    : { ...v, mode: $("#optMode").value, no_publish: !$("#optPublish").checked, update: $("#optUpdateB").checked };
+    ? { ...v, folder: $("#optFolder").value, push_folders: pushTargets(), push: !!S.commit, update: $("#optUpdate").checked }
+    : { ...v, mode: $("#optMode").value, no_publish: !S.commit, update: $("#optUpdateB").checked };
 }
 
 function updateButtons() {
   const busy = S.job && S.job.status === "running";
   const hasSel = S.selected[S.product].size > 0 && (!S.plan || selCounts().on > 0);
-  ["#btnCheck", "#btnExport", "#btnApply", "#btnCleanup"].forEach(id => $(id).disabled = busy || !hasSel);
-  ["#btnTest", "#btnDeploy"].forEach(id => $(id).disabled = busy);
+  ["#btnCheck", "#btnExport", "#btnApply", "#btnCommit", "#btnCleanup"].forEach(id => $(id).disabled = busy || !hasSel);
+  ["#btnTest"].forEach(id => $(id).disabled = busy);
 }
 
-function confirmRun(cmd) {
+function confirmRun(cmd, commit) {
+  S.commit = !!commit;
   const t = tenantObj(); const c = creds();
   const tsg = t ? t.tsg_id : (c?.tsg_id || "?"); const name = t ? t.name : "manual credentials";
-  const sc = selCounts(); const n = sc.push; const o = options(); const prod = S.meta.products[S.product].name;
+  const sc = selCounts(); const n = sc.push; const prod = S.meta.products[S.product].name;
+  const access = S.product === "access";
+  const folderTxt = esc($("#optFolder").selectedOptions[0]?.text || "");
+  const commitTxt = access ? `<b>commit</b> (SCM Push Config) to ${esc(pushTargets().join(" + "))} so it goes live`
+                           : `<b>commit</b> (publish) the Prisma Browser draft so it goes live`;
+  const waitTxt = access ? "The changes wait as <b>pending changes</b> in SCM's candidate config - nothing goes live."
+                         : "The rules wait in the <b>Prisma Browser draft</b> - nothing goes live.";
   const part = sc.partial ? ` <b>Only the ${sc.on} selected item(s)</b>` + (sc.auto ? ` plus ${sc.auto} they require` : "") + "." : "";
-  const lines = {
-    apply: `Create <b>${n}</b> ${prod} items from <b>${esc(S.plan?.order.join(", "))}</b>.${part}` +
-      (sc.partial && S.product === "access" ? " All POV rules already on the tenant are re-ordered so the sequence stays correct." : "") +
-      (S.product === "access" ? (o.push ? ` Folder <b>${esc($("#optFolder").selectedOptions[0]?.text || "")}</b>, then <b>push</b> to ${esc(pushTargets().join(" + "))}.` : ` Folder <b>${esc($("#optFolder").selectedOptions[0]?.text || "")}</b>; changes stay in the candidate config (no push).`)
-                              : (o.no_publish ? ` Changes stay in the Prisma Browser draft.` : ` Then <b>publish</b> the Prisma Browser draft (goes live).`)),
-    cleanup: (sc.partial ? `<span style="color:var(--bad)">Delete</span> only the <b>${sc.on}</b> selected item(s) (objects they use are kept), then`
-                        : `<span style="color:var(--bad)">Delete</span> every item the selected packs define (${n}+ items), then`) + ` ${S.product === "access" ? (o.push ? "push" : "leave in candidate config") : (o.no_publish ? "leave in draft" : "publish")}.`,
-    push: `Push changes that are <b>already waiting</b> in SCM's candidate configuration.<br><br><span style="color:var(--bad)">This does not create any policies.</span> To create and push the ticked policies, cancel and use <b>Push selected policies</b>.`,
-    publish: `Publish changes that are <b>already waiting</b> in the Prisma Browser draft.<br><br><span style="color:var(--bad)">This does not create any rules.</span> To create and publish the ticked rules, cancel and use <b>Push selected policies</b>.`,
-  }[cmd];
-  const titles = { apply: "Push selected policies", cleanup: "Cleanup", push: "Push pending changes", publish: "Publish pending draft" };
-  showDialog(`${titles[cmd]} on ${esc(name)} (TSG ${esc(tsg)})?`, `<p>${lines}</p>`,
-    [["Cancel", null], [cmd === "cleanup" ? "Delete" : "Confirm", () => run(cmd), cmd === "cleanup" ? "danger" : "primary"]]);
+  let body, warn = "", buttons;
+  if (cmd === "apply") {
+    body = `Create <b>${n}</b> ${prod} items from <b>${esc(S.plan?.order.join(", "))}</b>${access ? ` in folder <b>${folderTxt}</b>` : ""}.${part}` +
+      (sc.partial && access ? " All POV rules already on the tenant are re-ordered so the sequence stays correct." : "") +
+      `<br><br>` + (commit ? `Then ${commitTxt}. Items already on the tenant are reused.` : waitTxt + ` Use <b>Push and commit</b> later to make them live.`);
+    if (access && !(S.plan?.items || []).filter(i => i.sel === "on" || i.sel === "auto").some(i => i.kind.endsWith("_rule")))
+      warn = `<p style="color:var(--bad)"><b>No security rules selected.</b> These packs only create shared objects (tags, URL categories, profiles), so nothing will appear in the Security Policy. Tick <b>Internet security</b>, <b>GenAI</b>, <b>DLP</b>, <b>ZTNA</b> or <b>Decryption</b> for rules.</p>`;
+    buttons = [["Cancel", null], [commit ? "Push and commit" : "Push", () => run("apply"), "primary"]];
+  } else {
+    body = (sc.partial ? `<span style="color:var(--bad)">Delete</span> only the <b>${sc.on}</b> selected item(s) (objects they use are kept).`
+                       : `<span style="color:var(--bad)">Delete</span> every item the selected packs define (${n}+ items).`) +
+      `<br><br><b>Delete</b> leaves the deletions pending; <b>Delete and commit</b> also makes them live.`;
+    buttons = [["Cancel", null], ["Delete", () => { S.commit = false; run("cleanup"); }, "danger"],
+               ["Delete and commit", () => { S.commit = true; run("cleanup"); }, "danger"]];
+  }
+  const title = cmd === "apply" ? (commit ? "Push and commit" : "Push") : "Cleanup";
+  showDialog(`${title} on ${esc(name)} (TSG ${esc(tsg)})?`, `<p>${body}</p>${warn}`, buttons);
 }
 
 async function run(cmd) {
@@ -714,7 +788,7 @@ function showDialog(title, body, buttons) {
     timer = setTimeout(() => { if (!el.isConnected) return; tip.textContent = text; tip.classList.add("show"); place(el); }, 350);
   };
   const hide = () => { clearTimeout(timer); tip.classList.remove("show"); cur = null; };
-  // the hint target: the element itself, or a label wrapping a hinted input (so hovering "Push after apply" works)
+  // the hint target: the element itself, or a label wrapping a hinted input (so hovering a checkbox label works)
   const find = (t) => {
     if (!(t instanceof Element)) return null;
     const own = t.closest("[data-tip]"); if (own) return { anchor: own, text: own.dataset.tip };

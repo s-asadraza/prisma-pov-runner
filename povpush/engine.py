@@ -118,8 +118,16 @@ def render(value: Any, variables: dict[str, Any]) -> Any:
     return value
 
 
-def merged_variables(order: list[str], cases: dict[str, UseCase], overrides: dict[str, Any]) -> dict:
-    vars_: dict[str, Any] = {"prefix": "POV"}
+def tenant_prefix(tsg_id: Any) -> str:
+    """Default name prefix: POV + last 3 characters of the TSG ID (e.g. TSG 1100487137 -> POV137), so names are
+    unique to the tenant and can't collide with the customer's own objects. Plain POV when the TSG is unknown."""
+    t = str(tsg_id or "").strip()
+    return f"POV{t[-3:]}" if len(t) >= 3 and t not in ("?",) else "POV"
+
+
+def merged_variables(order: list[str], cases: dict[str, UseCase], overrides: dict[str, Any],
+                     tsg_id: Any = None) -> dict:
+    vars_: dict[str, Any] = {"prefix": tenant_prefix(tsg_id)}
     for k in order:
         vars_.update(cases[k].variables)
     vars_.update(overrides)
@@ -136,7 +144,7 @@ def is_enabled(obj: dict, variables: dict) -> bool:
     neg = cond.startswith("!")
     name = cond.lstrip("!")
     val = variables.get(name)
-    truthy = bool(val) and str(val).lower() not in ("false", "no", "0", "none")
+    truthy = bool(val) and val != OMIT and str(val).lower() not in ("false", "no", "0", "none")
     return not truthy if neg else truthy
 
 
@@ -301,8 +309,33 @@ def describe(p: "Planned") -> str:
     return b.get("description", "")
 
 
+_UNAVAILABLE = re.compile(r"['\"]?([A-Za-z][A-Za-z0-9]+)['\"]? is not available for this tenant")
+
+
+def unavailable_feature(detail: str) -> str | None:
+    """Prisma Browser 403 for a control the tenant isn't licensed/enabled for -> the control's name."""
+    m = _UNAVAILABLE.search(detail or "")
+    return m.group(1) if m else None
+
+
+def _drop_control(body: dict, name: str) -> bool:
+    for key in ("controls", "dataControls"):
+        c = body.get(key)
+        if isinstance(c, dict) and name in c:
+            del c[name]
+            if not c:
+                del body[key]
+            return True
+    return False
+
+
 def failure_hint(detail: str, kind: str) -> str:
     d = detail.lower()
+    if "not available for this tenant" in d:
+        return ("that feature is not licensed or enabled on this tenant. Remove the control from the pack, "
+                "or ask the account team to enable it.")
+    if "must not be set when" in d or "not compatible with" in d:
+        return "the API rejected a combination of settings in this rule - the pack needs adjusting (see the error)."
     if "http 401" in d:
         return "the token was rejected - check the client ID and secret."
     if "http 403" in d:
@@ -390,17 +423,21 @@ class Runner:
                 names = render(req["name"], variables)
                 folder = req.get("folder", self.folder)
                 for name in (names if isinstance(names, list) else [names]):
-                    try:
-                        found = self.scm.find(kind, name, folder, self.position)
-                        if not found and folder != "Shared":
-                            found = self.scm.find(kind, name, "Shared", self.position)
-                    except ApiError as e:
-                        found, err = None, str(e)
-                    else:
-                        err = ""
+                    found, err, tried = None, "", []
+                    for f in dict.fromkeys([folder, "Shared", "Prisma Access", "All"]):
+                        tried.append(f)
+                        try:
+                            found = self.scm.find(kind, name, f, self.position)
+                        except ApiError as e:
+                            err = str(e)
+                            continue
+                        if found:
+                            break
                     if not found:
-                        msg = (f"[{key}] referenced {kind} '{name}' not found in '{folder}'/Shared"
-                               f"{' - ' + err if err else ''}. {req.get('hint', '')}").strip()
+                        msg = (f"[{key}] referenced {kind} '{name}' not found via the API (looked in "
+                               f"{', '.join(tried)}){' - ' + err if err else ''}. Predefined profiles are not "
+                               f"always listed by the API, so check it exists in SCM; if it doesn't, the push "
+                               f"will fail. {req.get('hint', '')}").strip()
                         warnings.append(msg)
         return warnings
 
@@ -433,7 +470,15 @@ class Runner:
             else:
                 self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), p)
             return oid
-        created = self.scm.create(p.kind, p.body, self.folder, self.position)
+        try:
+            created = self.scm.create(p.kind, p.body, self.folder, self.position)
+        except ApiError as e:
+            if "already exists" not in str(e).lower():
+                raise
+            # lookup missed it (e.g. it sits in a parent/other folder) but the tenant has it: usable as is
+            self._log(Result(p.usecase, p.kind, p.name, "exists",
+                             detail="already on the tenant (found on create; not overwritten)"), p)
+            return ""
         oid = created.get("id", "")
         self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=oid,
                          detail=f"in folder '{self.folder}'" + (f", {self.position}-rulebase" if p.is_rule else "")), p)
@@ -487,10 +532,28 @@ class Runner:
             else:
                 self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), orig)
             return
-        created = self.pab.create(p.kind, p.body)
+        body, dropped = copy.deepcopy(p.body), []
+        for _ in range(10):
+            try:
+                created = self.pab.create(p.kind, body)
+                break
+            except ApiError as e:
+                feat = unavailable_feature(str(e))
+                if not feat or not _drop_control(body, feat):
+                    raise
+                dropped.append(feat)
+                had = orig.body.get("controls") or orig.body.get("dataControls")
+                left = body.get("controls") or body.get("dataControls")
+                if had and not left and body.get("access", {}).get("action", "allow") == "allow":
+                    self._log(Result(p.usecase, p.kind, p.name, "skipped",
+                                     f"none of its controls are available on this tenant ({', '.join(dropped)})"), orig)
+                    return
+        else:
+            raise ApiError(0, "too many unavailable controls")
+        note = f"; left out (not available on this tenant): {', '.join(dropped)}" if dropped else ""
         self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=created.get("id", ""),
                          detail=f"Prisma Browser > {RULEBASE_LABEL.get(p.kind, p.kind)} rulebase (draft), "
-                                f"mode {p.body.get('mode', '?')}"), orig)
+                                f"mode {p.body.get('mode', '?')}{note}"), orig)
 
     def existing_rule_ids(self, plan: list[Planned]) -> dict[str, list[str]]:
         """IDs of the plan's SCM rules that exist on the tenant, in plan order (for re-ordering after a
