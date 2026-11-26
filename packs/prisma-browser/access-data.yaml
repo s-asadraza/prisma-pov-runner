@@ -4,7 +4,8 @@ description: >
   clipboard, print, screenshot, data masking and DevTools control on a sensitive app; upload
   control to personal storage; read-only social media with camera/mic blocked; GenAI
   justification, paste blocking and typing guard; access block with a custom message;
-  malicious-file and live-page scanning; social-login restriction; custom header and user agent.
+  social-login restriction; custom header and user agent. Every rule that allows traffic also gets Advanced
+  WildFire file scanning and live-page scanning (added by the toolkit; pab_threat_scanning=false to turn off).
   Optional: corporate-only login, element hiding, DLP profile, contain all downloads.
 
 depends_on: [apps]
@@ -21,6 +22,8 @@ variables:
   pab_contain_all_downloads: false    # true -> files from ANY SaaS open only in Prisma Browser
   watermark_opacity: 25
   genai_prompt_minutes: "240"
+  pab_threat_scanning: true           # Advanced WildFire file scanning + live-page scanning on every allow/prompt rule
+  pab_scan_contrast: true             # one rule with scanning OFF (EICAR site only) to show the difference
 
 objects:
   # ---------------------------------------------------------------- sensitive app
@@ -258,39 +261,32 @@ objects:
         userAgent: {mode: custom, additionalComponent: "PrismaBrowser-${prefix}"}
       tracking: {logLevel: "on"}
 
-  # ---------------------------------------------------------------- any SaaS
+  # ---------------------------------------------------------------- malware-scanning contrast
+  - kind: pab_access_rule
+    order: 790
+    when: pab_scan_contrast
+    body:
+      name: "${prefix}-PAB-Scan-Off-Contrast"
+      description: "DEMO ONLY: malware and live-page scanning OFF for the EICAR test site, to contrast with every other rule"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:${prefix}-PAB-Scan-Off-Test"]}}}
+      access: {action: allow}
+      threat_scanning: false
+      tracking: {logLevel: "on"}
+
+  # ---------------------------------------------------------------- any SaaS (also the catch-all allow)
   - kind: pab_access_rule
     order: 800
     body:
       name: "${prefix}-PAB-Social-Login-Restrict"
-      description: "Block 'Sign in with Facebook / X' on any site"
+      description: "Any site not matched above: allowed with malware + live-page scanning; 'Sign in with Facebook / X' blocked"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
       applications: {saas: {accessMode: any}}
       access: {action: allow}
       loginControls:
         socialLogin: {action: blockSpecific, providers: [facebook, x]}
-      tracking: {logLevel: "on"}
-
-  - kind: pab_access_rule
-    order: 810
-    optional: true
-    body:
-      name: "${prefix}-PAB-Malware-Scanning"
-      description: "Scan downloads/uploads with Advanced WildFire and scan live pages for phishing"
-      mode: "${pab_mode}"
-      scope: "${pab_scope}"
-      applications: {saas: {accessMode: any}}
-      access: {action: allow}
-      dataControls:
-        maliciousFileProtection:
-          action: enable
-          detectionAction: prevent
-          provider: advancedWildFire
-          scanDownloads: true
-          scanUploads: true
-          blockOnScanError: false
-        livePageScanning: {action: enable}
       tracking: {logLevel: "on"}
 
   - kind: pab_access_rule
@@ -342,9 +338,15 @@ demo:
   - show: Social login restriction
     how: On any site offering 'Continue with Facebook', click it
     expect: Social login blocked
-  - show: Malicious file and phishing protection
-    how: Download the EICAR test file (https://secure.eicar.org/eicar.com.txt)
-    expect: Download prevented by Advanced WildFire scanning
+  - show: "Malware scanning test 1 - scanning ON (every allow rule)"
+    how: Download the WildFire test file https://wildfire.paloaltonetworks.com/publicapi/test/pe (or any test malware from a site other than eicar.org)
+    expect: Download prevented by Advanced WildFire scanning; event under Prisma Browser > Events with the matching rule
+  - show: "Malware scanning test 2 - contrast, scanning OFF"
+    how: Download the EICAR test file from https://secure.eicar.org/eicar.com.txt (rule ${prefix}-PAB-Scan-Off-Contrast)
+    expect: The file downloads - this is the only rule with scanning disabled, which shows what every other rule prevents
+  - show: "Malware scanning test 3 - phishing / live page"
+    how: Open https://urlfiltering.paloaltonetworks.com/test-phishing in Prisma Browser
+    expect: Live-page scanning warns or blocks the page
   - show: Visibility
     how: Open Prisma Browser > Events / Insights
     expect: Every blocked or prompted action above appears with user, app and reason

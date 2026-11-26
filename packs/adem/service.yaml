@@ -6,6 +6,7 @@ description: >
   pre-rulebase so no block or decryption rule gets in the way.
 
 prerequisites:
+  - Every ADEM allow rule carries the ${prefix}-ADEM-Profile-Group (anti-spyware, vulnerability, antivirus/WildFire, DNS Security - best-practice profiles)
   - Prisma Access license plus an ADEM (or Strata Cloud Manager Pro) license, applied to the POV users
   - ADEM enabled for Mobile Users (and/or Remote Networks) in SCM - the license switch, not policy
   - GlobalProtect 6.2.5+ / 6.3.1+ or the Prisma Access Agent on the test endpoints
@@ -13,13 +14,31 @@ prerequisites:
 
 variables:
   adem_users: ["any"]                     # users/groups that get the ADEM rules
+  # predefined best-practice profiles for the ADEM profile group (threat + malware scanning on every allow rule)
+  bp_spyware: best-practice
+  bp_vulnerability: best-practice
+  bp_wildfire_av: best-practice
+  bp_dns_security: best-practice
   adem_service_fqdns:
     - agents.dem.prismaaccess.com
     - updates.dem.prismaaccess.com
     - features.dem.prismaaccess.com
     - agents-prod1-us-west2.dem.prismaaccess.com
 
+requires:
+  - {kind: anti_spyware_profile, name: "${bp_spyware}"}
+  - {kind: vulnerability_profile, name: "${bp_vulnerability}"}
+  - {kind: wildfire_av_profile, name: "${bp_wildfire_av}"}
+  - {kind: dns_security_profile, name: "${bp_dns_security}"}
+
 objects:
+  - kind: profile_group
+    body:
+      name: "${prefix}-ADEM-Profile-Group"
+      spyware: ["${bp_spyware}"]
+      vulnerability: ["${bp_vulnerability}"]
+      virus_and_wildfire_analysis: ["${bp_wildfire_av}"]
+      dns_security: ["${bp_dns_security}"]
   - kind: tag
     body: {name: "${prefix}-ADEM", color: Azure Blue, comments: "ADEM POV rules (POV toolkit)"}
   - kind: address
@@ -56,6 +75,7 @@ objects:
       application: [ssl, web-browsing]
       category: ["any"]
       action: allow
+      profile_setting: {group: ["${prefix}-ADEM-Profile-Group"]}
       log_end: true
       tag: ["${prefix}-ADEM"]
 

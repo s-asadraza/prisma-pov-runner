@@ -153,7 +153,8 @@ class FakeTenant(requests.Session):
                 if k in (body.get("controls") or {}) or k in (body.get("dataControls") or {}):
                     return FakeResp(403, {"error": {"code": "FORBIDDEN", "message": f"{k} is not available for this tenant"}})
             nid = "0RL" + uuid.uuid4().hex[:24]
-            rules[nid] = dict(body)
+            # real API: a new rule is inserted at the TOP of its rulebase (position 1)
+            self.pab[ptype] = {nid: dict(body), **rules}
             return FakeResp(201, {"id": nid})
         if method == "DELETE":
             rules.pop(oid, None)
@@ -227,8 +228,8 @@ def test_browser():
     rc = run(fake, ["apply", "-u", "all"] + common, None, product="browser")
     assert rc in (0, None), rc
     counts = {k: len(v) for k, v in fake.pab.items()}
-    # masking + typing guard need a DLP profile (pab_dlp) -> 14 of 16 access rules
-    assert counts == {"_apps": 6, "sign-in": 1, "access-and-data": 14, "security": 9, "customization": 5}, counts
+    # masking + typing guard need a DLP profile (pab_dlp) -> 14 of 16 access rules (scanning is inside every allow rule; one contrast rule without it)
+    assert counts == {"_apps": 7, "sign-in": 1, "access-and-data": 14, "security": 9, "customization": 5}, counts
     assert fake.published == 1
     # controls the tenant isn't licensed for are left out, the rule is still created
     dev = [r for r in fake.pab["security"].values() if r["name"].endswith("Sec-Device-APIs")][0]
@@ -454,6 +455,52 @@ def test_adem_and_endpoint_dlp():
     print("OK - ADEM rules + checklist; Endpoint DLP create / skip / inspect / cleanup")
 
 
+def test_every_allow_rule_scans_for_malware():
+    """Best practice: no separate scanning rule - every rule that lets traffic through scans for malware."""
+    from povpush.engine import build_plan, load_usecases, merged_variables, resolve_order
+    for key in ("access", "adem", "browser"):
+        prod = cli.PRODUCTS[key]
+        cases = load_usecases(prod.packs_dir)
+        order = resolve_order(["all"], cases)
+        plan = build_plan(order, cases, merged_variables(order, cases, {}), allowed_kinds=set(prod.kinds))
+        groups = {p.name: p.body for p in plan if p.kind == "profile_group"}
+        for p in plan:
+            b = p.body
+            if p.kind == "security_rule" and b.get("action") == "allow":
+                g = (b.get("profile_setting") or {}).get("group") or []
+                assert g and groups.get(g[0], {}).get("virus_and_wildfire_analysis"), f"{key}: {b['name']} has no AV/WildFire"
+            if p.kind == "pab_access_rule" and p.name.endswith("Scan-Off-Contrast"):
+                assert "maliciousFileProtection" not in (b.get("dataControls") or {}), "contrast rule must not scan"
+                continue
+            if p.kind == "pab_access_rule" and (b.get("access") or {}).get("action", "allow") != "block":
+                dc = b.get("dataControls") or {}
+                assert "maliciousFileProtection" in dc and "livePageScanning" in dc, f"{b['name']} does not scan"
+            assert not p.name.endswith("Malware-Scanning"), "separate scanning rule should be gone"
+    print("OK - every allow rule (Prisma Access, ADEM, Prisma Browser) scans for malware, except the PB contrast rule")
+
+
+def test_browser_rule_order():
+    """Prisma Browser puts new rules on top; the toolkit creates last-to-first so the rulebase ends up in pack
+    order - specific rules first, the any-site catch-all last (otherwise it wins every access decision)."""
+    import os
+    from povpush.engine import build_plan, load_usecases, merged_variables, resolve_order
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    fake = FakeTenant()
+    assert run(fake, ["apply", "-u", "all", "-y", "--report-dir", "/tmp/povpush-test"], None, product="browser") in (0, None)
+    prod = cli.PRODUCTS["browser"]
+    cases = load_usecases(prod.packs_dir)
+    order = resolve_order(["all"], cases)
+    plan = build_plan(order, cases, merged_variables(order, cases, {}), allowed_kinds=set(prod.kinds))
+    for kind, ptype in (("pab_access_rule", "access-and-data"), ("pab_security_rule", "security"),
+                        ("pab_customization_rule", "customization")):
+        want = [p.name for p in plan if p.kind == kind]
+        got = [r["name"] for r in fake.pab[ptype].values()]
+        assert got == want, f"{ptype}: tenant order {got[:3]}... != pack order {want[:3]}..."
+    acc = [r["name"] for r in fake.pab["access-and-data"].values()]
+    assert acc[-1].endswith("Social-Login-Restrict") and acc.index("POV-PAB-Block-Site") < acc.index(acc[-1])
+    print("OK - Prisma Browser rules land in pack order (catch-all last) despite insert-at-top")
+
+
 if __name__ == "__main__":
     test_end_to_end()
     test_browser()
@@ -462,5 +509,7 @@ if __name__ == "__main__":
     test_tenant_prefix()
     test_dlp_profiles()
     test_adem_and_endpoint_dlp()
+    test_every_allow_rule_scans_for_malware()
+    test_browser_rule_order()
     test_tsg_from_client_id()
     test_failure_blocks_push()

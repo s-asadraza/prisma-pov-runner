@@ -37,6 +37,7 @@ objects:
       application: [ping, traceroute, icmp]
       category: ["any"]
       action: allow
+      profile_setting: {group: ["${prefix}-ADEM-Profile-Group"]}
       log_end: true
       tag: ["${prefix}-ADEM"]
 
@@ -54,6 +55,7 @@ objects:
       application: [ssl, web-browsing]
       category: ["${prefix}-ADEM-Test-Targets"]
       action: allow
+      profile_setting: {group: ["${prefix}-ADEM-Profile-Group"]}
       log_end: true
       tag: ["${prefix}-ADEM"]
 

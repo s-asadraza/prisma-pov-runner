@@ -19,8 +19,15 @@ variables:
   genai_unsanctioned_urls: ["chatgpt.com", "chat.openai.com", "claude.ai", "perplexity.ai", "chat.deepseek.com"]
   blocked_site_urls: ["example.org"]
   header_test_urls: ["httpbin.org"]
+  noscan_test_urls: ["secure.eicar.org", "www.eicar.org"]   # contrast site: malware scanning deliberately OFF
 
 objects:
+  - kind: pab_custom_app
+    when: pab_scan_contrast
+    body:
+      name: "${prefix}-PAB-Scan-Off-Test"
+      description: "Contrast site for the malware-scanning demo: the only place scanning is turned off"
+      urls: "${noscan_test_urls}"
   - kind: pab_custom_app
     body:
       name: "${prefix}-PAB-Sensitive-App"

@@ -172,6 +172,32 @@ class Planned:
         return self.kind in SCM_KINDS and SCM_KINDS[self.kind][1]
 
 
+# Malware + live-page scanning on every Prisma Browser rule that lets traffic through (best practice: no
+# separate scanning rule - first-match means a separate rule would never apply to apps other rules match).
+DEFAULT_THREAT_CONTROLS = {
+    "maliciousFileProtection": {"action": "enable", "detectionAction": "prevent", "provider": "advancedWildFire",
+                                "scanDownloads": True, "scanUploads": True, "blockOnScanError": False},
+    "livePageScanning": {"action": "enable"},
+}
+
+
+def add_threat_scanning(body: dict, variables: dict) -> dict:
+    """Add the threat controls to an allow / prompt Access & Data rule unless the rule sets them itself or opts
+    out with `threat_scanning: false`. Turn off globally with pab_threat_scanning=false."""
+    body = dict(body)
+    opt = body.pop("threat_scanning", True)
+    flag = str(variables.get("pab_threat_scanning", True)).lower() not in ("false", "no", "0")
+    if not (opt and flag) or (body.get("access") or {}).get("action", "allow") == "block":
+        return body
+    controls = variables.get("pab_threat_controls")
+    controls = controls if isinstance(controls, dict) and controls else DEFAULT_THREAT_CONTROLS
+    dc = dict(body.get("dataControls") or {})
+    for k, v in controls.items():
+        dc.setdefault(k, copy.deepcopy(v))
+    body["dataControls"] = dc
+    return body
+
+
 def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
                allowed_kinds: set[str] | None = None, ignore_when: bool = False) -> list[Planned]:
     plan: list[Planned] = []
@@ -191,6 +217,8 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
                 if ignore_when:
                     continue
                 raise
+            if kind == "pab_access_rule":
+                body = add_threat_scanning(body, variables)
             name = body["name"]
             if (kind, name) in seen:
                 continue
@@ -493,10 +521,28 @@ class Runner:
         return warnings
 
     # ---- apply
+    @staticmethod
+    def creation_order(plan: list[Planned]) -> list[Planned]:
+        """Prisma Browser inserts every new rule at the TOP of its rulebase, so each rulebase's rules are
+        created last-to-first; the rulebase then ends up in pack order (specific rules first, catch-alls last)."""
+        out, i = [], 0
+        while i < len(plan):
+            p = plan[i]
+            if p.kind in PAB_KINDS:
+                j = i
+                while j < len(plan) and plan[j].kind == p.kind:
+                    j += 1
+                out += list(reversed(plan[i:j]))
+                i = j
+            else:
+                out.append(p)
+                i += 1
+        return out
+
     def apply(self, plan: list[Planned]) -> dict[str, list[str]]:
         rule_ids: dict[str, list[str]] = {}
         self.total = len(plan)
-        for p in plan:
+        for p in self.creation_order(plan):
             try:
                 if p.is_edlp:
                     self._apply_edlp(p)
