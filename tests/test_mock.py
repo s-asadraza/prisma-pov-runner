@@ -250,6 +250,38 @@ def test_only_selection():
     print("OK - --only: single rule, dependency chain, re-ordering, partial cleanup, Prisma Browser subset")
 
 
+def test_tsg_from_client_id():
+    import os
+    from povpush.cli import tsg_from_client_id, load_tenant
+    assert tsg_from_client_id("povpush@1234567890.iam.panserviceaccount.com") == "1234567890"
+    assert tsg_from_client_id("POV@42.IAM.PanServiceAccount.com ") == "42"
+    assert tsg_from_client_id("some-client-id") == ""
+
+    class A:  # minimal args
+        tenant = None
+        config = "/nonexistent"
+    for k in ("SCM_TSG_ID", "SCM_CLIENT_ID", "SCM_CLIENT_SECRET"):
+        os.environ.pop(k, None)
+    os.environ.update(SCM_CLIENT_ID="sa@1795683.iam.panserviceaccount.com", SCM_CLIENT_SECRET="s")
+    assert load_tenant(A())["tsg_id"] == "1795683"
+    os.environ["SCM_TSG_ID"] = "999"            # explicit wins
+    assert load_tenant(A())["tsg_id"] == "999"
+    os.environ.pop("SCM_TSG_ID")
+    # end to end: token request is scoped to the derived TSG
+    fake = FakeTenant()
+    seen = {}
+    orig = fake.post
+    fake.post = lambda url, **kw: (seen.update(kw.get("data") or {}), orig(url, **kw))[1]
+    rc = run(fake, ["test"], None)
+    assert seen.get("scope") == "tsg_id:1795683", seen
+    # a client ID without a TSG and no tsg_id: clear error, no token request
+    os.environ["SCM_CLIENT_ID"] = "plain-id"
+    seen.clear()
+    rc = run(fake, ["test"], None)
+    assert rc not in (0, None) and not seen
+    print("OK - TSG ID derived from the client ID")
+
+
 def test_failure_blocks_push():
     import os
     os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
@@ -282,4 +314,5 @@ if __name__ == "__main__":
     test_end_to_end()
     test_browser()
     test_only_selection()
+    test_tsg_from_client_id()
     test_failure_blocks_push()

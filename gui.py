@@ -36,7 +36,8 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 from povpush import __version__  # noqa: E402
-from povpush.cli import DEFAULT_CONFIG, PRODUCTS, main as cli_main, tenant_variables  # noqa: E402
+from povpush.cli import (DEFAULT_CONFIG, PRODUCTS, main as cli_main, tenant_variables,  # noqa: E402
+                         tsg_from_client_id)
 from povpush.engine import (build_plan, load_usecases, merged_variables, resolve_order,  # noqa: E402
                             select_items)
 from povpush import webauth  # noqa: E402
@@ -64,7 +65,8 @@ def tenant_summary() -> list[dict]:
     out = []
     for name, t in read_tenants().items():
         secret_ok = bool(t.get("client_secret") or os.environ.get(t.get("client_secret_env") or "", ""))
-        out.append({"name": name, "tsg_id": str(t.get("tsg_id", "")), "folder": t.get("folder", "Mobile Users"),
+        tsg = str(t.get("tsg_id") or tsg_from_client_id(t.get("client_id", "")) or "?")
+        out.append({"name": name, "tsg_id": tsg, "folder": t.get("folder", "Mobile Users"),
                     "push_folders": t.get("push_folders") or [], "secret_available": secret_ok,
                     "secret_env": t.get("client_secret_env", "")})
     return out

@@ -125,8 +125,11 @@
         <label class="f" for="tenant">POV tenant</label>
         <select id="tenant" data-tip="The POV tenant to work on, from config/tenants.yaml. Choose Manual credentials to enter a service account for this session only."></select>
         <div id="manual" style="display:none">
-          <label class="f">TSG ID</label><input type="text" id="tsg" autocomplete="off" data-tip="Tenant Service Group ID: the number shown for the tenant in Common Services → Tenant Management.">
-          <label class="f">Client ID (service account)</label><input type="text" id="cid" autocomplete="off" data-tip="Service-account client ID, ending in @&lt;tsg&gt;.iam.panserviceaccount.com.">
+          <label class="f">Client ID (service account)</label><input type="text" id="cid" autocomplete="off" placeholder="name@1234567890.iam.panserviceaccount.com" data-tip="Service-account client ID. The TSG ID is read from it (the number after @), so you don't need to enter it.">
+          <div id="tsgNote" class="small muted" style="margin-top:4px"></div>
+          <div id="tsgBox" style="display:none">
+            <label class="f">TSG ID</label><input type="text" id="tsg" autocomplete="off" data-tip="Only needed because this client ID doesn't contain the TSG. Find it under Common Services → Tenant Management.">
+          </div>
           <label class="f">Client secret</label><input type="password" id="csecret" autocomplete="off" data-tip="Service-account client secret. Kept in memory for this session only; never written to disk.">
           <div class="small muted" style="margin-top:6px">Used for this session only; never written to disk.</div>
         </div>
@@ -235,6 +238,7 @@ async function init() {
     + `<option value="__manual">Manual credentials…</option>`;
   if (!S.meta.tenants.length) sel.value = "__manual";
   sel.onchange = onTenant; onTenant();
+  $("#cid").addEventListener("input", onClientId);
   document.querySelectorAll("#productSeg button").forEach(b => b.onclick = () => setProduct(b.dataset.p));
   document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTab(b.dataset.t));
   $("#selAll").onclick = (e) => { e.preventDefault(); packs().forEach(p => S.selected[S.product].add(p.key)); renderPacks(); refresh(); };
@@ -473,9 +477,18 @@ function renderDemo() {
 }
 
 // ------------------------------------------------------------------ run
+function tsgFromClientId(cid) { const m = /@(\d+)\.iam\.panserviceaccount\.com\s*$/i.exec(cid || ""); return m ? m[1] : ""; }
+
+function onClientId() {
+  const cid = $("#cid").value.trim(); const tsg = tsgFromClientId(cid);
+  $("#tsgBox").style.display = cid && !tsg ? "" : "none";
+  $("#tsgNote").innerHTML = tsg ? `TSG <b>${esc(tsg)}</b> (from the client ID)` : (cid ? "This client ID has no TSG in it; enter the TSG ID below." : "");
+}
+
 function creds() {
   if ($("#tenant").value !== "__manual") return null;
-  return { tsg_id: $("#tsg").value.trim(), client_id: $("#cid").value.trim(), client_secret: $("#csecret").value };
+  const cid = $("#cid").value.trim();
+  return { tsg_id: tsgFromClientId(cid) || $("#tsg").value.trim(), client_id: cid, client_secret: $("#csecret").value };
 }
 
 function options() {
@@ -512,7 +525,9 @@ function confirmRun(cmd) {
 
 async function run(cmd) {
   if ($("#tenant").value === "__manual") {
-    const c = creds(); if (!c.tsg_id || !c.client_id || !c.client_secret) { alert("Enter TSG ID, client ID and secret first."); return; }
+    const c = creds();
+    if (!c.client_id || !c.client_secret) { alert("Enter the client ID and client secret first."); return; }
+    if (!c.tsg_id) { alert("This client ID doesn't contain the TSG ID; enter it in the TSG ID field."); return; }
   }
   setTab("log");
   $("#log").textContent = ""; $("#jobFile").style.display = "none";

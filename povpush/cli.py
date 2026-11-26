@@ -10,6 +10,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +45,15 @@ PRODUCTS = {
 
 
 # --------------------------------------------------------------------------- config helpers
+_SA_RE = re.compile(r"@(\d+)\.iam\.panserviceaccount\.com\s*$", re.I)
+
+
+def tsg_from_client_id(client_id: str) -> str:
+    """Service-account client IDs embed the TSG: <name>@<tsg>.iam.panserviceaccount.com."""
+    m = _SA_RE.search(client_id or "")
+    return m.group(1) if m else ""
+
+
 def load_tenant(args) -> dict:
     cfg: dict = {}
     if getattr(args, "tenant", None):
@@ -57,8 +67,12 @@ def load_tenant(args) -> dict:
         cfg["_name"] = args.tenant
     else:
         cfg["_name"] = os.environ.get("SCM_TENANT_NAME", "env-tenant")
-    cfg["tsg_id"] = str(os.environ.get("SCM_TSG_ID") or cfg.get("tsg_id") or "")
-    cfg["client_id"] = os.environ.get("SCM_CLIENT_ID") or cfg.get("client_id") or ""
+    cfg["client_id"] = (os.environ.get("SCM_CLIENT_ID") or cfg.get("client_id") or "").strip()
+    explicit = str(os.environ.get("SCM_TSG_ID") or cfg.get("tsg_id") or "").strip()
+    derived = tsg_from_client_id(cfg["client_id"])
+    if explicit and derived and explicit != derived:
+        print(f"WARNING: tsg_id {explicit} differs from the TSG in the client ID ({derived}); using {explicit}")
+    cfg["tsg_id"] = explicit or derived
     secret = os.environ.get("SCM_CLIENT_SECRET") or ""
     if not secret and cfg.get("client_secret_env"):
         secret = os.environ.get(cfg["client_secret_env"], "")
@@ -89,10 +103,13 @@ def split_list(values: list[str]) -> list[str]:
 
 
 def make_clients(cfg: dict, args, need_scm: bool, need_pab: bool):
-    missing = [k for k in ("tsg_id", "client_id", "client_secret") if not cfg.get(k)]
+    missing = [k for k in ("client_id", "client_secret") if not cfg.get(k)]
     if missing:
         raise SystemExit("Missing credentials: " + ", ".join(missing) +
-                         " (set in tenants.yaml or SCM_TSG_ID / SCM_CLIENT_ID / SCM_CLIENT_SECRET)")
+                         " (set in tenants.yaml or SCM_CLIENT_ID / SCM_CLIENT_SECRET)")
+    if not cfg.get("tsg_id"):
+        raise SystemExit(f"No TSG ID: the client ID '{cfg['client_id']}' is not in the usual "
+                         "<name>@<tsg>.iam.panserviceaccount.com form, so set tsg_id (or SCM_TSG_ID) as well.")
     tokens = TokenProvider(cfg["client_id"], cfg["client_secret"], cfg["tsg_id"])
     scm = ScmClient(tokens, base=cfg.get("scm_base", SCM_BASE), verbose=args.verbose) if need_scm else None
     pab = PabClient(tokens, base=cfg.get("pab_base", PAB_BASE), verbose=args.verbose) if need_pab else None

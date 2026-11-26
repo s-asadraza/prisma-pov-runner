@@ -1,12 +1,13 @@
 # Copy to tenants.yaml (git-ignored) and add one entry per POV tenant.
 # Secrets: prefer client_secret_env (name of an environment variable) over client_secret.
-# Env vars SCM_TSG_ID / SCM_CLIENT_ID / SCM_CLIENT_SECRET always override this file.
+# The TSG ID is taken from the client ID (<name>@<tsg>.iam.panserviceaccount.com). Add tsg_id only
+# if your client ID has a different form. Env vars SCM_CLIENT_ID / SCM_CLIENT_SECRET (and optional
+# SCM_TSG_ID) override this file.
 # The same tenant entry is used by prisma_access.py, prisma_browser.py and gui.py.
 
 tenants:
   acme-pov:
-    tsg_id: "1234567890"
-    client_id: "povpush@1234567890.iam.panserviceaccount.com"
+    client_id: "povpush@1234567890.iam.panserviceaccount.com"   # TSG ID is read from here
     client_secret_env: ACME_SCM_SECRET        # export ACME_SCM_SECRET='...'  (set it before starting the GUI)
 
     # ---- Prisma Access
