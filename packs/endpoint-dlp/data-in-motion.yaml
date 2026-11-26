@@ -1,0 +1,68 @@
+title: Endpoint DLP - Data in motion
+description: >
+  Inspects files as they leave the endpoint - to USB, printers and network shares - with an
+  Enterprise DLP data profile, so normal files flow and only sensitive ones are stopped. Best
+  practice for a POV: block on USB and print (the classic exfiltration channels), alert-only on
+  network shares to show coaching without disrupting work. Needs a DLP data profile - pick one in
+  the DLP box (or set edlp_data_profile).
+
+depends_on: [coaching]
+
+variables:
+  edlp_data_profile: __omit__              # DLP data profile ID - set from the DLP picker
+  edlp_users: ["any"]
+  edlp_platforms: [windows, macos]
+
+objects:
+  - kind: edlp_policy
+    order: 30
+    when: edlp_data_profile
+    body:
+      name: "${prefix}-EDLP-DIM-USB"
+      description: "Block sensitive files copied to USB storage; other files are allowed"
+      rule_type: data_in_motion
+      peripheral: usb
+      action: block
+      users: "${edlp_users}"
+      platforms: "${edlp_platforms}"
+      data_profile_id: "${edlp_data_profile}"
+      notification: "${edlp_block_template}"
+
+  - kind: edlp_policy
+    order: 31
+    when: edlp_data_profile
+    body:
+      name: "${prefix}-EDLP-DIM-Print"
+      description: "Block printing of sensitive documents"
+      rule_type: data_in_motion
+      peripheral: printer
+      action: block
+      users: "${edlp_users}"
+      platforms: "${edlp_platforms}"
+      data_profile_id: "${edlp_data_profile}"
+      notification: "${edlp_block_template}"
+
+  - kind: edlp_policy
+    order: 32
+    when: edlp_data_profile
+    body:
+      name: "${prefix}-EDLP-DIM-Network-Share"
+      description: "Alert (coach) on sensitive files copied to network shares - allowed and logged"
+      rule_type: data_in_motion
+      peripheral: network_share
+      action: alert
+      users: "${edlp_users}"
+      platforms: "${edlp_platforms}"
+      data_profile_id: "${edlp_data_profile}"
+      notification: "${edlp_alert_template}"
+
+demo:
+  - show: Sensitive file to USB is blocked, normal file is not
+    how: Copy a test file with credit-card numbers, then a plain text file, to a USB stick
+    expect: First blocked with the '${edlp_block_template}' pop-up; second copies fine
+  - show: Print is inspected
+    how: Print the sensitive test file to any printer (or Microsoft Print to PDF)
+    expect: Print job blocked, incident with the matched data pattern
+  - show: Incident evidence
+    how: SCM > DLP > Incidents, filter channel Endpoint
+    expect: User, device, file, peripheral and matched data profile for each event

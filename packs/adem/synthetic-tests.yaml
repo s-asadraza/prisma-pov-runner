@@ -1,0 +1,66 @@
+title: ADEM - Synthetic test traffic
+description: >
+  ADEM app tests are synthetic: every few minutes the agent runs a web test (HTTP/HTTPS) and a
+  network path test (ICMP and TCP traceroute) to each target. These rules allow that traffic so
+  scores reflect the real path instead of a policy drop, and log it under its own tag so it is easy
+  to tell apart from user traffic in a demo.
+
+depends_on: [service]
+
+variables:
+  adem_test_targets:                      # app test targets (also listed in the App tests checklist)
+    - outlook.office365.com
+    - teams.microsoft.com
+    - www.salesforce.com
+    - www.google.com
+    - zoom.us
+
+objects:
+  - kind: url_category
+    body:
+      name: "${prefix}-ADEM-Test-Targets"
+      type: URL List
+      description: "Targets of the POV ADEM app tests"
+      list: "${adem_test_targets}"
+
+  - kind: security_rule
+    order: 6
+    body:
+      name: "${prefix}-ADEM-Network-Tests"
+      description: "ADEM path tests: ICMP ping and traceroute from the agent to any test target"
+      from: ["any"]
+      to: ["any"]
+      source: ["any"]
+      source_user: "${adem_users}"
+      destination: ["any"]
+      service: [application-default]
+      application: [ping, traceroute, icmp]
+      category: ["any"]
+      action: allow
+      log_end: true
+      tag: ["${prefix}-ADEM"]
+
+  - kind: security_rule
+    order: 7
+    body:
+      name: "${prefix}-ADEM-Web-Tests"
+      description: "ADEM web tests (HTTP/HTTPS) to the POV app test targets"
+      from: ["any"]
+      to: ["any"]
+      source: ["any"]
+      source_user: "${adem_users}"
+      destination: ["any"]
+      service: [application-default]
+      application: [ssl, web-browsing]
+      category: ["${prefix}-ADEM-Test-Targets"]
+      action: allow
+      log_end: true
+      tag: ["${prefix}-ADEM"]
+
+demo:
+  - show: Hop-by-hop path from the endpoint
+    how: Insights > Application Experience > pick an app test > a user > Network path
+    expect: Every segment (device, Wi-Fi, local network, ISP, Prisma Access, app) has a score
+  - show: Synthetic traffic is identifiable
+    how: Log Viewer, filter on tag ${prefix}-ADEM
+    expect: ping/traceroute and ssl to the test targets, allowed by the ADEM rules

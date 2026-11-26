@@ -115,6 +115,8 @@
   <div class="seg" id="productSeg">
     <button data-p="access" class="on" data-tip="Work with Prisma Access policy in Strata Cloud Manager: security, decryption, DLP, GenAI and ZTNA rules.">Prisma Access</button>
     <button data-p="browser" data-tip="Work with Prisma Browser policy: sign-in, access &amp; data, browser security and customization rulebases.">Prisma Browser</button>
+    <button data-p="adem" data-tip="Autonomous DEM: the security rules ADEM needs (agent service, synthetic test traffic), plus guided app tests and Self-Serve end-user notifications.">ADEM</button>
+    <button data-p="edlp" data-tip="Endpoint DLP on the Prisma Access Agent: peripheral control and data-in-motion rules for USB, print and network shares, with End User Coaching notifications.">Endpoint DLP</button>
   </div>
   <div class="spacer"></div>
   <span class="ver" id="userbox" style="display:none">
@@ -203,7 +205,11 @@
     <label>Rule mode <select id="optMode" data-tip="Mode for every Prisma Browser rule: active enforces, monitor only logs (Access &amp; Data rules), disabled stages the rule without effect."><option value="">pack default</option><option>active</option><option>monitor</option><option>disabled</option></select></label>
     <label><input type="checkbox" id="optUpdateB" data-tip="If a rule or demo app with the same name exists, replace it with the pack version. Otherwise existing items are left as they are."> Overwrite</label>
   </div>
-  <div class="opts">
+  <div class="opts" id="optsEdlp" style="display:none">
+    <label><input type="checkbox" id="optUpdateE" data-tip="If an Endpoint DLP rule with the same name exists, replace it with the pack version."> Overwrite</label>
+    <button class="btn" id="btnInspect" data-tip="Read-only: show the Endpoint DLP rules and peripherals already on the tenant as raw JSON, to check the API format. Changes nothing.">Inspect tenant</button>
+  </div>
+  <div class="opts" id="optsDlpPick">
     <label>DLP <select id="optDlp" data-tip="Enterprise DLP data profile from this tenant. Prisma Access: used in the DLP profile group (default 'Sensitive Content'). Prisma Browser: attached to the clipboard and upload rules, and enables the data-masking and typing-guard rules (skipped without a profile).">
       <option value="">pack default</option></select></label>
     <button class="btn" id="btnDlp" style="padding:5px 9px" data-tip="Reload the DLP data profiles from the tenant.">↻</button>
@@ -232,14 +238,16 @@ const KIND_LABEL = {
   address_group: "Address group", application_filter: "Application filter", hip_object: "HIP object",
   hip_profile: "HIP profile", pab_custom_app: "Demo application", pab_signin_rule: "Sign-in rule",
   pab_access_rule: "Access & Data rule", pab_security_rule: "Browser Security rule",
-  pab_customization_rule: "Customization rule"
+  pab_customization_rule: "Customization rule", edlp_policy: "Endpoint DLP rule"
 };
-const GROUP_ORDER = ["pab_custom_app","pab_signin_rule","pab_access_rule","pab_security_rule","pab_customization_rule",
+function backend(p) { return (S.meta?.products[p || S.product] || {}).backend || "scm"; }
+function isScm(p) { return backend(p) === "scm"; }
+const GROUP_ORDER = ["edlp_policy","pab_custom_app","pab_signin_rule","pab_access_rule","pab_security_rule","pab_customization_rule",
   "security_rule","decryption_rule","profile_group","url_access_profile","url_category","application_filter",
   "address","address_group","hip_object","hip_profile","tag"];
 
-const S = { meta: null, product: "access", selected: { access: new Set(), browser: new Set() },
-            plan: null, ov: {}, excl: { access: new Set(), browser: new Set() }, dlp: {},
+const S = { meta: null, product: "access", selected: {},
+            plan: null, ov: {}, excl: {}, dlp: {},
             job: null, timer: null };
 
 async function api(path, body) {
@@ -253,7 +261,7 @@ async function api(path, body) {
 // ------------------------------------------------------------------ init
 async function init() {
   S.meta = await api("/api/meta");
-  for (const p of ["access", "browser"]) {
+  for (const p of Object.keys(S.meta.products)) {
     S.selected[p] = new Set(store.get("pov.sel." + p, []));
     S.excl[p] = new Set(store.get("pov.excl." + p, []));
   }
@@ -288,6 +296,7 @@ async function init() {
   $("#btnCancelEdit").onclick = () => editTenant(false);
   $("#optDlp").onchange = (e) => setDlp(e.target.value);
   $("#btnDlp").onclick = () => loadDlp();
+  $("#btnInspect").onclick = () => run("inspect");
   setProduct("access");
 }
 
@@ -329,7 +338,7 @@ function setFolder(name) {
 }
 let folderSeq = 0;
 async function loadFolders() {
-  if (S.product !== "access") return;
+  if (!isScm()) return;
   const seq = ++folderSeq; const keep = $("#optFolder").value;
   $("#pushTo").textContent = "loading folders…";
   try {
@@ -346,6 +355,7 @@ async function loadFolders() {
 // ------------------------------------------------------------------ DLP profiles (Enterprise DLP API)
 function ovFor(product) { const t = (S.ov[tkey()] ||= {}); return (t[product] ||= {}); }
 function currentDlp() {
+  const e = ovFor("edlp").edlp_data_profile; if (e) return String(e);
   const b = ovFor("browser").pab_dlp; if (b && b.profileId) return String(b.profileId);
   const a = ovFor("access").dlp_data_profiles;
   const hit = (S.dlp[tkey()] || []).find(p => Array.isArray(a) && a[0] === p.name);
@@ -353,7 +363,8 @@ function currentDlp() {
 }
 function renderDlp(note) {
   const list = S.dlp[tkey()] || []; const cur = currentDlp(); const sel = $("#optDlp");
-  const dflt = S.product === "access" ? "pack default (Sensitive Content)" : "none (masking + typing guard skipped)";
+  const dflt = { access: "pack default (Sensitive Content)", browser: "none (masking + typing guard skipped)",
+                 edlp: "none (data-in-motion rules skipped)" }[S.product] || "none";
   sel.innerHTML = `<option value="">${esc(note || dflt)}</option>` +
     list.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
   sel.value = list.some(p => p.id === cur) ? cur : "";
@@ -370,10 +381,10 @@ async function loadDlp() {
 }
 async function setDlp(id) {
   const p = (S.dlp[tkey()] || []).find(x => x.id === id);
-  const a = ovFor("access"), b = ovFor("browser");
-  if (p) { a.dlp_data_profiles = [p.name]; b.pab_dlp = { profileId: p.id }; }
-  else { delete a.dlp_data_profiles; delete b.pab_dlp; }
-  for (const prod of ["access", "browser"]) {
+  const a = ovFor("access"), b = ovFor("browser"), e = ovFor("edlp");
+  if (p) { a.dlp_data_profiles = [p.name]; b.pab_dlp = { profileId: p.id }; e.edlp_data_profile = p.id; }
+  else { delete a.dlp_data_profiles; delete b.pab_dlp; delete e.edlp_data_profile; }
+  for (const prod of ["access", "browser", "edlp"]) {
     try { await api("/api/overrides", { tenant: tkey(), product: prod, vars: ovFor(prod) }); }
     catch (e) { $("#status").textContent = "Could not save the DLP profile: " + e.message; }
   }
@@ -451,21 +462,27 @@ function onTenant() {
   refresh();
 }
 
+const TIPS = {
+  scm: ["Creates the ticked policies in SCM and orders the rules, but does not commit: they wait as pending changes in the candidate config for you to review. Asks to confirm first.",
+        "Creates the ticked policies, orders the rules, then commits (SCM Push Config) to the deployments of the chosen folder so they go live. Items already on the tenant are reused, so this also commits an earlier Push. Asks to confirm first."],
+  pab: ["Creates the ticked demo apps and rules in the Prisma Browser draft, but does not commit: nothing is live until you commit. Asks to confirm first.",
+        "Creates the ticked demo apps and rules, then commits (publishes) the Prisma Browser draft so they go live. Items already there are reused, so this also commits an earlier Push. Asks to confirm first."],
+  edlp: ["Creates the ticked Endpoint DLP rules in the rulebase. Sending them to the agents is done in SCM (Endpoint DLP Policy > Push Policies) - the public API has no push call. Asks to confirm first.", ""],
+};
 function setProduct(p) {
-  S.product = p;
+  S.product = p; const be = backend(p);
   document.querySelectorAll("#productSeg button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
-  $("#optsAccess").style.display = p === "access" ? "" : "none";
-  if (p === "access" && S.meta) { const t = tenantObj(); if (t && t.secret_available) loadFolders(); }
-  $("#optsBrowser").style.display = p === "browser" ? "" : "none";
-  $("#btnApply").dataset.tip = p === "access"
-    ? "Creates the ticked policies in SCM and orders the rules, but does not commit: they wait as pending changes in the candidate config for you to review. Asks to confirm first."
-    : "Creates the ticked demo apps and rules in the Prisma Browser draft, but does not commit: nothing is live until you commit. Asks to confirm first.";
-  $("#btnCommit").dataset.tip = p === "access"
-    ? "Creates the ticked policies, orders the rules, then commits (SCM Push Config) to the deployments of the chosen folder so they go live. Items already on the tenant are reused, so this also commits an earlier Push. Asks to confirm first."
-    : "Creates the ticked demo apps and rules, then commits (publishes) the Prisma Browser draft so they go live. Items already there are reused, so this also commits an earlier Push. Asks to confirm first.";
+  $("#optsAccess").style.display = be === "scm" ? "" : "none";
+  if (be === "scm" && S.meta) { const t = tenantObj(); if (t && t.secret_available) loadFolders(); }
+  $("#optsBrowser").style.display = be === "pab" ? "" : "none";
+  $("#optsEdlp").style.display = be === "edlp" ? "" : "none";
+  $("#optsDlpPick").style.display = p === "adem" ? "none" : "";
+  $("#btnApply").dataset.tip = TIPS[be][0];
+  $("#btnCommit").dataset.tip = TIPS[be][1];
+  $("#btnCommit").style.display = be === "edlp" ? "none" : "";
   $("#btnCleanup").dataset.tip = "Delete the ticked items from the tenant (all items of the selected packs if nothing is unticked). Asks to confirm first.";
   renderDlp();
-  $("#packsTitle").textContent = (p === "access" ? "Prisma Access" : "Prisma Browser") + " packs";
+  $("#packsTitle").textContent = S.meta.products[p].name + " packs";
   renderPacks(); refresh();
 }
 
@@ -533,6 +550,7 @@ async function refresh() {
 function actionOf(it) {
   const b = it.body;
   if (it.kind === "pab_access_rule") return b.access?.action;
+  if (it.kind === "edlp_policy") return b.action;
   if (it.kind === "pab_signin_rule" || it.kind.endsWith("_rule") && b.action) return b.action;
   if (it.kind === "pab_security_rule" || it.kind === "pab_customization_rule") return "enforce";
   return "";
@@ -547,7 +565,9 @@ function summaryOf(it) {
     case "profile_group": return Object.entries(b).filter(([k]) => k !== "name").map(([k, v]) => `${esc(k)}: ${esc(list(v))}`).join(" · ");
     case "url_access_profile": return ["block","continue","alert"].map(a => b[a] ? `${a} ${b[a].length}` : "").filter(Boolean).join(" · ");
     case "url_category": return esc(list(b.list));
-    case "address": return esc(b.ip_netmask);
+    case "address": return esc(b.ip_netmask || b.fqdn);
+    case "edlp_policy": return `<b>${esc((b.rule_type || "").replace(/_/g, " "))}</b> · ${esc(b.peripheral)} · users ${esc(list(b.users))} · ${esc(list(b.platforms))}`
+      + (b.data_profile_id ? ` · DLP profile ${esc(b.data_profile_id)}` : "") + (b.notification ? ` · notifies <i>${esc(b.notification)}</i>` : "");
     case "address_group": return esc(list(b.static));
     case "pab_custom_app": return esc(list(b.urls));
     case "pab_access_rule": {
@@ -583,7 +603,9 @@ function renderPlan() {
   const kinds = Object.keys(groups).sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b));
   const isRule = k => /_rule$/.test(k);
   let html = `<div class="small muted" style="margin-bottom:8px">Packs: <b>${esc(S.plan.order.join(", "))}</b>. `
-    + (S.product === "access" ? "Rules are listed in final top-to-bottom order." : "Rules go to the Prisma Browser rulebases shown and are published from the draft.")
+    + ({ scm: "Rules are listed in final top-to-bottom order.", pab: "Rules go to the Prisma Browser rulebases shown and are published from the draft.",
+         edlp: "Endpoint DLP rules in evaluation order (peripheral control before data in motion)." }[backend()])
+    + (items.length ? "" : " <b>Nothing to create yet</b> - " + (S.product === "edlp" ? "pick a DLP profile (data-in-motion rules) or set the peripheral-control variables." : "these packs are guided steps only; see the Demo script tab."))
     + ` Untick rules to push only some of them. Click a name for the exact API payload.</div>
     <div class="selbar"><b>${c.push} of ${c.total} will be pushed</b>`
     + (c.auto ? `<span class="muted">(${c.on} picked + ${c.auto} required by them)</span>` : "")
@@ -655,8 +677,12 @@ function renderDemo() {
   const byKey = Object.fromEntries(packs().map(p => [p.key, p]));
   let html = "";
   for (const k of S.plan.order) {
-    const p = byKey[k]; if (!p.demo.length && !p.prerequisites.length) continue;
+    const p = byKey[k]; const cl = p.checklist || [];
+    if (!p.demo.length && !p.prerequisites.length && !cl.length) continue;
     html += `<h3>${esc(p.title)}</h3>`;
+    if (cl.length) html += `<div class="small" style="margin-bottom:6px"><b>Configure in SCM</b> <span class="muted">(no public API - enter these by hand, in order)</span><ol>${cl.map(c => `<li><b>${esc(fill(c.title))}</b>
+      ${c.where ? `<div><span class="k">Where:</span> ${esc(fill(c.where))}</div>` : ""}
+      ${(c.settings || []).length ? `<ul>${c.settings.map(x => `<li>${esc(fill(x))}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ol></div>`;
     if (p.prerequisites.length) html += `<div class="small" style="margin-bottom:6px"><b>Before the demo:</b><ul>${p.prerequisites.map(x => `<li>${esc(fill(x))}</li>`).join("")}</ul></div>`;
     if (p.demo.length) html += `<ol>${p.demo.map(d => `<li><b>${esc(fill(d.show))}</b>
       ${d.how ? `<div><span class="k">How:</span> ${esc(fill(d.how))}</div>` : ""}
@@ -683,9 +709,10 @@ function creds() {
 
 function options() {
   const v = { verbose: $("#optVerbose").checked };
-  return S.product === "access"
-    ? { ...v, folder: $("#optFolder").value, push_folders: pushTargets(), push: !!S.commit, update: $("#optUpdate").checked }
-    : { ...v, mode: $("#optMode").value, no_publish: !S.commit, update: $("#optUpdateB").checked };
+  const be = backend();
+  if (be === "scm") return { ...v, folder: $("#optFolder").value, push_folders: pushTargets(), push: !!S.commit, update: $("#optUpdate").checked };
+  if (be === "pab") return { ...v, mode: $("#optMode").value, no_publish: !S.commit, update: $("#optUpdateB").checked };
+  return { ...v, update: $("#optUpdateE").checked };
 }
 
 function updateButtons() {
@@ -700,18 +727,19 @@ function confirmRun(cmd, commit) {
   const t = tenantObj(); const c = creds();
   const tsg = t ? t.tsg_id : (c?.tsg_id || "?"); const name = t ? t.name : "manual credentials";
   const sc = selCounts(); const n = sc.push; const prod = S.meta.products[S.product].name;
-  const access = S.product === "access";
+  const access = isScm(); const edlp = backend() === "edlp";
   const folderTxt = esc($("#optFolder").selectedOptions[0]?.text || "");
   const commitTxt = access ? `<b>commit</b> (SCM Push Config) to ${esc(pushTargets().join(" + "))} so it goes live`
                            : `<b>commit</b> (publish) the Prisma Browser draft so it goes live`;
   const waitTxt = access ? "The changes wait as <b>pending changes</b> in SCM's candidate config - nothing goes live."
-                         : "The rules wait in the <b>Prisma Browser draft</b> - nothing goes live.";
+                 : edlp ? "The rules are saved in the <b>Endpoint DLP rulebase</b>. To send them to the agents use <b>Endpoint DLP Policy &gt; Push Policies</b> in SCM (no API for that step)."
+                        : "The rules wait in the <b>Prisma Browser draft</b> - nothing goes live.";
   const part = sc.partial ? ` <b>Only the ${sc.on} selected item(s)</b>` + (sc.auto ? ` plus ${sc.auto} they require` : "") + "." : "";
   let body, warn = "", buttons;
   if (cmd === "apply") {
     body = `Create <b>${n}</b> ${prod} items from <b>${esc(S.plan?.order.join(", "))}</b>${access ? ` in folder <b>${folderTxt}</b>` : ""}.${part}` +
       (sc.partial && access ? " All POV rules already on the tenant are re-ordered so the sequence stays correct." : "") +
-      `<br><br>` + (commit ? `Then ${commitTxt}. Items already on the tenant are reused.` : waitTxt + ` Use <b>Push and commit</b> later to make them live.`);
+      `<br><br>` + (commit ? `Then ${commitTxt}. Items already on the tenant are reused.` : waitTxt + (edlp ? "" : ` Use <b>Push and commit</b> later to make them live.`));
     if (access && !(S.plan?.items || []).filter(i => i.sel === "on" || i.sel === "auto").some(i => i.kind.endsWith("_rule")))
       warn = `<p style="color:var(--bad)"><b>No security rules selected.</b> These packs only create shared objects (tags, URL categories, profiles), so nothing will appear in the Security Policy. Tick <b>Internet security</b>, <b>GenAI</b>, <b>DLP</b>, <b>ZTNA</b> or <b>Decryption</b> for rules.</p>`;
     buttons = [["Cancel", null], [commit ? "Push and commit" : "Push", () => run("apply"), "primary"]];

@@ -19,7 +19,7 @@ import yaml
 
 from . import __version__
 from .auth import AuthError, TokenProvider
-from .clients import (ALL_PAB_KINDS, DLP_BASE, PAB_BASE, SCM_BASE, SCM_KINDS, ApiError, DlpClient, PabClient,
+from .clients import (ALL_PAB_KINDS, DLP_BASE, EDLP_KINDS, EdlpClient, PAB_BASE, SCM_BASE, SCM_KINDS, ApiError, DlpClient, PabClient,
                       ScmClient)
 from .engine import (Runner, build_plan, load_usecases, merged_variables, resolve_order,
                      select_items, write_report)
@@ -35,13 +35,18 @@ class Product:
     prog: str
     packs_dir: Path
     kinds: frozenset
+    backend: str = "scm"          # scm (Strata Cloud Manager config) | pab (Prisma Browser) | edlp (Endpoint DLP)
+    blurb: str = ""
 
 
 PRODUCTS = {
     "access": Product("access", "Prisma Access", "prisma_access.py", ROOT / "packs" / "prisma-access",
                       frozenset(SCM_KINDS)),
     "browser": Product("browser", "Prisma Browser", "prisma_browser.py", ROOT / "packs" / "prisma-browser",
-                       frozenset(ALL_PAB_KINDS)),
+                       frozenset(ALL_PAB_KINDS), "pab"),
+    "adem": Product("adem", "ADEM", "prisma_adem.py", ROOT / "packs" / "adem", frozenset(SCM_KINDS), "scm"),
+    "edlp": Product("edlp", "Endpoint DLP", "endpoint_dlp.py", ROOT / "packs" / "endpoint-dlp",
+                    frozenset(EDLP_KINDS), "edlp"),
 }
 
 
@@ -182,6 +187,22 @@ def cmd_dlp_profiles(args, product):
           "Prisma Access: --var 'dlp_data_profiles=[\"<NAME>\"]'")
 
 
+def cmd_inspect(args, product):
+    """Raw JSON of what the tenant already has, so the pack format can be matched to the real API."""
+    cfg = load_tenant(args)
+    tokens, _, _ = make_clients(cfg, args, need_scm=False, need_pab=False)
+    cli = EdlpClient(tokens, verbose=args.verbose)
+    for title, path in (("Endpoint DLP rules", "/v2/api/endpoint-policies"), ("Peripherals", "/v2/api/peripherals")):
+        print(f"===== {title}  GET {path}")
+        try:
+            print(json.dumps(cli.raw(path), indent=2)[:20000])
+        except ApiError as e:
+            print(f"  HTTP {e.status}: {e}")
+        print()
+    print("Tip: create one rule of each type by hand in SCM first, then run this again - the JSON shows the exact\n"
+          "format the toolkit must send (engine.edlp_body).")
+
+
 def confirm(msg: str, assume_yes: bool) -> None:
     if assume_yes:
         return
@@ -200,7 +221,7 @@ def context(args, product: Product):
         raise SystemExit("Choose at least one --usecase (or 'all'). Run 'list' to see options.")
     order = resolve_order(selected, cases, with_deps=not getattr(args, "no_deps", False))
     overrides = tenant_variables(cfg, product) | parse_vars(args.var)
-    if product.key == "browser" and getattr(args, "mode", None):
+    if product.backend == "pab" and getattr(args, "mode", None):
         overrides["pab_mode"] = args.mode
     variables = merged_variables(order, cases, overrides, tsg_id=cfg.get("tsg_id"))
     folder = api_folder(getattr(args, "folder", None) or cfg.get("folder") or DEFAULT_FOLDER)
@@ -260,18 +281,21 @@ def cmd_plan(args, product):
     if args.output == "json":
         print(json.dumps([{"usecase": p.usecase, "kind": p.kind, "body": p.body} for p in plan], indent=2))
         return
-    where = f"folder '{folder}'" if product.key == "access" else "Prisma Browser draft"
+    where = {"scm": f"folder '{folder}'", "pab": "Prisma Browser draft", "edlp": "Endpoint DLP rulebase"}[product.backend]
     print(f"Plan for {where} - packs: {', '.join(order)}\n")
     for p in plan:
         print(f"  {p.usecase:<24} {p.kind:<24} {p.name}")
     print(f"\n{len(plan)} items. Use --output json to see full payloads.")
     if args.check:
-        need_scm = product.key == "access"
-        _, scm, pab = make_clients(cfg, args, need_scm=need_scm, need_pab=not need_scm)
+        need_scm = product.backend == "scm"
+        tokens, scm, pab = make_clients(cfg, args, need_scm=need_scm, need_pab=product.backend == "pab")
+        edlp = EdlpClient(tokens, verbose=args.verbose) if product.backend == "edlp" else None
         print("\nChecking tenant for existing items...")
         for p in plan:
             try:
-                if p.kind == "pab_custom_app":
+                if p.is_edlp:
+                    ex = edlp.find(p.kind, p.name)
+                elif p.kind == "pab_custom_app":
                     ex = pab.find_app(p.name)
                 elif p.is_pab:
                     ex = pab.find(p.kind, p.name)
@@ -294,12 +318,19 @@ def cmd_test(args, product):
         print(f"OK   token issued for TSG {cfg['tsg_id']}")
     except AuthError as e:
         raise SystemExit(f"FAIL {e}")
-    if product.key == "access":
+    if product.backend == "scm":
         try:
             folders = scm.list_folders()
             print(f"OK   SCM config API reachable - folders: {', '.join(f.get('name', '?') for f in folders)}")
         except ApiError as e:
             raise SystemExit(f"FAIL SCM config API: {e}")
+    elif product.backend == "edlp":
+        try:
+            pols = EdlpClient(tokens, verbose=args.verbose).list("edlp_policy")
+            print(f"OK   Enterprise DLP endpoint-policies API reachable - {len(pols)} Endpoint DLP rule(s) on the tenant")
+        except ApiError as e:
+            raise SystemExit(f"FAIL Enterprise DLP API ({e.status}): {e}. Needs an Endpoint DLP license and a "
+                             "service account with Enterprise DLP access.")
     else:
         try:
             pab.request("GET", "/policy/security", params={"limit": 1})
@@ -352,7 +383,8 @@ def _do_publish(pab: PabClient, desc: str) -> str:
 def cmd_apply(args, product):
     cases, cfg, order, variables, folder, plan = context(args, product)
     tenant = cfg.get("_name")
-    is_access = product.key == "access"
+    is_access = product.backend == "scm"
+    is_pab, is_edlp = product.backend == "pab", product.backend == "edlp"
     push_folders = split_list(args.push_folders) if is_access else []
     push_folders = push_folders or cfg.get("push_folders") or push_targets(folder)
     from collections import Counter
@@ -360,7 +392,7 @@ def cmd_apply(args, product):
     from .engine import KIND_LABEL
 
     print("=" * 72)
-    committing = args.push if is_access else not args.no_publish
+    committing = args.push if is_access else (not args.no_publish if is_pab else False)
     title = "push and commit" if committing else "push (no commit)"
     print(f" {product.name} - {title:<28}{dt.datetime.now():%Y-%m-%d %H:%M:%S}")
     print("=" * 72)
@@ -372,20 +404,24 @@ def cmd_apply(args, product):
     if is_access:
         print(f" Folder    : {folder_label(folder)}" + (f"  (API name '{folder}')" if folder_label(folder) != folder else ""))
         print(f" Then      : {'push to ' + ', '.join(push_folders) if args.push else 'no push - changes stay in the SCM candidate config'}")
-    else:
+    elif is_pab:
         print(f" Rule mode : {variables.get('pab_mode')}")
         print(f" Then      : {'leave in the Prisma Browser draft' if args.no_publish else 'publish the Prisma Browser draft'}")
+    else:
+        print(" Then      : rules land in the Endpoint DLP rulebase; pushing them to the agents is done in SCM")
+        print("             (Endpoint DLP Policy > Push Policies) - the public API has no push call")
     print(f" Existing  : {'overwrite with the pack version' if args.update else 'leave unchanged'}")
     confirm("Proceed?", args.yes)
 
     total = 4 if is_access else 3
     step(1, total, "connecting")
-    tokens, scm, pab = make_clients(cfg, args, need_scm=is_access, need_pab=not is_access)
+    tokens, scm, pab = make_clients(cfg, args, need_scm=is_access, need_pab=is_pab)
+    edlp = EdlpClient(tokens, verbose=args.verbose) if is_edlp else None
     tokens.token()
     print(f"  signed in to TSG {cfg.get('tsg_id')} with the service account")
     if is_access:
         folder = resolve_folder(scm, folder)
-    runner = Runner(scm, pab, folder, update=args.update, continue_on_error=not args.stop_on_error)
+    runner = Runner(scm, pab, folder, update=args.update, continue_on_error=not args.stop_on_error, edlp=edlp)
 
     warnings: list[str] = []
     if is_access:
@@ -399,7 +435,8 @@ def cmd_apply(args, product):
             raise SystemExit("Preflight warnings with --strict; aborting before changes.")
 
     step(2 if not is_access else 3, total,
-         f"creating {len(plan)} items " + (f"in folder '{folder}'" if is_access else "in Prisma Browser (draft)"))
+         f"creating {len(plan)} items " + (f"in folder '{folder}'" if is_access else
+                                           "in Prisma Browser (draft)" if is_pab else "in the Endpoint DLP rulebase"))
     rule_ids = runner.apply(plan)
     failed = [r for r in runner.results if r.action == "failed"]
     desc = f"POV {product.name}: {', '.join(order)}"
@@ -436,6 +473,14 @@ def cmd_apply(args, product):
         else:
             print("  not committing (you chose Push) - the changes wait in SCM's candidate config.\n"
                   "  To make them live: 'Push and commit' (existing items are skipped), or Push Config in SCM.")
+    elif is_edlp:
+        step(3, total, "pushing to the agents")
+        deploy = "push to agents in SCM (no API)"
+        if any(r.action in ("created", "updated") for r in runner.results):
+            print("  The rules are saved in the Endpoint DLP rulebase. To send them to the Prisma Access Agents:")
+            print("  SCM > Endpoint DLP Policy > Push Policies (the public API has no push call yet).")
+        else:
+            print("  nothing new was created, so there is nothing to push.")
     else:
         step(3, total, "publishing")
         changed = any(r.action in ("created", "updated") for r in runner.results)
@@ -456,7 +501,8 @@ def cmd_apply(args, product):
 
     report = write_report(
         Path(args.report_dir) / f"{tenant}-{product.key}-{dt.datetime.now():%Y%m%d-%H%M%S}.md",
-        tenant, folder if is_access else "Prisma Browser", order, cases, variables, runner.results,
+        tenant, folder if is_access else ("Prisma Browser" if is_pab else "Endpoint DLP"), order, cases, variables,
+        runner.results,
         warnings, deploy)
     print("\n" + "=" * 72)
     print(f" Result  ({dt.datetime.now():%H:%M:%S})")
@@ -478,8 +524,27 @@ def cmd_apply(args, product):
                   f"'{folder_label(folder)}' and are not live yet.")
             print("          Use 'Push and commit' to make them live, or Push Config in SCM.")
         print("\n Next   : open the Demo script tab (or the report) and walk through the tests.")
+    print_checklist(order, cases, variables)
     if failed:
         sys.exit(2)
+
+
+def print_checklist(order, cases, variables) -> None:
+    """Steps the packs need that have no public API (ADEM app tests, notifications, ...)."""
+    from .engine import render
+    steps = [(k, c) for k in order for c in cases[k].checklist]
+    if not steps:
+        return
+    print("\n" + "=" * 72)
+    print(" Manual steps in SCM (no public API for these) - see the Demo script tab for detail")
+    print("=" * 72)
+    for i, (k, c) in enumerate(steps, 1):
+        c = render(c, variables)
+        print(f"  {i:>2}. {c.get('title')}   [{k}]")
+        if c.get("where"):
+            print(f"      where : {c['where']}")
+        for line in c.get("settings") or []:
+            print(f"      - {line}")
 
 
 def cmd_push(args, product):
@@ -502,20 +567,22 @@ def cmd_publish(args, product):
 
 def cmd_cleanup(args, product):
     cases, cfg, order, variables, folder, plan = context(args, product)
-    is_access = product.key == "access"
+    is_access = product.backend == "scm"
+    is_pab = product.backend == "pab"
     print(f"{product.name} | tenant: {cfg.get('_name')}  TSG: {cfg.get('tsg_id')}")
     print(f"Will DELETE up to {len(plan)} items from packs: {', '.join(order)}")
     confirm("Delete these POV items?", args.yes)
-    _, scm, pab = make_clients(cfg, args, need_scm=is_access, need_pab=not is_access)
+    tokens, scm, pab = make_clients(cfg, args, need_scm=is_access, need_pab=is_pab)
     if is_access:
         folder = resolve_folder(scm, folder)
-    runner = Runner(scm, pab, folder)
+    runner = Runner(scm, pab, folder,
+                    edlp=EdlpClient(tokens, verbose=args.verbose) if product.backend == "edlp" else None)
     print(f"\n[{_ts()}] Deleting {len(plan)} item(s) - rules first, then the objects they used")
     runner.cleanup(plan)
     if is_access and args.push:
         push_folders = split_list(args.push_folders) or cfg.get("push_folders") or push_targets(folder)
         _do_push(scm, push_folders, "POV cleanup", wait=not args.no_wait)
-    if not is_access and any(r.action == "deleted" for r in runner.results) and not args.no_publish:
+    if is_pab and any(r.action == "deleted" for r in runner.results) and not args.no_publish:
         _do_publish(pab, "POV cleanup")
     print("\n Result")
     print(runner.summary_table())
@@ -530,7 +597,8 @@ def cmd_export(args, product):
 
 # --------------------------------------------------------------------------- parser
 def build_parser(product: Product) -> argparse.ArgumentParser:
-    is_access = product.key == "access"
+    is_access = product.backend == "scm"
+    is_pab = product.backend == "pab"
     ap = argparse.ArgumentParser(prog=product.prog,
                                  description=f"Push {product.name} POV demo policies")
     ap.add_argument("--version", action="version", version=__version__)
@@ -548,7 +616,7 @@ def build_parser(product: Product) -> argparse.ArgumentParser:
             p.add_argument("--only", action="append", metavar="NAME",
                            help="only these items (rule/object names, comma separated, * wildcards). "
                                 "Objects the picked rules need are added automatically (not for cleanup)")
-            if not is_access:
+            if is_pab:
                 p.add_argument("--mode", choices=["active", "monitor", "disabled"],
                                help="rule mode for all rules (sets pab_mode)")
         if is_access:
@@ -584,7 +652,7 @@ def build_parser(product: Product) -> argparse.ArgumentParser:
         p.add_argument("--no-wait", action="store_true", help="don't wait for the push job")
         p.add_argument("--no-move", action="store_true", help="leave new rules at bottom of rulebase")
         p.add_argument("--strict", action="store_true", help="abort if preflight finds missing references")
-    else:
+    elif is_pab:
         p.add_argument("--no-publish", action="store_true", help="leave changes in the draft")
         p.add_argument("--publish-anyway", action="store_true", help="publish even if some items failed")
 
@@ -595,7 +663,7 @@ def build_parser(product: Product) -> argparse.ArgumentParser:
         p.add_argument("--description", default="POV policy push")
         p.add_argument("--no-wait", action="store_true")
         p.add_argument("-y", "--yes", action="store_true")
-    else:
+    elif is_pab:
         p = sub.add_parser("publish", help="publish the Prisma Browser draft")
         common(p, uc=False)
         p.add_argument("--description", default="POV Prisma Browser publish")
@@ -604,6 +672,11 @@ def build_parser(product: Product) -> argparse.ArgumentParser:
     p = sub.add_parser("dlp-profiles", help="list the tenant's Enterprise DLP data profiles (name and ID)")
     common(p, uc=False)
 
+    if product.backend == "edlp":
+        p = sub.add_parser("inspect", help="read-only: show the Endpoint DLP rules and peripherals on the tenant "
+                                           "as raw JSON (to check the API format)")
+        common(p, uc=False)
+
     p = sub.add_parser("cleanup", help="delete items defined by the selected packs")
     common(p)
     p.add_argument("-y", "--yes", action="store_true")
@@ -611,14 +684,14 @@ def build_parser(product: Product) -> argparse.ArgumentParser:
         p.add_argument("--push", action="store_true")
         p.add_argument("--push-folders", action="append")
         p.add_argument("--no-wait", action="store_true")
-    else:
+    elif is_pab:
         p.add_argument("--no-publish", action="store_true")
     return ap
 
 
 HANDLERS = {"list": cmd_list, "show": cmd_show, "plan": cmd_plan, "test": cmd_test, "apply": cmd_apply,
             "push": cmd_push, "publish": cmd_publish, "cleanup": cmd_cleanup, "export": cmd_export,
-            "dlp-profiles": lambda a, p: cmd_dlp_profiles(a, p)}
+            "dlp-profiles": lambda a, p: cmd_dlp_profiles(a, p), "inspect": lambda a, p: cmd_inspect(a, p)}
 
 
 def main(argv=None, product: str = "access"):

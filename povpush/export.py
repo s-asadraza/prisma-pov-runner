@@ -255,12 +255,45 @@ def _browser(wb, cases, order, variables, plan):
             ("Customization", "Browser Customization", "C"), ("Demo apps", "Demo Apps", "B")]
 
 
+def _edlp(wb, cases, order, variables, plan):
+    rows = []
+    for i, p in enumerate((p for p in plan if p.kind == "edlp_policy"), 1):
+        b = p.body
+        rows.append([i, b["name"], p.usecase, b.get("rule_type", "").replace("_", " "), b.get("peripheral", ""),
+                     str(b.get("action", "")).lower(), _j(b.get("users") or ["any"]), _j(b.get("platforms")),
+                     str(b.get("data_profile_id") or "-"), b.get("notification") or "-", b.get("description", "")])
+    _sheet(wb, "Endpoint DLP Rules",
+           ["#", "Rule name", "Pack", "Type", "Peripheral", "Action", "Users", "Platforms", "DLP data profile",
+            "Notification template", "Description"],
+           rows, [5, 34, 18, 16, 14, 8, 18, 16, 16, 22, 50], action_col=5,
+           note="Evaluation order (peripheral control first). Push to the agents in SCM: Endpoint DLP Policy > Push Policies.")
+    return [("Endpoint DLP rules", "Endpoint DLP Rules", "B")]
+
+
+def _checklist(wb, cases, order, variables):
+    from .engine import render
+    rows = []
+    for k in order:
+        for c in cases[k].checklist:
+            c = render(c, variables)
+            rows.append([len(rows) + 1, cases[k].title, c.get("title", ""), c.get("where", ""),
+                         "\n".join(f"- {x}" for x in c.get("settings") or []), ""])
+    if rows:
+        _sheet(wb, "Manual Steps", ["#", "Pack", "Step", "Where in SCM", "Settings", "Done"], rows,
+               [5, 34, 40, 46, 90, 8], note="No public API for these - configure by hand in SCM, in this order.")
+        ws = wb["Manual Steps"]
+        for row in ws.iter_rows(min_row=4):
+            for cell in row:
+                cell.alignment = cell.alignment.copy(wrap_text=True, vertical="top")
+
+
 def export_xlsx(product_key, product_name, cases, order, variables, plan, path: Path) -> Path:
     wb = Workbook()
     ov = wb.active
     ov.title = "Overview"
-    builder = _access if product_key == "access" else _browser
+    builder = {"access": _access, "adem": _access, "browser": _browser, "edlp": _edlp}[product_key]
     counts = builder(wb, cases, order, variables, plan)
+    _checklist(wb, cases, order, variables)
     _overview(ov, f"{product_name} POV - Sample Policy",
               f"Rendered from the packs with prefix '{variables.get('prefix')}'. Counts are formulas over the other tabs.",
               cases, order, counts)

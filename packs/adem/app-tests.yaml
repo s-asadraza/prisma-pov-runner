@@ -1,0 +1,49 @@
+title: ADEM - Application tests (guided)
+description: >
+  Best-practice app tests for a POV: the customer's top SaaS apps plus one private app, so the demo
+  shows the full path (device > Wi-Fi > ISP > Prisma Access > app). The ADEM public API is read-only,
+  so this pack creates nothing - it gives the exact settings to enter in SCM, in order.
+
+depends_on: [synthetic-tests]
+
+variables:
+  adem_test_group: "POV-ADEM-Users"        # user group the tests are assigned to (or all ADEM users)
+  adem_private_app_url: "http://10.10.10.10"
+
+checklist:
+  - title: Create the Microsoft 365 test (Outlook)
+    where: Insights > Application Experience > Manage Monitoring Settings > Application Tests > Create
+    settings:
+      - "Target: https://outlook.office365.com  - ADEM fills in the name and App-ID"
+      - "Source: Mobile Users, group ${adem_test_group} (or all ADEM users for a small POV)"
+      - "Web test + network test on; interval 5 minutes (default)"
+  - title: Create the Microsoft Teams test
+    where: Application Tests > Create
+    settings:
+      - "Target: https://teams.microsoft.com"
+      - "Split Tunnel: ON if Teams/O365 Optimize is excluded from the tunnel (best practice) - and do not run the path test through the tunnel"
+  - title: Create the Zoom test
+    where: Application Tests > Create
+    settings:
+      - "Target: https://zoom.us, Split Tunnel ON (Zoom media is normally split-tunnelled)"
+  - title: Create Salesforce and Google tests
+    where: Application Tests > Create
+    settings:
+      - "Targets: https://www.salesforce.com and https://www.google.com - baseline SaaS through Prisma Access"
+  - title: Create the private app test
+    where: Application Tests > Create
+    settings:
+      - "Target: ${adem_private_app_url} (reached over a Service Connection / ZTNA Connector)"
+      - "Shows internal path and data-centre latency next to the SaaS scores"
+  - title: Optional - Remote Networks
+    where: Application Tests > the same tests > Source
+    settings:
+      - "Add Remote Sites if ADEM is enabled for Remote Networks, to compare branch and mobile experience"
+
+demo:
+  - show: Application experience dashboard
+    how: Insights > Application Experience after ~30 minutes of tests
+    expect: Experience score per app, per user and per location, with the poorest segment highlighted
+  - show: Root-cause a slow app
+    how: Throttle the test laptop's Wi-Fi (move away from the AP, or use a hotspot), wait two intervals
+    expect: Score drops; ADEM flags Wi-Fi / local network as the bad segment, not the app or Prisma Access

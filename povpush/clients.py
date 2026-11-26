@@ -49,7 +49,7 @@ ALL_PAB_KINDS = set(PAB_KINDS) | {PAB_APP_KIND}
 
 # Deletion order for cleanup (rules first, tags last)
 CLEANUP_ORDER = [
-    "pab_signin_rule", "pab_access_rule", "pab_security_rule", "pab_customization_rule", "pab_custom_app",
+    "edlp_policy", "pab_signin_rule", "pab_access_rule", "pab_security_rule", "pab_customization_rule", "pab_custom_app",
     "security_rule", "decryption_rule",
     "profile_group",
     "url_access_profile", "anti_spyware_profile", "vulnerability_profile", "wildfire_av_profile",
@@ -304,3 +304,49 @@ class DlpClient(_Rest):
                 seen.add(str(i["id"]))
                 uniq.append(i)
         return sorted(uniq, key=lambda i: str(i.get("name", "")).lower())
+
+
+# --------------------------------------------------------------------------- Endpoint DLP (Enterprise DLP API v2)
+EDLP_KINDS = {"edlp_policy": "/v2/api/endpoint-policies"}
+
+
+class EdlpClient(DlpClient):
+    """Endpoint DLP policy rules. The public reference gives paths but no body schema, so pack bodies are
+    converted by engine.edlp_body() - the one place to adjust once a tenant shows the real shape."""
+
+    def _items(self, data) -> list[dict]:
+        if isinstance(data, list):
+            return data
+        if isinstance(data, dict):
+            for k in ("content", "data", "items", "policies", "results"):
+                if isinstance(data.get(k), list):
+                    return data[k]
+        return []
+
+    def list(self, kind: str, size: int = 100) -> list[dict]:
+        out: list[dict] = []
+        for page in range(50):
+            data = self.request("GET", EDLP_KINDS[kind], params={"page": page, "size": size})
+            items = self._items(data)
+            out += items
+            if not items or len(items) < size or (isinstance(data, dict) and data.get("last") is True):
+                break
+        return out
+
+    def find(self, kind: str, name: str) -> dict | None:
+        for o in self.list(kind):
+            if o.get("name") == name:
+                return o
+        return None
+
+    def create(self, kind: str, body: dict) -> dict:
+        return self.request("POST", EDLP_KINDS[kind], json=body) or {}
+
+    def update(self, kind: str, oid: str, body: dict) -> dict:
+        return self.request("PUT", f"{EDLP_KINDS[kind]}/{oid}", json=body) or {}
+
+    def delete(self, kind: str, oid: str) -> None:
+        self.request("DELETE", f"{EDLP_KINDS[kind]}/{oid}")
+
+    def raw(self, path: str, size: int = 20):
+        return self.request("GET", path, params={"page": 0, "size": size})

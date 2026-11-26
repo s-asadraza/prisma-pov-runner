@@ -1,0 +1,85 @@
+title: ADEM - Agent and service access
+description: >
+  Security rules Autonomous DEM needs before anything shows up: the agent on GlobalProtect / Prisma
+  Access Agent must reach the ADEM service to register, download its config and upload results.
+  Without these rules endpoints never register and app tests stay empty. Placed at the top of the
+  pre-rulebase so no block or decryption rule gets in the way.
+
+prerequisites:
+  - Prisma Access license plus an ADEM (or Strata Cloud Manager Pro) license, applied to the POV users
+  - ADEM enabled for Mobile Users (and/or Remote Networks) in SCM - the license switch, not policy
+  - GlobalProtect 6.2.5+ / 6.3.1+ or the Prisma Access Agent on the test endpoints
+  - Run ADEM after the Prisma Access packs (or run it again afterwards) - every run moves its own rules to the top, and the ADEM no-decrypt rule must stay above any Decrypt-All rule
+
+variables:
+  adem_users: ["any"]                     # users/groups that get the ADEM rules
+  adem_service_fqdns:
+    - agents.dem.prismaaccess.com
+    - updates.dem.prismaaccess.com
+    - features.dem.prismaaccess.com
+    - agents-prod1-us-west2.dem.prismaaccess.com
+
+objects:
+  - kind: tag
+    body: {name: "${prefix}-ADEM", color: Azure Blue, comments: "ADEM POV rules (POV toolkit)"}
+  - kind: address
+    body: {name: "${prefix}-ADEM-Agents", fqdn: agents.dem.prismaaccess.com, tag: ["${prefix}-ADEM"]}
+  - kind: address
+    body: {name: "${prefix}-ADEM-Updates", fqdn: updates.dem.prismaaccess.com, tag: ["${prefix}-ADEM"]}
+  - kind: address
+    body: {name: "${prefix}-ADEM-Features", fqdn: features.dem.prismaaccess.com, tag: ["${prefix}-ADEM"]}
+  - kind: address
+    body: {name: "${prefix}-ADEM-Agents-USW2", fqdn: agents-prod1-us-west2.dem.prismaaccess.com, tag: ["${prefix}-ADEM"]}
+  - kind: address_group
+    body:
+      name: "${prefix}-ADEM-Service"
+      static: ["${prefix}-ADEM-Agents", "${prefix}-ADEM-Updates", "${prefix}-ADEM-Features", "${prefix}-ADEM-Agents-USW2"]
+      tag: ["${prefix}-ADEM"]
+  - kind: url_category
+    body:
+      name: "${prefix}-ADEM-Service-URLs"
+      type: URL List
+      description: "ADEM service FQDNs - used to keep them out of decryption"
+      list: ["*.dem.prismaaccess.com", "dem.prismaaccess.com"]
+
+  - kind: security_rule
+    order: 5
+    body:
+      name: "${prefix}-ADEM-Agent-Service"
+      description: "ADEM agent registration, config and result upload (HTTPS to *.dem.prismaaccess.com)"
+      from: ["any"]
+      to: ["any"]
+      source: ["any"]
+      source_user: "${adem_users}"
+      destination: ["${prefix}-ADEM-Service"]
+      service: [application-default]
+      application: [ssl, web-browsing]
+      category: ["any"]
+      action: allow
+      log_end: true
+      tag: ["${prefix}-ADEM"]
+
+  - kind: decryption_rule
+    order: 5
+    body:
+      name: "${prefix}-ADEM-No-Decrypt"
+      description: "ADEM uses certificate-based agent authentication - never decrypt it"
+      from: ["any"]
+      to: ["any"]
+      source: ["any"]
+      source_user: ["any"]
+      destination: ["any"]
+      service: ["any"]
+      category: ["${prefix}-ADEM-Service-URLs"]
+      action: no-decrypt
+      type: {ssl_forward_proxy: {}}
+      log_fail: true
+      tag: ["${prefix}-ADEM"]
+
+demo:
+  - show: Endpoints register with ADEM
+    how: Connect GlobalProtect / Prisma Access Agent on a licensed test user, wait 5-10 minutes
+    expect: The user appears under Insights > Activity Insights > Users with an ADEM agent version
+  - show: Service traffic is allowed and not decrypted
+    how: In Log Viewer filter on rule ${prefix}-ADEM-Agent-Service
+    expect: ssl sessions to *.dem.prismaaccess.com, allowed, no decryption errors

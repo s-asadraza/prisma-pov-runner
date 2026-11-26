@@ -20,7 +20,7 @@ RUN pip install -r requirements.txt
 COPY povpush/ povpush/
 COPY packs/ packs/
 COPY gui/ gui/
-COPY gui.py prisma_access.py prisma_browser.py tenants.example.yaml README.md ./
+COPY gui.py prisma_access.py prisma_browser.py prisma_adem.py endpoint_dlp.py tenants.example.yaml README.md ./
 
 # Unprivileged user; writable dirs for reports and Excel exports (mounted as volumes in compose)
 RUN useradd --uid 1000 --create-home pov \

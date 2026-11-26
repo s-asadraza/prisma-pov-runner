@@ -51,6 +51,28 @@ class FakeTenant(requests.Session):
             pg, sz = int(params.get("page", 0)), int(params.get("size", 50))
             chunk = allp[pg * sz:(pg + 1) * sz]
             return FakeResp(200, {"content": chunk, "totalPages": -(-len(allp) // sz), "last": (pg + 1) * sz >= len(allp)})
+        if path.startswith("/v2/api/endpoint-policies"):   # Endpoint DLP
+            pols = self.__dict__.setdefault("edlp", {})
+            rid = path[len("/v2/api/endpoint-policies"):].strip("/")
+            if method == "GET":
+                return FakeResp(200, {"content": list(pols.values()), "last": True})
+            if method == "POST":
+                for k in ("name", "policyType", "peripheralType", "action", "userScope"):
+                    if not json.get(k):
+                        return FakeResp(400, {"message": f"{k} is required"})
+                if any(p["name"] == json["name"] for p in pols.values()):
+                    return FakeResp(409, {"message": "name already exists"})
+                nid = str(uuid.uuid4())
+                pols[nid] = {**json, "id": nid}
+                return FakeResp(201, pols[nid])
+            if method == "PUT":
+                pols[rid] = {**json, "id": rid}
+                return FakeResp(200, pols[rid])
+            if method == "DELETE":
+                pols.pop(rid, None)
+                return FakeResp(204)
+        if path == "/v2/api/peripherals":
+            return FakeResp(200, {"content": [], "last": True})
         if path.startswith("/seb-api/v1"):
             return self._pab(method, path[len("/seb-api/v1"):], json)
         if path.endswith("candidate:push"):
@@ -391,6 +413,47 @@ def test_dlp_profiles():
     print("OK - DLP profiles listed (paged) and applied to Prisma Browser rules")
 
 
+def test_adem_and_endpoint_dlp():
+    """ADEM pushes its service + synthetic-test rules through SCM; Endpoint DLP creates rules via the DLP API,
+    skips data-in-motion without a profile, cleans up, and prints the manual checklist."""
+    import io
+    import os
+    from contextlib import redirect_stdout
+    os.environ.update(SCM_TSG_ID="1100487137", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    common = ["--report-dir", "/tmp/povpush-test", "-y"]
+    fake = FakeTenant()
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        assert run(fake, ["apply", "-u", "all", "--push"] + common, None, product="adem") in (0, None)
+    out = buf.getvalue()
+    names = {o["name"] for (p, f), v in fake.store.items() for o in v.values()}
+    assert {"POV137-ADEM-Agent-Service", "POV137-ADEM-Network-Tests", "POV137-ADEM-No-Decrypt"} <= names, names
+    assert "Manual steps in SCM" in out and "Enable Self-Serve notifications" in out
+    assert fake.pushed and fake.pushed[-1]["folders"] == ["Mobile Users", "Remote Networks"]
+
+    fake = FakeTenant()
+    with redirect_stdout(io.StringIO()):
+        assert run(fake, ["apply", "-u", "all"] + common, None, product="edlp") in (0, None)
+    assert not fake.__dict__.get("edlp"), "no profile, no groups -> nothing to create"
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        rc = run(fake, ["apply", "-u", "all", "--var", "edlp_data_profile=11995007", "--var", "edlp_block_all_usb=true",
+                        "--var", 'edlp_usb_approved_groups=["IT-Admins"]'] + common, None, product="edlp")
+    assert rc in (0, None), buf.getvalue()[-1500:]
+    pols = {p["name"]: p for p in fake.edlp.values()}
+    assert len(pols) == 5, list(pols)
+    usb = pols["POV137-EDLP-DIM-USB"]
+    assert usb["policyType"] == "DATA_IN_MOTION" and usb["peripheralType"] == "USB" and usb["action"] == "BLOCK"
+    assert usb["dataProfileId"] == "11995007" and usb["endUserCoaching"]["templateName"] == "POV137-EDLP-Block"
+    assert pols["POV137-EDLP-Allow-USB-Approved"]["userScope"] == {"type": "SELECTED", "userGroups": ["IT-Admins"]}
+    assert "Push Policies" in buf.getvalue()
+    with redirect_stdout(io.StringIO()):
+        assert run(fake, ["inspect"], None, product="edlp") in (0, None)
+        assert run(fake, ["cleanup", "-u", "all", "-y"], None, product="edlp") in (0, None)
+    assert not fake.edlp
+    print("OK - ADEM rules + checklist; Endpoint DLP create / skip / inspect / cleanup")
+
+
 if __name__ == "__main__":
     test_end_to_end()
     test_browser()
@@ -398,5 +461,6 @@ if __name__ == "__main__":
     test_legacy_shared_folder_idempotent()
     test_tenant_prefix()
     test_dlp_profiles()
+    test_adem_and_endpoint_dlp()
     test_tsg_from_client_id()
     test_failure_blocks_push()

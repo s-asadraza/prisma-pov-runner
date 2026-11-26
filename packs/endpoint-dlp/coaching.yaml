@@ -1,0 +1,49 @@
+title: Endpoint DLP - End User Coaching (notifications)
+description: >
+  What the user sees when Endpoint DLP stops or flags a file. Best practice: two templates - a Block
+  notification that says what happened, why, and who to contact, and an Alert (coaching) notification
+  for monitor-mode rules that educates without blocking. Both carry the customer's brand. The rules in
+  the other packs reference these templates by name, so create them first. No public API for templates.
+
+prerequisites:
+  - Endpoint DLP license, Prisma Access 5.1+ and the Prisma Access Agent (Windows/macOS) on the test endpoints
+  - ADEM agent 6.0.21+ on the endpoint for End User Coaching pop-ups
+  - Service account with Enterprise DLP access
+
+variables:
+  company_name: "ACME IT"
+  helpdesk_contact: "helpdesk@acme.example"
+  edlp_block_template: "${prefix}-EDLP-Block"
+  edlp_alert_template: "${prefix}-EDLP-Coach"
+
+checklist:
+  - title: Brand profile (shared with ADEM notifications)
+    where: Configuration > End User Coaching > Brand Profile
+    settings:
+      - "Organisation ${company_name}, customer logo, support contact ${helpdesk_contact}"
+  - title: Create the Block notification template '${edlp_block_template}'
+    where: Configuration > End User Coaching > Templates > Add (Product type DLP, channel Endpoint DLP)
+    settings:
+      - "Type: Block (blocking pop-up)"
+      - "Title: 'File transfer blocked'"
+      - "Message: 'This file contains sensitive company data and can't be copied to {destination}. If you need to share it, use the approved file-sharing service or contact ${helpdesk_contact}.'"
+      - "Show the file name and the matched data type; include a 'Request exception' link if the customer has a process"
+  - title: Create the Coaching (alert) template '${edlp_alert_template}'
+    where: Configuration > End User Coaching > Templates > Add (Product type DLP, channel Endpoint DLP)
+    settings:
+      - "Type: Alert / informational (does not block)"
+      - "Title: 'Sensitive data detected'"
+      - "Message: 'This file appears to contain sensitive data. The transfer was allowed and logged. Please make sure the destination is approved.'"
+  - title: Push the Endpoint DLP policy to the agents
+    where: Endpoint DLP Policy > Push Policies (after the toolkit has created the rules)
+    settings:
+      - "Add a description, push, then check the push log: every POV endpoint should show success"
+      - "The agent shows the Endpoint DLP service as disabled until the first push"
+
+demo:
+  - show: Branded block notification
+    how: Copy a file with test credit-card numbers to a USB stick (rule ${prefix}-EDLP-DIM-USB)
+    expect: Copy is stopped; the '${edlp_block_template}' pop-up names the file and the policy
+  - show: Coaching without blocking
+    how: Copy the same file to the network share (monitor-mode rule)
+    expect: Copy succeeds, '${edlp_alert_template}' pop-up appears and an incident is logged

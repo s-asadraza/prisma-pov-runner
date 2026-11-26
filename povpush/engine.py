@@ -12,8 +12,8 @@ from typing import Any
 
 import yaml
 
-from .clients import (ALL_PAB_KINDS, CLEANUP_ORDER, PAB_APP_KIND, PAB_KINDS, SCM_KINDS, ApiError,
-                      PabClient, ScmClient)
+from .clients import (ALL_PAB_KINDS, CLEANUP_ORDER, EDLP_KINDS, PAB_APP_KIND, PAB_KINDS, SCM_KINDS, ApiError,
+                      EdlpClient, PabClient, ScmClient)
 
 REF_PREFIX = "@app:"  # in Prisma Browser rule bodies, "@app:<custom app name>" is replaced by its ID
 
@@ -34,6 +34,7 @@ class UseCase:
     requires: list[dict] = field(default_factory=list)
     objects: list[dict] = field(default_factory=list)
     demo: list[dict] = field(default_factory=list)
+    checklist: list[dict] = field(default_factory=list)   # steps with no public API: done by hand in SCM
 
 
 def load_usecases(directory: Path) -> dict[str, UseCase]:
@@ -52,6 +53,7 @@ def load_usecases(directory: Path) -> dict[str, UseCase]:
             requires=raw.get("requires", []) or [],
             objects=raw.get("objects", []) or [],
             demo=raw.get("demo", []) or [],
+            checklist=raw.get("checklist", []) or [],
         )
     return cases
 
@@ -162,6 +164,10 @@ class Planned:
         return self.kind in ALL_PAB_KINDS
 
     @property
+    def is_edlp(self) -> bool:
+        return self.kind in EDLP_KINDS
+
+    @property
     def is_rule(self) -> bool:
         return self.kind in SCM_KINDS and SCM_KINDS[self.kind][1]
 
@@ -175,7 +181,7 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
             if not ignore_when and not is_enabled(raw, variables):
                 continue
             kind = raw["kind"]
-            if kind not in SCM_KINDS and kind not in ALL_PAB_KINDS:
+            if kind not in SCM_KINDS and kind not in ALL_PAB_KINDS and kind not in EDLP_KINDS:
                 raise SystemExit(f"{cases[key].path.name}: unsupported kind '{kind}'")
             if allowed_kinds is not None and kind not in allowed_kinds:
                 raise SystemExit(f"{cases[key].path.name}: kind '{kind}' belongs to the other product's tool")
@@ -192,12 +198,13 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
             plan.append(Planned(key, kind, name, body, bool(raw.get("optional", False)),
                                 int(raw.get("order", 500))))
     # objects first (in pack order), then SCM rules by order weight, then Prisma Browser rules
-    objs = [p for p in plan if not p.is_rule and not p.is_pab]
+    objs = [p for p in plan if not p.is_rule and not p.is_pab and not p.is_edlp]
     rules = sorted((p for p in plan if p.is_rule), key=lambda p: p.order)  # stable sort
     apps = [p for p in plan if p.kind == PAB_APP_KIND]
     ptype_rank = {k: i for i, k in enumerate(PAB_KINDS)}
     pab = sorted((p for p in plan if p.kind in PAB_KINDS), key=lambda p: (ptype_rank[p.kind], p.order))
-    return objs + rules + apps + pab
+    edlp = sorted((p for p in plan if p.is_edlp), key=lambda p: p.order)
+    return objs + rules + apps + pab + edlp
 
 
 def _referenced_strings(value: Any, out: set[str]) -> set[str]:
@@ -258,6 +265,8 @@ KIND_LABEL = {
     "pab_custom_app": "Demo app", "pab_signin_rule": "Sign-in rule", "pab_access_rule": "Access & Data rule",
     "pab_security_rule": "Browser Security rule", "pab_customization_rule": "Customization rule",
 }
+KIND_LABEL["edlp_policy"] = "Endpoint DLP rule"
+
 RULEBASE_LABEL = {"pab_signin_rule": "Sign-in", "pab_access_rule": "Access & Data Control",
                   "pab_security_rule": "Browser Security", "pab_customization_rule": "Browser Customization"}
 
@@ -266,10 +275,51 @@ def _l(v) -> str:
     return ", ".join(map(str, v)) if isinstance(v, list) else str(v)
 
 
+# --------------------------------------------------------------------------- Endpoint DLP body adapter
+_EDLP_TYPE = {"peripheral_control": "PERIPHERAL_CONTROL", "data_in_motion": "DATA_IN_MOTION"}
+_EDLP_PERIPH = {"usb": "USB", "printer": "PRINTER", "network_share": "NETWORK_SHARE"}
+
+
+def edlp_body(b: dict) -> dict:
+    """Pack body (toolkit terms) -> Enterprise DLP endpoint-policies body.
+
+    The public API reference lists the paths but not the schema, so this mapping follows the SCM UI fields
+    and is the single place to correct once a tenant shows the real shape ('inspect' command). A pack can
+    bypass it entirely with an `api:` block that is sent as-is."""
+    if isinstance(b.get("api"), dict):
+        return {"name": b["name"], **b["api"]}
+    users = b.get("users") or ["any"]
+    scope = {"type": "ALL"} if users in (["any"], "any") else {"type": "SELECTED", "userGroups": users}
+    out = {
+        "name": b["name"],
+        "description": b.get("description", ""),
+        "enabled": bool(b.get("enabled", True)),
+        "policyType": _EDLP_TYPE.get(b.get("rule_type", ""), str(b.get("rule_type", "")).upper()),
+        "peripheralType": _EDLP_PERIPH.get(b.get("peripheral", ""), str(b.get("peripheral", "")).upper()),
+        "action": str(b.get("action", "block")).upper(),
+        "platforms": [str(x).upper() for x in (b.get("platforms") or ["windows", "macos"])],
+        "userScope": scope,
+    }
+    if b.get("peripheral_groups"):
+        out["peripheralGroups"] = b["peripheral_groups"]
+    if b.get("data_profile_id"):
+        out["dataProfileId"] = str(b["data_profile_id"])
+    if b.get("notification"):
+        out["endUserCoaching"] = {"enabled": True, "templateName": b["notification"]}
+    return out
+
+
 def describe(p: "Planned") -> str:
     """One line saying what an item does, for the run log."""
     b = p.body
     k = p.kind
+    if k == "edlp_policy":
+        what = {"peripheral_control": "peripheral control", "data_in_motion": "data in motion"}.get(
+            b.get("rule_type"), b.get("rule_type", "?"))
+        extra = f", data profile {b['data_profile_id']}" if b.get("data_profile_id") else ""
+        note = f", notifies with '{b['notification']}'" if b.get("notification") else ""
+        return (f"{what}: {b.get('action', '?')} {b.get('peripheral', '?')} for "
+                f"{_l(b.get('users') or ['any'])} on {_l(b.get('platforms') or ['windows', 'macos'])}{extra}{note}")
     if k == "security_rule":
         prof = (b.get("profile_setting") or {}).get("group")
         return (f"{b.get('action', '?').upper()}  users {_l(b.get('source_user', ['any']))} -> "
@@ -373,9 +423,10 @@ class Result:
 
 class Runner:
     def __init__(self, scm: ScmClient | None, pab: PabClient | None, folder: str, position: str = "pre",
-                 update: bool = False, continue_on_error: bool = True):
+                 update: bool = False, continue_on_error: bool = True, edlp: EdlpClient | None = None):
         self.scm = scm
         self.pab = pab
+        self.edlp = edlp
         self.folder = folder
         self.position = position
         self.update = update
@@ -447,7 +498,9 @@ class Runner:
         self.total = len(plan)
         for p in plan:
             try:
-                if p.is_pab:
+                if p.is_edlp:
+                    self._apply_edlp(p)
+                elif p.is_pab:
                     self._apply_pab(p)
                 else:
                     obj_id = self._apply_scm(p)
@@ -459,6 +512,21 @@ class Runner:
                 if not self.continue_on_error and not p.optional:
                     raise
         return rule_ids
+
+    def _apply_edlp(self, p: Planned) -> None:
+        body = edlp_body(p.body)
+        existing = self.edlp.find(p.kind, p.name)
+        if existing:
+            oid = str(existing.get("id", ""))
+            if self.update:
+                self.edlp.update(p.kind, oid, body)
+                self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid), p)
+            else:
+                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), p)
+            return
+        created = self.edlp.create(p.kind, body)
+        self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=str(created.get("id", "")),
+                         detail="Endpoint DLP rulebase (not pushed to agents until 'Push Policies')"), p)
 
     def _apply_scm(self, p: Planned) -> str:
         existing = self.scm.find(p.kind, p.name, self.folder, self.position)
@@ -594,7 +662,11 @@ class Runner:
         self.total = len(plan)
         for p in sorted(plan, key=lambda x: rank.get(x.kind, 99)):
             try:
-                if p.is_pab:
+                if p.is_edlp:
+                    existing = self.edlp.find(p.kind, p.name) if self.edlp else None
+                    if existing:
+                        self.edlp.delete(p.kind, str(existing["id"]))
+                elif p.is_pab:
                     if not self.pab:
                         continue
                     if p.kind == PAB_APP_KIND:

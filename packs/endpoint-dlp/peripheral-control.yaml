@@ -1,0 +1,46 @@
+title: Endpoint DLP - Peripheral control
+description: >
+  Controls who may use removable storage at all, before any content inspection. Best practice: allow
+  USB only for an approved group, and block everyone else (or start in inspect-only mode with the
+  Data in motion pack). Peripheral control rules are evaluated before data-in-motion rules.
+
+depends_on: [coaching]
+
+variables:
+  edlp_usb_approved_groups: []            # e.g. ["IT-Admins"] - allowed to use any USB storage
+  edlp_block_all_usb: false               # true = block USB for everyone not in the approved groups
+  edlp_platforms: [windows, macos]
+
+objects:
+  - kind: edlp_policy
+    order: 10
+    when: edlp_usb_approved_groups
+    body:
+      name: "${prefix}-EDLP-Allow-USB-Approved"
+      description: "Approved group may use USB storage (content still inspected by the data-in-motion rules)"
+      rule_type: peripheral_control
+      peripheral: usb
+      action: allow
+      users: "${edlp_usb_approved_groups}"
+      platforms: "${edlp_platforms}"
+
+  - kind: edlp_policy
+    order: 90
+    when: edlp_block_all_usb
+    body:
+      name: "${prefix}-EDLP-Block-USB"
+      description: "Block USB storage for everyone else - write access revoked, user is notified"
+      rule_type: peripheral_control
+      peripheral: usb
+      action: block
+      users: ["any"]
+      platforms: "${edlp_platforms}"
+      notification: "${edlp_block_template}"
+
+demo:
+  - show: USB blocked for normal users
+    how: (with edlp_block_all_usb=true) plug a USB stick into a test laptop and copy any file
+    expect: Write is denied, '${edlp_block_template}' pop-up, incident under Endpoint DLP
+  - show: Approved users keep USB
+    how: Log in as a member of the approved group and copy a normal file
+    expect: Copy succeeds

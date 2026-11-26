@@ -155,6 +155,7 @@ def packs_meta(product_key: str) -> list[dict]:
         out.append({
             "key": k, "title": uc.title, "description": uc.description, "depends_on": uc.depends_on,
             "prerequisites": uc.prerequisites, "variables": uc.variables, "demo": uc.demo,
+            "checklist": uc.checklist,
             "items": [{"kind": o["kind"], "name": o["body"].get("name"), "when": o.get("when")}
                       for o in uc.objects],
         })
@@ -237,6 +238,7 @@ def selection(plan, exclude: list[str]) -> dict[str, str]:
 def build_argv(req: dict) -> list[str]:
     cmd = req["command"]
     product = req["product"]
+    backend = PRODUCTS[product].backend
     opts = req.get("options") or {}
     argv: list[str] = []
     if cmd == "check":
@@ -254,28 +256,28 @@ def build_argv(req: dict) -> list[str]:
         if req.get("only"):
             for name in req["only"]:
                 argv += ["--only", name]
-        if product == "browser" and opts.get("mode"):
+        if backend == "pab" and opts.get("mode"):
             argv += ["--mode", opts["mode"]]
-    if product == "access" and opts.get("folder") and cmd != "test":
+    if backend == "scm" and opts.get("folder") and cmd not in ("test", "inspect"):
         argv += ["--folder", opts["folder"]]
     if cmd in ("apply", "cleanup", "push", "publish"):
         argv.append("-y")
     if cmd == "apply":
         if opts.get("update"):
             argv.append("--update")
-        if product == "access" and opts.get("push"):
+        if backend == "scm" and opts.get("push"):
             argv.append("--push")
             for pf in opts.get("push_folders") or []:
                 argv += ["--push-folders", pf]
-        if product == "browser" and opts.get("no_publish"):
+        if backend == "pab" and opts.get("no_publish"):
             argv.append("--no-publish")
         argv += ["--report-dir", str(ROOT / "runs")]
     if cmd == "cleanup":
-        if product == "access" and opts.get("push"):
+        if backend == "scm" and opts.get("push"):
             argv.append("--push")
             for pf in opts.get("push_folders") or []:
                 argv += ["--push-folders", pf]
-        if product == "browser" and opts.get("no_publish"):
+        if backend == "pab" and opts.get("no_publish"):
             argv.append("--no-publish")
     if cmd == "export":
         name = f"{req.get('tenant') or 'pov'}-{product}-policy.xlsx"
@@ -498,7 +500,8 @@ class Handler(BaseHTTPRequestHandler):
                          "can_change": (DATA_DIR / "auth.json").exists()},
                 "tenants_file": str(DEFAULT_CONFIG), "tenants": tenant_summary(),
                 "overrides": STATE.load()["overrides"],
-                "products": {k: {"name": p.name, "packs": packs_meta(k)} for k, p in PRODUCTS.items()},
+                "products": {k: {"name": p.name, "backend": p.backend, "packs": packs_meta(k)}
+                             for k, p in PRODUCTS.items()},
             })
         if u.path == "/api/job":
             job = JOBS.get((q.get("id") or [""])[0])
@@ -536,7 +539,7 @@ class Handler(BaseHTTPRequestHandler):
                 if req.get("tenant") and req["tenant"] in read_tenants():
                     tvars = tenant_variables(read_tenants()[req["tenant"]], prod)
                 overrides = tvars | (req.get("vars") or {})
-                if req["product"] == "browser" and (req.get("options") or {}).get("mode"):
+                if PRODUCTS[req["product"]].backend == "pab" and (req.get("options") or {}).get("mode"):
                     overrides["pab_mode"] = req["options"]["mode"]
                 try:
                     tsg = creds_for(req).get("tsg_id")
@@ -581,7 +584,7 @@ class Handler(BaseHTTPRequestHandler):
             STATE.set_overrides(req.get("tenant") or "", req["product"], req["vars"])
             return self._send(200, {"ok": True})
         if u.path == "/api/run":
-            if req.get("command") not in ("test", "check", "apply", "cleanup", "push", "publish", "export"):
+            if req.get("command") not in ("test", "check", "apply", "cleanup", "push", "publish", "export", "inspect"):
                 return self._send(400, {"error": "unknown command"})
             if RUN_LOCK.locked():
                 return self._send(409, {"error": "another job is running"})

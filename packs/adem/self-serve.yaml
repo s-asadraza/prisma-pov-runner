@@ -1,0 +1,41 @@
+title: ADEM - Self-Serve end-user notifications (guided)
+description: >
+  ADEM Self-Serve tells users about problems on their side (CPU, memory, Wi-Fi, internet outage) with
+  a fix, before they call the helpdesk. Notifications are off by default. Best practice for a POV:
+  turn on all four for the POV group only, brand them, and keep the default 30-minute frequency.
+  No public API - the settings below are entered in SCM.
+
+depends_on: [service]
+
+variables:
+  adem_test_group: "POV-ADEM-Users"
+  company_name: "ACME IT"
+  helpdesk_contact: "helpdesk@acme.example"
+
+checklist:
+  - title: Set the brand profile (once per tenant)
+    where: Configuration > End User Coaching > Brand Profile
+    settings:
+      - "Organisation name: ${company_name}; upload the customer logo; accent colour from their brand"
+      - "Support contact: ${helpdesk_contact} - shown on every ADEM and DLP notification"
+  - title: Enable Self-Serve notifications for the POV group
+    where: Insights > Activity Insights > Users (scope Prisma Access) > Self Serve
+    settings:
+      - "Apply to: group ${adem_test_group} only - not all users during a POV"
+      - "Enable: CPU, Memory, Wi-Fi Quality, Internet Outage"
+      - "Keep default thresholds and the 30-minute repeat interval (avoids notification fatigue)"
+  - title: Tune the notification text
+    where: Self Serve > Edit Notification Messages (or Configuration > End User Coaching > Templates, product ADEM)
+    settings:
+      - "Wi-Fi degraded: 'Your Wi-Fi signal is weak. Move closer to the access point or switch to a wired connection.'"
+      - "High CPU / memory: 'Your device is busy. Close unused apps and browser tabs, then try again.'"
+      - "Internet outage: 'Your internet connection is down. Check your router; contact ${helpdesk_contact} if it persists.'"
+      - "Keep messages short, actionable and in the user's language (sent in the device locale)"
+
+demo:
+  - show: Proactive Wi-Fi notification
+    how: On a test laptop in the POV group, degrade Wi-Fi (walk away from the AP or use a weak hotspot)
+    expect: A branded notification with the fix; clicking it opens the Access Experience view
+  - show: Device health notification
+    how: Load the CPU (for example a CPU stress tool or several 4K videos) for a few minutes
+    expect: "'High CPU' notification with remediation, and the event in the user's ADEM timeline"

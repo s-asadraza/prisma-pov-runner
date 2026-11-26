@@ -81,6 +81,34 @@ Prisma Browser (`packs/prisma-browser/`):
 | security | Browser Security | 9 themed rules: extensions, web protection, device APIs, exploit mitigation, session trust, browser lock + PIN, credentials/privacy, network, printing/external apps |
 | customization | Browser Customization | branding, startup/home, shortcuts + sidebar, notices + admin messages, safe search |
 
+ADEM (`packs/adem/`, `prisma_adem.py`, GUI tab **ADEM**) - pushed through SCM like Prisma Access:
+
+| Pack | What it does |
+|---|---|
+| service | FQDN objects for the ADEM service, an allow rule for agent registration/upload, and a no-decrypt rule (ADEM uses certificate auth) - at the top of the rulebase |
+| synthetic-tests | allow rules for ADEM path tests (ping, traceroute, ICMP) and web tests to the app test targets, tagged `<prefix>-ADEM` |
+| app-tests | guided: best-practice app tests (M365, Teams and Zoom split-tunnelled, Salesforce, Google, one private app) |
+| self-serve | guided: End User Coaching brand profile and ADEM Self-Serve notifications (CPU, memory, Wi-Fi, internet outage) for the POV group, with message text |
+
+The ADEM public API is read-only (telemetry), so app tests and Self-Serve notifications are a checklist
+in the Demo script tab, the run log and the Excel "Manual Steps" sheet. Run ADEM after the Prisma Access
+packs so its no-decrypt rule stays above the Decrypt-All rule.
+
+Endpoint DLP (`packs/endpoint-dlp/`, `endpoint_dlp.py`, GUI tab **Endpoint DLP**) - Enterprise DLP API
+`/v2/api/endpoint-policies`:
+
+| Pack | What it does |
+|---|---|
+| coaching | guided: Block and Coaching notification templates (End User Coaching), brand profile, and the Push Policies step |
+| peripheral-control | allow USB for an approved group (`edlp_usb_approved_groups`), optionally block USB for everyone else (`edlp_block_all_usb`) |
+| data-in-motion | with a DLP data profile (DLP picker / `edlp_data_profile`): block sensitive files to USB and print, alert/coach on network shares |
+
+The public API reference lists the endpoint-policies paths but not the body format, so the toolkit maps
+pack fields to the API in one function (`engine.edlp_body`). **Inspect tenant** (`endpoint_dlp.py inspect`)
+shows the rules and peripherals already on the tenant as raw JSON; if a first run is rejected, compare
+with a rule created by hand in SCM and adjust that function. Pushing Endpoint DLP rules to the agents
+has no API: use Endpoint DLP Policy > Push Policies in SCM.
+
 Rules target the demo apps as `@app:<name>`; the tool resolves the IDs at apply time.
 Override any value with `--var key=value`, the GUI Variables tab, or `variables` / `access_variables` /
 `browser_variables` in `tenants.yaml`. Add a pack by dropping a YAML file into the product's pack folder.
