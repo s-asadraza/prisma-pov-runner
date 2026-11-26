@@ -1,0 +1,170 @@
+title: Browser Security (hardening)
+description: >
+  Browser Security rulebase split into themed rules so each area can be tested and disabled
+  independently: extensions, web protection, device APIs, exploit mitigation, session/device
+  trust, browser lock with PIN, credentials and privacy, network, and printing/external apps.
+
+depends_on: [apps]
+
+variables:
+  extension_risk_level: high                  # malicious | medium | high
+  max_devices_per_user: 3
+  browser_lock_idle_minutes: 15               # 0,1,2,5,15,20,30,60,180,360,720
+  session_max_duration: 12hours               # 1hour,4hours,9hours,12hours,24hours,3days,7days,14days,30days
+  session_inactivity_timeout: 30min           # 1min,2min,5min,15min,30min,45min,1hour
+  webrtc_allowed_domains: ["teams.microsoft.com", "zoom.us", "meet.google.com"]
+  allow_save_as_pdf: false
+
+objects:
+  - kind: pab_security_rule
+    order: 100
+    body:
+      name: "${prefix}-PAB-Sec-Extensions"
+      description: "Block risky extensions, dev-mode extensions and dangerous extension permissions"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        allowedOrBlockedExtensions: {mode: blockByListOrRisk, riskLevel: "${extension_risk_level}"}
+        developerToolsForExtensions: {action: block}
+        blockExtensionsByPermissions:
+          action: blockByPermission
+          blockedPermissions: [debugger, proxy, nativeMessaging, desktopCapture, tabCapture, webRequests]
+        hideSensitiveDataFromExtensions: {action: enable}
+
+  - kind: pab_security_rule
+    order: 110
+    body:
+      name: "${prefix}-PAB-Sec-Web-Protection"
+      description: "Force HTTPS, block SSL-error and mixed-content pages, basic auth over HTTP, popups and notifications"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        forceHttps: {action: enable, blockBypass: true}
+        pagesWithSslErrors: {action: block}
+        pagesWithInsecureContent: {action: block}
+        basicAuthenticationOverHttp: {action: block}
+        enhancedTrackingProtection: {action: enable}
+        popups: {action: block}
+        notifications: {action: block}
+
+  - kind: pab_security_rule
+    order: 120
+    body:
+      name: "${prefix}-PAB-Sec-Device-APIs"
+      description: "Block web access to USB, Bluetooth, serial, HID and sensors; restrict local network access"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        webUsbApi: {action: block}
+        webBluetoothApi: {action: block}
+        webSerialApi: {action: block}
+        webHidApi: {action: block}
+        sensorsApi: {action: block}
+        cast: {action: block}
+        remoteDebugging: {action: block}
+        localNetworkAccessRestrictions: {action: enable}
+
+  - kind: pab_security_rule
+    order: 130
+    body:
+      name: "${prefix}-PAB-Sec-Exploit-Mitigation"
+      description: "Reduce attack surface: no JIT, strict site isolation, self-protection, protected profile"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        javaScriptV8JitAndWebAssembly: {action: disableAdvancedOptimizations}
+        strictOriginIsolation: {action: enable}
+        advancedBrowserProtection: {action: enable}
+        browserSelfProtection: {action: enable, enforcement: block}
+        userDataDirectoryProtection: {action: enable}
+        endProcessViaTaskManager: {action: block}
+        javaScriptRunningFromOmnibox: {action: block}
+
+  - kind: pab_security_rule
+    order: 140
+    body:
+      name: "${prefix}-PAB-Sec-Session-Trust"
+      description: "Session lifetime and re-auth, cookie theft protection, hardware-bound keys, device limit"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        sessionRefresh: {action: enable, maxSessionDuration: "${session_max_duration}",
+                         inactivityTimeout: "${session_inactivity_timeout}"}
+        cookiesProtection: {action: enable}
+        hardwareBackedKeysProtection: {action: enable}
+        concurrentNumberOfDevices: {action: limited, limitMode: byTotalDevices, maxTotalDevices: "${max_devices_per_user}"}
+
+  - kind: pab_security_rule
+    order: 150
+    body:
+      name: "${prefix}-PAB-Sec-Browser-Lock-PIN"
+      description: "Lock the browser when idle; unlock with a 6-digit PIN"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        browserLock: {action: enable, idleTimeoutMinutes: "${browser_lock_idle_minutes}"}
+        authenticationFactor: {method: pinCode, pinCode: {minLength: 6, maxFailedAttempts: 5}}
+
+  - kind: pab_security_rule
+    order: 160
+    body:
+      name: "${prefix}-PAB-Sec-Credentials-Privacy"
+      description: "Keylogging protection, MFA-protected password manager, no card autofill, no history deletion"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        keyloggingProtection: {action: enable}
+        legacyPasswordManager: {action: enable, mfaRequired: true, mfaPromptFrequencyMinutes: 5, disablePasswordExport: true}
+        autofillOfCreditCards: {action: block}
+        mobilePasswordSaving: {action: block}
+        thirdPartyCookies: {action: block}
+        browserHistory: {action: preventDeletion}
+
+  - kind: pab_security_rule
+    order: 170
+    body:
+      name: "${prefix}-PAB-Sec-Network"
+      description: "Block WebRTC except meeting apps, block QUIC and browser DoH so traffic stays inspectable"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        webRtc: {action: block, excludedDomains: "${webrtc_allowed_domains}"}
+        quicProtocol: {action: block}
+        dnsOverHttps: {action: disable}
+
+  - kind: pab_security_rule
+    order: 180
+    body:
+      name: "${prefix}-PAB-Sec-Print-External-Apps"
+      description: "No Save-as-PDF, ask before launching external apps"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      controls:
+        allowedPrinters: {action: allowAny, allowSaveAsPdf: "${allow_save_as_pdf}"}
+        launchingExternalApplications: {action: askUser}
+
+demo:
+  - show: Risky extension blocked
+    how: Install a high-risk extension from the Chrome Web Store, or load an unpacked extension in developer mode
+    expect: Installation blocked
+  - show: HTTPS / certificate protection
+    how: Open http://neverssl.com and https://expired.badssl.com and https://mixed.badssl.com
+    expect: Upgraded to HTTPS (or blocked), SSL-error page blocked with no bypass, mixed content blocked
+  - show: Device API control
+    how: Open https://googlechromelabs.github.io/web-usb-demo or any WebUSB/Bluetooth test page
+    expect: Device access is not offered
+  - show: Browser lock and PIN
+    how: Leave Prisma Browser idle for ${browser_lock_idle_minutes} minutes
+    expect: Browser locks; user must enter the PIN
+  - show: Password manager requires MFA, no export
+    how: Save a password, then open the password manager and try to view or export
+    expect: MFA prompt; export not available
+  - show: WebRTC control
+    how: Open https://browserleaks.com/webrtc ; then join a Teams meeting
+    expect: WebRTC disabled on the test page; works for Teams/Zoom/Meet
+  - show: No Save-as-PDF
+    how: Ctrl+P on any page
+    expect: Save as PDF destination is not available
+  - show: Device limit and session refresh
+    how: Sign in on a 4th device; wait for the inactivity timeout
+    expect: Extra device refused; user re-authenticates after timeout

@@ -1,0 +1,12 @@
+.git
+.venv
+__pycache__/
+*.pyc
+tests/
+runs/
+exports/
+config/
+tenants.yaml
+.env
+*.zip
+*.xlsx

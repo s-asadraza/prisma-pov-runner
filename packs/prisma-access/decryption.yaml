@@ -1,0 +1,68 @@
+title: SSL/TLS Decryption (best practice)
+description: >
+  Decrypts outbound web traffic so threat prevention, URL filtering and DLP can see inside TLS,
+  while exempting privacy-sensitive categories (financial services, health) per Palo Alto
+  Networks best practice. Uses the predefined best-practice decryption profile.
+
+prerequisites:
+  - A Forward Trust certificate is configured for Prisma Access decryption (Configuration > Security Services > Decryption > Decryption Settings)
+  - The Forward Trust root/intermediate CA is trusted by the POV endpoints (push via MDM/GPO, or install manually on test machines)
+
+variables:
+  bp_decryption: best-practice
+  decrypt_users: ["any"]
+  no_decrypt_categories: [financial-services, health-and-medicine]
+
+requires:
+  - {kind: decryption_profile, name: "${bp_decryption}", hint: "Set --var bp_decryption=<profile> if the tenant has no best-practice decryption profile."}
+
+objects:
+  - kind: decryption_rule
+    order: 100
+    body:
+      name: "${prefix}-No-Decrypt-Privacy"
+      description: "Do not decrypt privacy-sensitive categories (best practice)"
+      action: no-decrypt
+      from: ["any"]
+      to: ["any"]
+      source: ["any"]
+      source_user: ["any"]
+      destination: ["any"]
+      service: ["any"]
+      category: "${no_decrypt_categories}"
+      type: {ssl_forward_proxy: {}}
+      profile: "${bp_decryption}"
+      log_success: true
+      log_fail: true
+      tag: ["${prefix}-Demo"]
+
+  - kind: decryption_rule
+    order: 900
+    body:
+      name: "${prefix}-Decrypt-Web"
+      description: "Decrypt all other outbound web traffic"
+      action: decrypt
+      from: ["any"]
+      to: ["any"]
+      source: ["any"]
+      source_user: "${decrypt_users}"
+      destination: ["any"]
+      service: ["any"]
+      category: ["any"]
+      type: {ssl_forward_proxy: {}}
+      profile: "${bp_decryption}"
+      log_success: true
+      log_fail: true
+      tag: ["${prefix}-Demo"]
+
+demo:
+  - show: Traffic is decrypted and inspected
+    how: Browse to https://www.google.com and view the certificate in the browser
+    expect: Issuer is the Prisma Access Forward Trust CA
+    where: Log Viewer > Decryption (rule ${prefix}-Decrypt-Web)
+  - show: Privacy categories are not decrypted
+    how: Browse to a bank website
+    expect: Original site certificate; decryption log shows no-decrypt by ${prefix}-No-Decrypt-Privacy
+  - show: Threats inside HTTPS are now caught
+    how: Download https://secure.eicar.org/eicar.com.txt
+    expect: Blocked by the antivirus/WildFire profile

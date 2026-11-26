@@ -1,0 +1,70 @@
+title: Enterprise DLP (inline data protection)
+description: >
+  Applies Enterprise DLP data profiles to uploads towards cloud storage, webmail, file-sharing
+  and generative-AI sites. Uses predefined E-DLP data profiles ("Sensitive Content" and
+  "Bulk CCN" by default), which are synced into SCM as data filtering profiles. Set the data
+  profile action (Alert or Block) in the E-DLP data profile itself.
+
+depends_on: [baseline, decryption]
+
+prerequisites:
+  - Enterprise DLP license active on the tenant
+  - The chosen data profiles exist (Configuration > Data Loss Prevention > Data Profiles). Predefined ones include "Sensitive Content" and "Bulk CCN"
+  - Decryption is working (DLP cannot inspect TLS uploads otherwise)
+  - Enterprise DLP Data Filtering Settings reviewed (file size limits, action on max size)
+
+variables:
+  dlp_data_profiles: ["Sensitive Content"]
+  dlp_users: ["any"]
+  dlp_categories:
+    - online-storage-and-backup
+    - web-based-email
+    - personal-sites-and-blogs
+    - artificial-intelligence
+    - social-networking
+    - unknown
+
+requires:
+  - {kind: data_filtering_profile, name: "${dlp_data_profiles}", hint: "Check the data profile name in SCM, then --var dlp_data_profiles='[\"<name>\"]'"}
+
+objects:
+  - kind: profile_group
+    body:
+      name: "${prefix}-DLP-Profile-Group"
+      spyware: ["${bp_spyware}"]
+      vulnerability: ["${bp_vulnerability}"]
+      virus_and_wildfire_analysis: ["${bp_wildfire_av}"]
+      file_blocking: ["${bp_file_blocking}"]
+      dns_security: ["${bp_dns_security}"]
+      url_filtering: ["${prefix}-URL-Filtering"]
+      data_filtering: "${dlp_data_profiles}"
+
+  - kind: security_rule
+    order: 400
+    body:
+      name: "${prefix}-DLP-Exfil-Channels"
+      description: "Inspect uploads to cloud storage, webmail and GenAI with Enterprise DLP"
+      from: ["any"]
+      to: ["any"]
+      source: ["any"]
+      source_user: "${dlp_users}"
+      destination: ["any"]
+      service: [application-default]
+      application: ["any"]
+      category: "${dlp_categories}"
+      action: allow
+      profile_setting: {group: ["${prefix}-DLP-Profile-Group"]}
+      log_end: true
+      tag: ["${prefix}-Demo", "${prefix}-Allow"]
+
+demo:
+  - show: Upload of sensitive data is detected/blocked
+    how: Download sample files from https://dlptest.com/sample-data/ (credit cards, SSNs) and upload them to a personal Dropbox / Google Drive, or paste the text into a webmail draft and send
+    expect: Upload blocked (data profile action Block) or alerted; user sees a DLP notification
+    where: Log Viewer > Data Filtering / Activity > Incidents (DLP) - shows matched data patterns and snippets
+  - show: Clean files are not affected
+    how: Upload a non-sensitive document to the same site
+    expect: Upload succeeds - no false positive
+  - show: DLP for GenAI prompts
+    how: Paste sample credit-card numbers into a ChatGPT prompt
+    expect: Prompt blocked/alerted with a DLP incident

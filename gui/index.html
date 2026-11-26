@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>POV Toolkit · Prisma Access & Prisma Browser</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --ink: #1d2433; --muted: #667085; --line: #e3e6ec;
+    --accent: #fa582d; --accent-ink: #ffffff; --nav: #141a26; --ok: #1f8a4c; --warn: #b7791f; --bad: #c0362c;
+    --code: #0f1420; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: var(--nav); color: #fff; display: flex; align-items: center; gap: 24px; padding: 0 20px; height: 56px; position: sticky; top: 0; z-index: 5; }
+  header .brand { font-weight: 700; letter-spacing: .2px; display: flex; align-items: center; gap: 10px; }
+  header .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+  .seg { display: flex; background: #232b3b; border-radius: 8px; padding: 3px; }
+  .seg button { background: none; border: 0; color: #b9c0cf; padding: 7px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  header .spacer { flex: 1; }
+  header .ver { color: #8a93a6; font-size: 12px; }
+
+  main { display: grid; grid-template-columns: 380px 1fr; gap: 16px; padding: 16px 20px 96px; max-width: 1600px; margin: 0 auto; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0; padding: 14px 16px 8px; }
+  .card .body { padding: 4px 16px 16px; }
+  label.f { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  select, input[type=text], input[type=password], textarea {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; font: inherit; background: #fff; color: var(--ink); }
+  textarea { font-family: var(--mono); font-size: 12px; resize: vertical; min-height: 34px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 9px; border-radius: 99px; background: #eef0f4; color: var(--muted); }
+  .pill.ok { background: #e3f4ea; color: var(--ok); } .pill.bad { background: #fbe6e4; color: var(--bad); } .pill.warn { background: #fdf1dc; color: var(--warn); }
+  .btn { border: 1px solid var(--line); background: #fff; color: var(--ink); padding: 8px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }
+  .btn:hover { border-color: #c5cad4; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn.danger { color: var(--bad); border-color: #efc4bf; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .muted { color: var(--muted); } .small { font-size: 12px; }
+
+  .packs { display: flex; flex-direction: column; gap: 8px; }
+  .pack { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; cursor: pointer; transition: border-color .15s, background .15s; }
+  .pack:hover { border-color: #c5cad4; }
+  .pack.on { border-color: var(--accent); background: #fff6f3; }
+  .pack.dep { border-style: dashed; }
+  .pack .t { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .pack .t input { accent-color: var(--accent); }
+  .pack .t .n { margin-left: auto; font-weight: 500; font-size: 12px; color: var(--muted); }
+  .pack .d { font-size: 12px; color: var(--muted); margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pack .req { font-size: 11px; color: var(--warn); margin-top: 4px; }
+
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding: 0 12px; }
+  .tabs button { background: none; border: 0; padding: 12px 12px 10px; font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+  .tabs button.on { color: var(--ink); border-bottom-color: var(--accent); }
+  .tabs .count { font-weight: 500; color: var(--muted); margin-left: 4px; }
+  .pane { display: none; padding: 14px 16px 18px; } .pane.on { display: block; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 600; background: #fafbfc; position: sticky; top: 0; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: #fafbfc; }
+  .kind { font-family: var(--mono); font-size: 12px; color: #475069; }
+  .tag { font-size: 11px; padding: 1px 7px; border-radius: 5px; background: #eef0f4; }
+  .tag.block, .tag.deny, .tag.drop { background: #fbe6e4; color: var(--bad); }
+  .tag.allow, .tag.enable { background: #e3f4ea; color: var(--ok); }
+  .tag.prompt, .tag.decrypt, .tag.no-decrypt { background: #fdf1dc; color: var(--warn); }
+  .group-h td { background: #f6f7f9; font-weight: 700; font-size: 12px; color: #475069; }
+
+  .vars td:first-child { width: 34%; font-family: var(--mono); font-size: 12px; }
+  .vars tr.changed td:first-child { color: var(--accent); font-weight: 700; }
+  .vars .src { font-size: 11px; color: var(--muted); }
+
+  pre.log { background: var(--code); color: #d7dceb; font: 12px/1.5 var(--mono); padding: 14px; border-radius: 8px; min-height: 360px; max-height: 62vh; overflow: auto; white-space: pre-wrap; margin: 0; }
+  .demo h3 { margin: 16px 0 6px; font-size: 15px; } .demo ol { margin: 0; padding-left: 20px; } .demo li { margin: 6px 0; }
+  .demo .k { color: var(--muted); font-size: 12px; }
+
+  .actionbar { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: center; padding: 12px 20px; z-index: 4; box-shadow: 0 -4px 16px rgba(20,26,38,.05); }
+  .actionbar .opts { display: flex; gap: 14px; align-items: center; margin-left: 8px; font-size: 13px; }
+  .actionbar .opts input[type=checkbox] { accent-color: var(--accent); }
+  .actionbar .opts select, .actionbar .opts input[type=text] { width: auto; padding: 5px 8px; }
+  .actionbar .spacer { flex: 1; }
+  .status { font-size: 13px; }
+
+  dialog { border: 0; border-radius: 12px; padding: 0; width: min(760px, 92vw); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  dialog .h { padding: 16px 20px; border-bottom: 1px solid var(--line); font-weight: 700; display: flex; align-items: center; }
+  dialog .c { padding: 16px 20px; max-height: 65vh; overflow: auto; }
+  dialog .f { padding: 12px 20px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
+  dialog pre { background: var(--code); color: #d7dceb; padding: 12px; border-radius: 8px; font: 12px/1.5 var(--mono); white-space: pre-wrap; margin: 0; }
+  .empty { padding: 36px; text-align: center; color: var(--muted); }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot"></span>POV Toolkit</div>
+  <div class="seg" id="productSeg">
+    <button data-p="access" class="on">Prisma Access</button>
+    <button data-p="browser">Prisma Browser</button>
+  </div>
+  <div class="spacer"></div>
+  <span class="ver" id="ver"></span>
+</header>
+
+<main>
+  <aside style="display:flex;flex-direction:column;gap:16px">
+    <section class="card">
+      <h2>Tenant</h2>
+      <div class="body">
+        <label class="f" for="tenant">POV tenant</label>
+        <select id="tenant"></select>
+        <div id="manual" style="display:none">
+          <label class="f">TSG ID</label><input type="text" id="tsg" autocomplete="off">
+          <label class="f">Client ID (service account)</label><input type="text" id="cid" autocomplete="off">
+          <label class="f">Client secret</label><input type="password" id="csecret" autocomplete="off">
+          <div class="small muted" style="margin-top:6px">Used for this session only; never written to disk.</div>
+        </div>
+        <div id="tenantInfo" class="small muted" style="margin-top:8px"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn" id="btnTest">Test connection</button>
+          <span id="connPill" class="pill">not tested</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 id="packsTitle">Use-case packs</h2>
+      <div class="body">
+        <div class="row small" style="margin-bottom:8px">
+          <a href="#" id="selAll">Select all</a><span class="muted">·</span><a href="#" id="selNone">Clear</a>
+        </div>
+        <div class="packs" id="packs"></div>
+      </div>
+    </section>
+  </aside>
+
+  <section class="card" style="min-width:0">
+    <div class="tabs" id="tabs">
+      <button data-t="plan" class="on">Policy preview<span class="count" id="cntPlan"></span></button>
+      <button data-t="vars">Variables<span class="count" id="cntVars"></span></button>
+      <button data-t="demo">Demo script</button>
+      <button data-t="log">Run log<span class="count" id="cntLog"></span></button>
+    </div>
+    <div class="pane on" id="pane-plan"><div class="empty">Select one or more packs to preview the policy.</div></div>
+    <div class="pane" id="pane-vars"></div>
+    <div class="pane demo" id="pane-demo"></div>
+    <div class="pane" id="pane-log">
+      <div class="row" style="margin-bottom:10px">
+        <span id="jobPill" class="pill">idle</span><span class="spacer" style="flex:1"></span>
+        <a id="jobFile" class="btn" style="display:none" target="_blank">Download result</a>
+      </div>
+      <pre class="log" id="log">No runs yet.</pre>
+    </div>
+  </section>
+</main>
+
+<div class="actionbar">
+  <button class="btn" id="btnCheck" title="Query the tenant: what exists, what will be created, preflight warnings">Check tenant</button>
+  <button class="btn" id="btnExport">Export Excel</button>
+  <div class="opts" id="optsAccess">
+    <label>Folder <input type="text" id="optFolder" value="Mobile Users" size="13"></label>
+    <label><input type="checkbox" id="optPush" checked> Push after apply</label>
+    <label><input type="checkbox" id="optUpdate"> Overwrite existing</label>
+  </div>
+  <div class="opts" id="optsBrowser" style="display:none">
+    <label>Rule mode <select id="optMode"><option value="">pack default</option><option>active</option><option>monitor</option><option>disabled</option></select></label>
+    <label><input type="checkbox" id="optPublish" checked> Publish draft</label>
+    <label><input type="checkbox" id="optUpdateB"> Overwrite existing</label>
+  </div>
+  <div class="spacer"></div>
+  <span class="status muted" id="status"></span>
+  <button class="btn" id="btnDeploy" title="Push (Prisma Access) or publish (Prisma Browser) without changing objects">Push only</button>
+  <button class="btn danger" id="btnCleanup">Cleanup</button>
+  <button class="btn primary" id="btnApply">Apply to tenant</button>
+</div>
+
+<dialog id="dlg">
+  <div class="h"><span id="dlgTitle"></span></div>
+  <div class="c" id="dlgBody"></div>
+  <div class="f" id="dlgFoot"></div>
+</dialog>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const KIND_LABEL = {
+  security_rule: "Security rule", decryption_rule: "Decryption rule", profile_group: "Profile group",
+  url_access_profile: "URL filtering profile", url_category: "Custom URL category", tag: "Tag", address: "Address",
+  address_group: "Address group", application_filter: "Application filter", hip_object: "HIP object",
+  hip_profile: "HIP profile", pab_custom_app: "Demo application", pab_signin_rule: "Sign-in rule",
+  pab_access_rule: "Access & Data rule", pab_security_rule: "Browser Security rule",
+  pab_customization_rule: "Customization rule"
+};
+const GROUP_ORDER = ["pab_custom_app","pab_signin_rule","pab_access_rule","pab_security_rule","pab_customization_rule",
+  "security_rule","decryption_rule","profile_group","url_access_profile","url_category","application_filter",
+  "address","address_group","hip_object","hip_profile","tag"];
+
+const S = { meta: null, product: "access", selected: { access: new Set(), browser: new Set() },
+            plan: null, overrides: { access: {}, browser: {} }, job: null, timer: null };
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// ------------------------------------------------------------------ init
+async function init() {
+  S.meta = await api("/api/meta");
+  $("#ver").textContent = "v" + S.meta.version;
+  const sel = $("#tenant");
+  sel.innerHTML = S.meta.tenants.map(t => `<option value="${esc(t.name)}">${esc(t.name)} · TSG ${esc(t.tsg_id)}</option>`).join("")
+    + `<option value="__manual">Manual credentials…</option>`;
+  if (!S.meta.tenants.length) sel.value = "__manual";
+  sel.onchange = onTenant; onTenant();
+  document.querySelectorAll("#productSeg button").forEach(b => b.onclick = () => setProduct(b.dataset.p));
+  document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTab(b.dataset.t));
+  $("#selAll").onclick = (e) => { e.preventDefault(); packs().forEach(p => S.selected[S.product].add(p.key)); renderPacks(); refresh(); };
+  $("#selNone").onclick = (e) => { e.preventDefault(); S.selected[S.product].clear(); renderPacks(); refresh(); };
+  $("#btnTest").onclick = () => run("test");
+  $("#btnCheck").onclick = () => run("check");
+  $("#btnExport").onclick = () => run("export");
+  $("#btnApply").onclick = () => confirmRun("apply");
+  $("#btnCleanup").onclick = () => confirmRun("cleanup");
+  $("#btnDeploy").onclick = () => confirmRun(S.product === "access" ? "push" : "publish");
+  $("#optMode").onchange = refresh;
+  setProduct("access");
+}
+
+function packs() { return S.meta.products[S.product].packs; }
+function tenantName() { const v = $("#tenant").value; return v === "__manual" ? null : v; }
+function tenantObj() { return S.meta.tenants.find(t => t.name === tenantName()); }
+
+function onTenant() {
+  const manual = $("#tenant").value === "__manual";
+  $("#manual").style.display = manual ? "" : "none";
+  const t = tenantObj();
+  $("#tenantInfo").innerHTML = t ? `Folder <b>${esc(t.folder)}</b> · push to ${esc((t.push_folders||[]).join(", ") || t.folder)}`
+      + (t.secret_available ? "" : `<br><span style="color:var(--bad)">Secret not found — export ${esc(t.secret_env || "the secret env var")} before starting the GUI.</span>`)
+    : (S.meta.tenants.length ? "" : `No tenants.yaml found at ${esc(S.meta.tenants_file)} — enter credentials or create it from tenants.example.yaml.`);
+  if (t) $("#optFolder").value = t.folder || "Mobile Users";
+  $("#connPill").className = "pill"; $("#connPill").textContent = "not tested";
+  refresh();
+}
+
+function setProduct(p) {
+  S.product = p;
+  document.querySelectorAll("#productSeg button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
+  $("#optsAccess").style.display = p === "access" ? "" : "none";
+  $("#optsBrowser").style.display = p === "browser" ? "" : "none";
+  $("#btnDeploy").textContent = p === "access" ? "Push only" : "Publish only";
+  $("#packsTitle").textContent = (p === "access" ? "Prisma Access" : "Prisma Browser") + " packs";
+  renderPacks(); refresh();
+}
+
+function setTab(t) {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "pane-" + t));
+}
+
+// ------------------------------------------------------------------ packs
+function depsOf(keys) {
+  const all = new Set(); const byKey = Object.fromEntries(packs().map(p => [p.key, p]));
+  const visit = k => { (byKey[k]?.depends_on || []).forEach(d => { if (!all.has(d)) { all.add(d); visit(d); } }); };
+  keys.forEach(visit); return all;
+}
+
+function renderPacks() {
+  const sel = S.selected[S.product]; const deps = depsOf([...sel]);
+  $("#packs").innerHTML = packs().map(p => {
+    const on = sel.has(p.key), dep = !on && deps.has(p.key);
+    return `<div class="pack ${on ? "on" : ""} ${dep ? "dep" : ""}" data-k="${esc(p.key)}">
+      <div class="t"><input type="checkbox" ${on || dep ? "checked" : ""} ${dep ? "disabled" : ""}>
+        ${esc(p.title)}<span class="n">${p.items.length} items</span></div>
+      <div class="d">${esc(p.description)}</div>
+      ${dep ? `<div class="req">Included automatically (required by a selected pack)</div>` : ""}
+      ${on && p.prerequisites.length ? `<div class="req">Prerequisites: ${p.prerequisites.length} — see Demo script</div>` : ""}
+    </div>`;
+  }).join("");
+  document.querySelectorAll(".pack").forEach(el => el.onclick = () => {
+    const k = el.dataset.k; if (deps.has(k) && !sel.has(k)) return;
+    sel.has(k) ? sel.delete(k) : sel.add(k); renderPacks(); refresh();
+  });
+}
+
+// ------------------------------------------------------------------ plan / variables / demo
+let refreshSeq = 0;
+async function refresh() {
+  const sel = [...S.selected[S.product]];
+  const seq = ++refreshSeq;
+  if (!sel.length) {
+    S.plan = null;
+    $("#pane-plan").innerHTML = `<div class="empty">Select one or more packs to preview the policy.</div>`;
+    $("#pane-vars").innerHTML = `<div class="empty">Variables appear when packs are selected.</div>`;
+    $("#pane-demo").innerHTML = `<div class="empty">The demo script for the selected packs appears here.</div>`;
+    $("#cntPlan").textContent = ""; $("#cntVars").textContent = ""; updateButtons(); return;
+  }
+  try {
+    const plan = await api("/api/plan", { product: S.product, tenant: tenantName(), usecases: sel,
+                                           vars: S.overrides[S.product], options: { mode: $("#optMode").value } });
+    if (seq !== refreshSeq) return;
+    S.plan = plan; renderPlan(); renderVars(); renderDemo();
+  } catch (e) {
+    $("#pane-plan").innerHTML = `<div class="empty" style="color:var(--bad)">${esc(e.message)}</div>`;
+  }
+  updateButtons();
+}
+
+function actionOf(it) {
+  const b = it.body;
+  if (it.kind === "pab_access_rule") return b.access?.action;
+  if (it.kind === "pab_signin_rule" || it.kind.endsWith("_rule") && b.action) return b.action;
+  if (it.kind === "pab_security_rule" || it.kind === "pab_customization_rule") return "enforce";
+  return "";
+}
+
+function summaryOf(it) {
+  const b = it.body;
+  const list = (v) => Array.isArray(v) ? v.join(", ") : (v ?? "");
+  switch (it.kind) {
+    case "security_rule": return `<b>${esc(list(b.source_user))}</b> → ${esc(list(b.destination))} · app ${esc(list(b.application))} · url ${esc(list(b.category))}` + (b.profile_setting ? ` · <i>${esc(list(b.profile_setting.group))}</i>` : "");
+    case "decryption_rule": return `category ${esc(list(b.category))} · profile ${esc(b.profile)}`;
+    case "profile_group": return Object.entries(b).filter(([k]) => k !== "name").map(([k, v]) => `${esc(k)}: ${esc(list(v))}`).join(" · ");
+    case "url_access_profile": return ["block","continue","alert"].map(a => b[a] ? `${a} ${b[a].length}` : "").filter(Boolean).join(" · ");
+    case "url_category": return esc(list(b.list));
+    case "address": return esc(b.ip_netmask);
+    case "address_group": return esc(list(b.static));
+    case "pab_custom_app": return esc(list(b.urls));
+    case "pab_access_rule": {
+      const apps = Object.entries(b.applications || {}).map(([s, v]) => v.accessMode === "specific"
+        ? (v.specific.applicationIds || []).map(x => String(x).replace("@app:", "")).join(", ") : `${s}: ${v.accessMode}`).join("; ");
+      const ctl = Object.keys({...(b.dataControls||{}), ...(b.loginControls||{})});
+      if (b.access?.userPrompt) ctl.unshift("userPrompt:" + b.access.userPrompt.mode);
+      if (b.dlp) ctl.push("dlp");
+      return `<b>${esc(apps)}</b>` + (ctl.length ? ` · ${esc(ctl.join(", "))}` : "");
+    }
+    case "pab_security_rule": case "pab_customization_rule": return esc(Object.keys(b.controls || {}).join(", "));
+    case "pab_signin_rule": return esc(JSON.stringify(b.scope || "everyone"));
+    default: return esc(Object.entries(b).filter(([k]) => !["name","description"].includes(k)).map(([k,v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join(" · "));
+  }
+}
+
+function renderPlan() {
+  const items = S.plan.items;
+  $("#cntPlan").textContent = items.length;
+  const groups = {}; items.forEach((it, i) => (groups[it.kind] ||= []).push([it, i]));
+  const kinds = Object.keys(groups).sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b));
+  let html = `<div class="small muted" style="margin-bottom:10px">Packs: <b>${esc(S.plan.order.join(", "))}</b>. `
+    + (S.product === "access" ? "Rules are listed in final top-to-bottom order." : "Rules go to the Prisma Browser rulebases shown and are published from the draft.")
+    + ` Click a row for the exact API payload.</div><table><thead><tr><th style="width:36px">#</th><th>Name</th><th style="width:90px">Action</th><th>What it does</th><th style="width:120px">Pack</th></tr></thead><tbody>`;
+  for (const k of kinds) {
+    html += `<tr class="group-h"><td colspan="5">${esc(KIND_LABEL[k] || k)} · ${groups[k].length}</td></tr>`;
+    groups[k].forEach(([it, i], n) => {
+      const a = actionOf(it);
+      html += `<tr class="click" data-i="${i}"><td class="muted">${n + 1}</td><td><b>${esc(it.name)}</b><div class="small muted">${esc(it.body.description || "")}</div></td>
+        <td>${a ? `<span class="tag ${esc(a)}">${esc(a)}</span>` : ""}</td><td class="small">${summaryOf(it)}</td><td class="small muted">${esc(it.usecase)}</td></tr>`;
+    });
+  }
+  $("#pane-plan").innerHTML = html + "</tbody></table>";
+  document.querySelectorAll("#pane-plan tr.click").forEach(tr => tr.onclick = () => {
+    const it = S.plan.items[+tr.dataset.i];
+    showDialog(`${KIND_LABEL[it.kind] || it.kind}: ${it.name}`, `<pre>${esc(JSON.stringify(it.body, null, 2))}</pre>`,
+      [["Close", null]]);
+  });
+}
+
+function renderVars() {
+  const sel = depsOf([...S.selected[S.product]]); [...S.selected[S.product]].forEach(k => sel.add(k));
+  const defined = {}; packs().filter(p => sel.has(p.key)).forEach(p => Object.keys(p.variables).forEach(v => (defined[v] ||= []).push(p.key)));
+  const ov = S.overrides[S.product]; const tv = S.plan.tenant_variables || {};
+  const keys = Object.keys(defined).sort();
+  $("#cntVars").textContent = Object.keys(ov).length ? `${Object.keys(ov).length} changed` : "";
+  let html = `<div class="small muted" style="margin-bottom:10px">Values are YAML/JSON (lists like <code>["a","b"]</code>, objects like <code>{users: {isAny: true}}</code>). Changes apply to this session; put permanent per-customer values in tenants.yaml under <code>variables</code> or <code>${S.product}_variables</code>.</div>
+    <table class="vars"><thead><tr><th>Variable</th><th>Value</th><th style="width:120px"></th></tr></thead><tbody>`;
+  for (const k of keys) {
+    const v = S.plan.variables[k]; const txt = typeof v === "string" ? v : JSON.stringify(v);
+    const src = k in ov ? "changed here" : (k in tv ? "from tenants.yaml" : defined[k].join(", "));
+    html += `<tr class="${k in ov ? "changed" : ""}"><td>${esc(k)}<div class="src">${esc(src)}</div></td>
+      <td><textarea rows="${txt.length > 70 ? 3 : 1}" data-k="${esc(k)}">${esc(txt)}</textarea></td>
+      <td>${k in ov ? `<button class="btn small" data-reset="${esc(k)}">Reset</button>` : ""}</td></tr>`;
+  }
+  $("#pane-vars").innerHTML = html + "</tbody></table>";
+  document.querySelectorAll("#pane-vars textarea").forEach(ta => ta.onchange = () => {
+    const k = ta.dataset.k; let v = ta.value.trim();
+    try { v = JSON.parse(v); } catch { /* keep as string; server parses YAML */ }
+    S.overrides[S.product][k] = v; refresh();
+  });
+  document.querySelectorAll("[data-reset]").forEach(b => b.onclick = () => { delete S.overrides[S.product][b.dataset.reset]; refresh(); });
+}
+
+function fill(s) { return String(s ?? "").replace(/\$\{(\w+)\}/g, (_, k) => { const v = S.plan.variables[k]; return v === undefined ? _ : (Array.isArray(v) ? v.join(", ") : v); }); }
+
+function renderDemo() {
+  const byKey = Object.fromEntries(packs().map(p => [p.key, p]));
+  let html = "";
+  for (const k of S.plan.order) {
+    const p = byKey[k]; if (!p.demo.length && !p.prerequisites.length) continue;
+    html += `<h3>${esc(p.title)}</h3>`;
+    if (p.prerequisites.length) html += `<div class="small" style="margin-bottom:6px"><b>Before the demo:</b><ul>${p.prerequisites.map(x => `<li>${esc(fill(x))}</li>`).join("")}</ul></div>`;
+    if (p.demo.length) html += `<ol>${p.demo.map(d => `<li><b>${esc(fill(d.show))}</b>
+      ${d.how ? `<div><span class="k">How:</span> ${esc(fill(d.how))}</div>` : ""}
+      ${d.expect ? `<div><span class="k">Expect:</span> ${esc(fill(d.expect))}</div>` : ""}
+      ${d.where ? `<div><span class="k">Where:</span> ${esc(fill(d.where))}</div>` : ""}</li>`).join("")}</ol>`;
+  }
+  $("#pane-demo").innerHTML = html || `<div class="empty">No demo steps for these packs.</div>`;
+}
+
+// ------------------------------------------------------------------ run
+function creds() {
+  if ($("#tenant").value !== "__manual") return null;
+  return { tsg_id: $("#tsg").value.trim(), client_id: $("#cid").value.trim(), client_secret: $("#csecret").value };
+}
+
+function options() {
+  return S.product === "access"
+    ? { folder: $("#optFolder").value.trim(), push: $("#optPush").checked, update: $("#optUpdate").checked }
+    : { mode: $("#optMode").value, no_publish: !$("#optPublish").checked, update: $("#optUpdateB").checked };
+}
+
+function updateButtons() {
+  const busy = S.job && S.job.status === "running"; const hasSel = S.selected[S.product].size > 0;
+  ["#btnCheck", "#btnExport", "#btnApply", "#btnCleanup"].forEach(id => $(id).disabled = busy || !hasSel);
+  ["#btnTest", "#btnDeploy"].forEach(id => $(id).disabled = busy);
+}
+
+function confirmRun(cmd) {
+  const t = tenantObj(); const c = creds();
+  const tsg = t ? t.tsg_id : (c?.tsg_id || "?"); const name = t ? t.name : "manual credentials";
+  const n = S.plan?.items.length || 0; const o = options(); const prod = S.meta.products[S.product].name;
+  const lines = {
+    apply: `Create <b>${n}</b> ${prod} items from <b>${esc(S.plan?.order.join(", "))}</b>.` +
+      (S.product === "access" ? (o.push ? ` Then <b>push</b> to the tenant.` : ` Changes stay in the candidate config (no push).`)
+                              : (o.no_publish ? ` Changes stay in the Prisma Browser draft.` : ` Then <b>publish</b> the Prisma Browser draft (goes live).`)),
+    cleanup: `<span style="color:var(--bad)">Delete</span> every item the selected packs define (${n}+ items), then ${S.product === "access" ? (o.push ? "push" : "leave in candidate config") : (o.no_publish ? "leave in draft" : "publish")}.`,
+    push: `Push the current candidate configuration.`,
+    publish: `Publish the current Prisma Browser draft.`,
+  }[cmd];
+  showDialog(`${cmd[0].toUpperCase() + cmd.slice(1)} on ${esc(name)} (TSG ${esc(tsg)})?`, `<p>${lines}</p>`,
+    [["Cancel", null], [cmd === "cleanup" ? "Delete" : "Confirm", () => run(cmd), cmd === "cleanup" ? "danger" : "primary"]]);
+}
+
+async function run(cmd) {
+  if ($("#tenant").value === "__manual") {
+    const c = creds(); if (!c.tsg_id || !c.client_id || !c.client_secret) { alert("Enter TSG ID, client ID and secret first."); return; }
+  }
+  setTab("log");
+  $("#log").textContent = ""; $("#jobFile").style.display = "none";
+  try {
+    const r = await api("/api/run", { command: cmd, product: S.product, tenant: tenantName(), creds: creds(),
+      usecases: [...S.selected[S.product]], vars: S.overrides[S.product], options: options() });
+    S.job = { id: r.job_id, status: "running", cmd };
+    setJobPill("running", "running " + cmd); updateButtons(); poll();
+  } catch (e) { $("#log").textContent = "Error: " + e.message; }
+}
+
+function setJobPill(cls, txt) { const p = $("#jobPill"); p.className = "pill " + ({running:"warn",done:"ok",failed:"bad",partial:"warn"}[cls]||""); p.textContent = txt; $("#status").textContent = txt; }
+
+async function poll() {
+  clearTimeout(S.timer);
+  const j = await api("/api/job?id=" + S.job.id).catch(() => null);
+  if (!j) return;
+  const pre = $("#log"); const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
+  pre.textContent = j.log; if (atBottom) pre.scrollTop = pre.scrollHeight;
+  $("#cntLog").textContent = j.status === "running" ? "●" : "";
+  if (j.status === "running") { S.timer = setTimeout(poll, 700); return; }
+  S.job.status = j.status;
+  const label = { done: "completed", failed: "failed", partial: "completed with failures" }[j.status];
+  setJobPill(j.status, `${S.job.cmd} ${label}`);
+  if (S.job.cmd === "test") { const p = $("#connPill"); p.className = "pill " + (j.status === "done" ? "ok" : "bad"); p.textContent = j.status === "done" ? "connected" : "failed"; }
+  if (j.file) { const a = $("#jobFile"); a.href = "/api/file?path=" + encodeURIComponent(j.file); a.textContent = j.file.endsWith(".xlsx") ? "Download Excel" : "Download report + demo script"; a.style.display = ""; }
+  updateButtons();
+}
+
+function showDialog(title, body, buttons) {
+  const d = $("#dlg"); $("#dlgTitle").innerHTML = title; $("#dlgBody").innerHTML = body;
+  $("#dlgFoot").innerHTML = ""; buttons.forEach(([label, fn, cls]) => {
+    const b = document.createElement("button"); b.className = "btn " + (cls || ""); b.textContent = label;
+    b.onclick = () => { d.close(); fn && fn(); }; $("#dlgFoot").appendChild(b);
+  });
+  d.showModal();
+}
+
+init().catch(e => document.body.insertAdjacentHTML("afterbegin", `<div style="padding:20px;color:#c0362c">Failed to load: ${esc(e.message)}</div>`));
+</script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+title: Generative AI Governance
+description: >
+  Safe GenAI adoption: sanctioned AI tools are allowed with DLP, every other site in the
+  "artificial-intelligence" URL category gets a coaching (Continue) page that tells users to
+  prefer the sanctioned tools, and both rules apply data protection on prompts and uploads.
+
+depends_on: [baseline]
+
+prerequisites:
+  - Decryption enabled (use the decryption pack) - GenAI sites are all HTTPS
+  - For DLP on prompts, an Enterprise DLP license. Without one, run with --var genai_dlp=false
+
+variables:
+  sanctioned_ai_urls: ["copilot.microsoft.com", "*.copilot.microsoft.com", "gemini.google.com"]
+  genai_users: ["any"]
+  genai_dlp: true
+  genai_data_profiles: ["Sensitive Content"]
+
+objects:
+  - kind: url_category
+    body:
+      name: "${prefix}-Sanctioned-AI"
+      type: URL List
+      description: "Company-approved generative AI services"
+      list: "${sanctioned_ai_urls}"
+
+  - kind: url_access_profile
+    body:
+      name: "${prefix}-URL-GenAI-Coach"
+      description: "Coach users on unsanctioned GenAI"
+      cloud_inline_cat: true
+      continue: [artificial-intelligence]
+      block: [command-and-control, malware, phishing, grayware, ransomware]
+
+  - kind: profile_group
+    when: genai_dlp
+    body:
+      name: "${prefix}-GenAI-Sanctioned"
+      spyware: ["${bp_spyware}"]
+      vulnerability: ["${bp_vulnerability}"]
+      virus_and_wildfire_analysis: ["${bp_wildfire_av}"]
+      file_blocking: ["${bp_file_blocking}"]
+      dns_security: ["${bp_dns_security}"]
+      url_filtering: ["${prefix}-URL-Filtering"]
+      data_filtering: "${genai_data_profiles}"
+  - kind: profile_group
+    when: "!genai_dlp"
+    body:
+      name: "${prefix}-GenAI-Sanctioned"
+      spyware: ["${bp_spyware}"]
+      vulnerability: ["${bp_vulnerability}"]
+      virus_and_wildfire_analysis: ["${bp_wildfire_av}"]
+      file_blocking: ["${bp_file_blocking}"]
+      dns_security: ["${bp_dns_security}"]
+      url_filtering: ["${prefix}-URL-Filtering"]
+
+  - kind: profile_group
+    when: genai_dlp
+    body:
+      name: "${prefix}-GenAI-Coach"
+      spyware: ["${bp_spyware}"]
+      vulnerability: ["${bp_vulnerability}"]
+      virus_and_wildfire_analysis: ["${bp_wildfire_av}"]
+      dns_security: ["${bp_dns_security}"]
+      url_filtering: ["${prefix}-URL-GenAI-Coach"]
+      data_filtering: "${genai_data_profiles}"
+  - kind: profile_group
+    when: "!genai_dlp"
+    body:
+      name: "${prefix}-GenAI-Coach"
+      spyware: ["${bp_spyware}"]
+      vulnerability: ["${bp_vulnerability}"]
+      virus_and_wildfire_analysis: ["${bp_wildfire_av}"]
+      dns_security: ["${bp_dns_security}"]
+      url_filtering: ["${prefix}-URL-GenAI-Coach"]
+
+  - kind: security_rule
+    order: 300
+    body:
+      name: "${prefix}-GenAI-Sanctioned-Allow"
+      description: "Allow sanctioned AI tools with data protection"
+      from: ["any"]
+      to: ["any"]
+      source: ["any"]
+      source_user: "${genai_users}"
+      destination: ["any"]
+      service: [application-default]
+      application: ["any"]
+      category: ["${prefix}-Sanctioned-AI"]
+      action: allow
+      profile_setting: {group: ["${prefix}-GenAI-Sanctioned"]}
+      log_end: true
+      tag: ["${prefix}-Demo", "${prefix}-Allow"]
+
+  - kind: security_rule
+    order: 310
+    body:
+      name: "${prefix}-GenAI-Unsanctioned-Coach"
+      description: "Coach users away from unsanctioned AI tools"
+      from: ["any"]
+      to: ["any"]
+      source: ["any"]
+      source_user: "${genai_users}"
+      destination: ["any"]
+      service: [application-default]
+      application: ["any"]
+      category: [artificial-intelligence]
+      action: allow
+      profile_setting: {group: ["${prefix}-GenAI-Coach"]}
+      log_end: true
+      tag: ["${prefix}-Demo", "${prefix}-Allow"]
+
+demo:
+  - show: Sanctioned AI works normally
+    how: Open one of ${sanctioned_ai_urls}
+    expect: Loads without interruption; traffic logged against ${prefix}-GenAI-Sanctioned-Allow
+  - show: Unsanctioned AI gets a coaching page
+    how: Open chatgpt.com, claude.ai or perplexity.ai
+    expect: Continue page reminding the user of the approved tools; clicking Continue is logged
+    where: Log Viewer > URL (action continue)
+  - show: Sensitive data in prompts is caught
+    how: Paste sample card numbers from dlptest.com into any AI prompt
+    expect: DLP alert/block incident
+  - show: GenAI visibility
+    how: Open Insights / AI Access dashboards
+    expect: Which AI apps are in use, by whom, and the data risk

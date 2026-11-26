@@ -1,0 +1,38 @@
+# Copy to tenants.yaml (git-ignored) and add one entry per POV tenant.
+# Secrets: prefer client_secret_env (name of an environment variable) over client_secret.
+# Env vars SCM_TSG_ID / SCM_CLIENT_ID / SCM_CLIENT_SECRET always override this file.
+# The same tenant entry is used by prisma_access.py, prisma_browser.py and gui.py.
+
+tenants:
+  acme-pov:
+    tsg_id: "1234567890"
+    client_id: "povpush@1234567890.iam.panserviceaccount.com"
+    client_secret_env: ACME_SCM_SECRET        # export ACME_SCM_SECRET='...'  (set it before starting the GUI)
+
+    # ---- Prisma Access
+    folder: Mobile Users                      # where SCM objects and rules are created
+    push_folders: [Mobile Users]              # add "Remote Networks" if RNs are onboarded
+    access_usecases: [internet-security, decryption, dlp, genai]   # default packs when -u is omitted
+
+    # ---- Prisma Browser
+    browser_usecases: [apps, signin, access-data, security, customization]
+
+    # Variables shared by both products
+    variables:
+      prefix: ACME                            # every object is named ACME-...
+
+    # Prisma Access only
+    access_variables:
+      demo_blocked_urls: ["example.org", "www.example.org"]
+      sanctioned_ai_urls: ["copilot.microsoft.com", "*.copilot.microsoft.com"]
+      private_web_app_ip: 10.20.30.40/32
+      private_ssh_app_ip: 10.20.30.41/32
+
+    # Prisma Browser only
+    browser_variables:
+      pab_mode: active                        # or monitor / disabled
+      pab_scope: {users: {isAny: true}}       # or {users: {userGroups: ["0UG..."]}} for a test group
+      sensitive_app_urls: ["acme.my.salesforce.com"]
+      pab_corp_email_domains: ["@acme.com"]
+      customer_name: "Acme Corp"
+      brand_color: "#0057B8"
