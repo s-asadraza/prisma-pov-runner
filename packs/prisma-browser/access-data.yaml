@@ -272,6 +272,7 @@ objects:
         action: redirect
         enforceRedirect: {url: "${pab_redirect_url}", redirectMode: notifyAndRedirect, autoRedirect: true}
       threat_scanning: false
+      tracking: {logLevel: "on"}
 
   # ---------------------------------------------------------------- generative AI
   - kind: pab_access_rule

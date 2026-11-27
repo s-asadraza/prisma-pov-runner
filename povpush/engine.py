@@ -296,6 +296,8 @@ def add_enhanced_logging(body: dict, variables: dict) -> dict:
     stores when screenshots are chosen in the console). Rules with a DLP profile also keep the matched data snippet
     (pab_dlp_data_snippet, default true)."""
     body = dict(body)
+    if not body.get("tracking"):
+        body["tracking"] = {"logLevel": "on"}   # the API requires tracking on every Access & Data rule
     if not body.pop("enhanced_logging", True):
         return body
     if not ((body.get("access") or {}).get("action") in ("block", "prompt") or _enforces(body.get("dataControls"))

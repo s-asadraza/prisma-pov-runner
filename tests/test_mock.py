@@ -234,6 +234,8 @@ class FakeTenant(requests.Session):
             for k in ("name", "mode"):
                 if k not in body:
                     return FakeResp(400, {"message": f"{k} required"})
+            if ptype == "access-and-data" and not body.get("tracking"):   # real API: tracking (field required)
+                return FakeResp(400, {"error": {"code": "VALIDATION_ERROR", "message": "invalid: tracking (field required)"}})
             bad = validate(body)
             if bad:
                 return bad
