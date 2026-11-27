@@ -14,7 +14,9 @@ variables:
   pab_scope: {users: {isAny: true}}       # e.g. {users: {userGroups: ["0UG..."]}} to limit to a test group
   # URLs for each demo app (host patterns; tool adds *:// and /* automatically)
   sensitive_app_urls: ["dlptest.com"]
-  personal_storage_urls: ["dropbox.com", "wetransfer.com", "mega.nz", "box.com"]
+  personal_storage_urls: ["dropbox.com", "mega.nz", "box.com"]      # upload blocked by file type (no DLP)
+  file_transfer_urls: ["wetransfer.com", "filemail.com"]             # upload blocked only when DLP finds sensitive data
+  clipboard_dlp_urls: ["docs.stripe.com"]                            # page with unmasked test card numbers (/testing)
   social_media_urls: ["facebook.com", "x.com", "twitter.com", "linkedin.com", "reddit.com", "instagram.com"]
   genai_unsanctioned_urls: ["chatgpt.com", "chat.openai.com", "claude.ai", "perplexity.ai", "chat.deepseek.com"]
   blocked_site_urls: ["example.org"]
@@ -33,6 +35,16 @@ objects:
       name: "PAB-Sensitive-App-${prefix}"
       description: "Stand-in for a sensitive business app (CRM/HR/finance). Override sensitive_app_urls."
       urls: "${sensitive_app_urls}"
+  - kind: pab_custom_app
+    body:
+      name: "PAB-File-Transfer-${prefix}"
+      description: "File-transfer sites - uploads inspected by Enterprise DLP"
+      urls: "${file_transfer_urls}"
+  - kind: pab_custom_app
+    body:
+      name: "PAB-Clipboard-DLP-App-${prefix}"
+      description: "App whose copy-out is inspected by DLP (card numbers blocked, other text allowed)"
+      urls: "${clipboard_dlp_urls}"
   - kind: pab_custom_app
     body:
       name: "PAB-Personal-Storage-${prefix}"

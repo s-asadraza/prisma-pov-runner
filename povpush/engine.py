@@ -181,6 +181,41 @@ DEFAULT_THREAT_CONTROLS = {
 }
 
 
+_ENFORCING = {"block", "readOnly", "prompt", "blockOnlyProtected", "useInPrismaBrowserOnly", "blockSpecific", "blockAll",
+              "allowSpecificDomains"}
+_ENFORCING_CONTROLS = {"readOnlyWebpage", "typingGuard"}   # enforce when their action is "enable"
+_SCAN_KEYS = {"maliciousFileProtection", "livePageScanning"}
+
+
+def _enforces(v) -> bool:
+    if isinstance(v, dict):
+        if any(isinstance(v.get(k), dict) and v[k].get("action") == "enable" for k in _ENFORCING_CONTROLS):
+            return True
+        return any(_enforces(x) for k, x in v.items() if k not in _SCAN_KEYS)
+    if isinstance(v, list):
+        return any(_enforces(x) for x in v)
+    return isinstance(v, str) and v in _ENFORCING
+
+
+def add_enhanced_logging(body: dict, variables: dict) -> dict:
+    """Every Access & Data rule that blocks or warns (block / prompt action, or a blocking data control) logs
+    with enhanced logging and screenshot evidence, so each POV event comes with proof. Opt out per rule with
+    `enhanced_logging: false`; pab_evidence_type sets the evidence (default screenshot)."""
+    body = dict(body)
+    if not body.pop("enhanced_logging", True):
+        return body
+    if not ((body.get("access") or {}).get("action") in ("block", "prompt") or _enforces(body.get("dataControls"))
+            or _enforces(body.get("loginControls"))):
+        return body
+    tracking = dict(body.get("tracking") or {})
+    tracking["logLevel"] = "enhanced"
+    ev = variables.get("pab_evidence_type", "screenshot")
+    if ev and str(ev).lower() not in ("none", "false", "off"):
+        tracking["evidenceType"] = ev
+    body["tracking"] = tracking
+    return body
+
+
 def add_threat_scanning(body: dict, variables: dict) -> dict:
     """Add the threat controls to an allow / prompt Access & Data rule unless the rule sets them itself or opts
     out with `threat_scanning: false`. Turn off globally with pab_threat_scanning=false."""
@@ -223,6 +258,7 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
                     continue
                 raise
             if kind == "pab_access_rule":
+                body = add_enhanced_logging(body, variables)
                 body = add_threat_scanning(body, variables)
             name = body["name"]
             if (kind, name) in seen:
@@ -646,7 +682,15 @@ class Runner:
             oid = existing.get("id", "")
             if self.update:
                 body = {k: v for k, v in p.body.items() if k != "name"}
-                self.pab.update(p.kind, oid, body)
+                if p.kind == "pab_access_rule" and "dlp" not in body and existing.get("dlp"):
+                    body["dlp"] = {"profileId": None}   # PATCH keeps omitted fields: unlink a profile the pack dropped
+                try:
+                    self.pab.update(p.kind, oid, body)
+                except ApiError as e:
+                    if "evidencetype" not in str(e).lower() or not (body.get("tracking") or {}).get("evidenceType"):
+                        raise
+                    body["tracking"] = {k: v for k, v in body["tracking"].items() if k != "evidenceType"}
+                    self.pab.update(p.kind, oid, body)
                 self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid), orig)
             else:
                 self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), orig)
@@ -657,6 +701,10 @@ class Runner:
                 created = self.pab.create(p.kind, body)
                 break
             except ApiError as e:
+                if "evidencetype" in str(e).lower() and (body.get("tracking") or {}).get("evidenceType"):
+                    ev = body["tracking"].pop("evidenceType")
+                    dropped.append(f"screenshot evidence '{ev}' (kept enhanced logging)")
+                    continue
                 feat = unavailable_feature(str(e))
                 if not feat or not _drop_control(body, feat):
                     raise

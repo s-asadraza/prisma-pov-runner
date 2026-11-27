@@ -24,6 +24,7 @@ variables:
   genai_prompt_minutes: "240"
   pab_threat_scanning: true           # Advanced WildFire file scanning + live-page scanning on every allow/prompt rule
   pab_scan_contrast: true             # one rule with scanning OFF (EICAR site only) to show the difference
+  pab_evidence_type: screenshot       # evidence on every rule that blocks or warns (enhanced logging); none = off
 
 objects:
   # ---------------------------------------------------------------- sensitive app
@@ -47,10 +48,25 @@ objects:
     order: 110
     body:
       name: "PAB-Sensitive-Clipboard-${prefix}"
-      description: "Block copying data out of the sensitive app"
+      description: "Block ALL copying out of the sensitive app (no DLP - nothing leaves via the clipboard)"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
       applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Sensitive-App-${prefix}"]}}}
+      access: {action: allow}
+      dataControls:
+        clipboard:
+          dataOut: {active: true, action: block}
+      tracking: {logLevel: enhanced}
+
+  - kind: pab_access_rule
+    order: 112
+    when: pab_dlp
+    body:
+      name: "PAB-Clipboard-DLP-${prefix}"
+      description: "Copy-out inspected by DLP: copying card numbers is blocked, normal text is allowed"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Clipboard-DLP-App-${prefix}"]}}}
       access: {action: allow}
       dataControls:
         clipboard:
@@ -147,7 +163,7 @@ objects:
     order: 200
     body:
       name: "PAB-Storage-Upload-Block-${prefix}"
-      description: "Block uploading documents, archives and source code to personal storage"
+      description: "Block uploading documents, archives and source code to personal storage (by file type, no DLP); images allowed"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
       applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Personal-Storage-${prefix}"]}}}
@@ -158,6 +174,21 @@ objects:
             action: block
             applyOn: specific
             fileTypeFilter: {operator: in, predefinedTypes: [documents, archives, sourceCode]}
+      tracking: {logLevel: enhanced}
+
+  - kind: pab_access_rule
+    order: 205
+    when: pab_dlp
+    body:
+      name: "PAB-Transfer-Upload-DLP-${prefix}"
+      description: "Uploads to file-transfer sites inspected by DLP: any file with sensitive data is blocked, others allowed"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-File-Transfer-${prefix}"]}}}
+      access: {action: allow}
+      dataControls:
+        fileProtection:
+          fileUpload: {action: block}
       dlp: "${pab_dlp}"
       tracking: {logLevel: enhanced}
 
@@ -308,21 +339,27 @@ demo:
   - show: Watermark on the sensitive app
     how: Open ${sensitive_app_urls} in Prisma Browser
     expect: Diagonal watermark with the user's details and a QR code over the page
-  - show: Copy-out blocked
-    how: Copy text from the sensitive app and paste into Notepad / another app
-    expect: Paste is empty or blocked with a notification; event logged
+  - show: "Clipboard test 1 - copy-out fully blocked (no DLP)"
+    how: On ${sensitive_app_urls} copy ANY text (a heading is fine) and paste it into Notepad / another app
+    expect: Nothing is pasted, Prisma Browser shows a notification; event with a screenshot under Prisma Browser > Events (rule PAB-Sensitive-Clipboard-${prefix})
+  - show: "Clipboard test 2 - copy-out inspected by DLP"
+    how: "Open https://docs.stripe.com/testing (unmasked test cards). Copy a card number such as 4242 4242 4242 4242 and paste it into Notepad; then copy a normal sentence from the same page and paste it"
+    expect: The card number is blocked with a notification and logged with a screenshot; the normal sentence pastes fine (rule PAB-Clipboard-DLP-${prefix}, needs a DLP profile)
   - show: Print and screenshot blocked
     how: Ctrl+P, then a screenshot / Snipping Tool / Teams screen share of the page
     expect: Print blocked; captured image is blank or blocked
   - show: Data masking
     how: Open https://dlptest.com/sample-data/ (credit card / SSN samples) in Prisma Browser
-    expect: Sensitive values masked except the last 4 characters
+    expect: "Sensitive values masked except the last 4 characters (masking is on this app only, so clipboard test 2 uses a different, unmasked site)"
   - show: DevTools blocked and downloads contained
     how: Press F12 on the sensitive app; download a file and open it from Explorer/Finder
     expect: DevTools do not open; the downloaded file only opens inside Prisma Browser
-  - show: Upload control to personal storage
-    how: Upload a .docx or .zip to Dropbox / WeTransfer, then upload a .png
-    expect: Document/archive upload blocked; image allowed
+  - show: "Upload test 1 - blocked by file type (no DLP)"
+    how: Upload any .docx or .zip (no sensitive content needed) to Dropbox / Box / MEGA, then upload a .png
+    expect: Document and archive blocked with a notification and logged with a screenshot; the image uploads (rule PAB-Storage-Upload-Block-${prefix})
+  - show: "Upload test 2 - blocked by DLP content"
+    how: "On WeTransfer upload a text file containing a test card number (e.g. 4242 4242 4242 4242), then a text file without one"
+    expect: Only the file with the card number is blocked and logged; the clean file uploads (rule PAB-Transfer-Upload-DLP-${prefix}, needs a DLP profile)
   - show: Read-only social media, no camera/mic
     how: Try to post on LinkedIn/X/Reddit; start a camera/mic feature
     expect: Posting/form submission blocked (login still works); camera and microphone denied

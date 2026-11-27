@@ -146,8 +146,8 @@ demo:
     how: Install a high-risk extension from the Chrome Web Store, or load an unpacked extension in developer mode
     expect: Installation blocked
   - show: HTTPS / certificate protection
-    how: Open http://neverssl.com and https://expired.badssl.com and https://mixed.badssl.com
-    expect: Upgraded to HTTPS (or blocked), SSL-error page blocked with no bypass, mixed content blocked
+    how: Open http://neverssl.com, then https://expired.badssl.com, then https://mixed-script.badssl.com and click the shield / 'Load unsafe scripts' (or Site settings > Insecure content)
+    expect: "HTTP-only site blocked; SSL-error page has no 'Proceed' link; insecure content cannot be allowed for the site. Note: https://mixed.badssl.com still looks normal - Chromium upgrades its HTTP image to HTTPS automatically, so it is not a valid test"
   - show: Device API control
     how: Open https://googlechromelabs.github.io/web-usb-demo or any WebUSB/Bluetooth test page
     expect: Device access is not offered

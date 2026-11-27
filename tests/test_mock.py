@@ -149,6 +149,8 @@ class FakeTenant(requests.Session):
             for k in ("name", "mode"):
                 if k not in body:
                     return FakeResp(400, {"message": f"{k} required"})
+            if getattr(self, "reject_evidence", False) and (body.get("tracking") or {}).get("evidenceType"):
+                return FakeResp(400, {"error": {"message": "tracking.evidenceType: must be one of [eventRecording]"}})
             for k in ("localNetworkAccessRestrictions", "developerToolsOnWebPages"):   # unlicensed on this tenant
                 if k in (body.get("controls") or {}) or k in (body.get("dataControls") or {}):
                     return FakeResp(403, {"error": {"code": "FORBIDDEN", "message": f"{k} is not available for this tenant"}})
@@ -229,7 +231,7 @@ def test_browser():
     assert rc in (0, None), rc
     counts = {k: len(v) for k, v in fake.pab.items()}
     # masking + typing guard need a DLP profile (pab_dlp) -> 14 of 16 access rules (scanning is inside every allow rule; one contrast rule without it)
-    assert counts == {"_apps": 7, "sign-in": 1, "access-and-data": 14, "security": 9, "customization": 5}, counts
+    assert counts == {"_apps": 9, "sign-in": 1, "access-and-data": 14, "security": 9, "customization": 5}, counts
     assert fake.published == 1
     # controls the tenant isn't licensed for are left out, the rule is still created
     dev = [r for r in fake.pab["security"].values() if r["name"].startswith("PAB-Sec-Device-APIs")][0]
@@ -408,7 +410,7 @@ def test_dlp_profiles():
                     "--var", 'pab_dlp={"profileId": "11995007"}'], None, product="browser")
     assert rc in (0, None), rc
     rules = list(fake.pab["access-and-data"].values())
-    assert len(rules) == 16, len(rules)
+    assert len(rules) == 18, len(rules)   # + clipboard-DLP and transfer-upload-DLP rules (need a profile)
     masked = [r for r in rules if r["name"].startswith("PAB-Sensitive-Data-Masking")][0]
     assert masked["dlp"] == {"profileId": "11995007"}, masked.get("dlp")
     print("OK - DLP profiles listed (paged) and applied to Prisma Browser rules")
@@ -508,6 +510,33 @@ def test_suffix_naming_and_legacy_cleanup():
     print("OK - names end with the tenant suffix; cleanup also removes old prefix-style names")
 
 
+def test_enhanced_logging_and_split_rules():
+    """Block/warn rules log enhanced with screenshot evidence; clipboard and upload are split into a no-DLP rule and
+    a DLP rule on different apps; a tenant that rejects screenshot evidence still gets the rule (enhanced logging)."""
+    import os
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    common = ["--report-dir", "/tmp/povpush-test", "-y", "--var", 'pab_dlp={"profileId": "11995052"}']
+    fake = FakeTenant()
+    assert run(fake, ["apply", "-u", "access-data"] + common, None, product="browser") in (0, None)
+    r = {x["name"]: x for x in fake.pab["access-and-data"].values()}
+    for n in ("PAB-Block-Site-POV", "PAB-GenAI-Justify-POV", "PAB-Sensitive-Clipboard-POV", "PAB-Clipboard-DLP-POV",
+              "PAB-Storage-Upload-Block-POV", "PAB-Transfer-Upload-DLP-POV", "PAB-Social-Login-Restrict-POV"):
+        assert r[n]["tracking"] == {"logLevel": "enhanced", "evidenceType": "screenshot"}, (n, r[n]["tracking"])
+    assert r["PAB-Sensitive-Watermark-POV"]["tracking"]["logLevel"] == "on"
+    assert "dlp" not in r["PAB-Sensitive-Clipboard-POV"] and r["PAB-Clipboard-DLP-POV"]["dlp"] == {"profileId": "11995052"}
+    assert "dlp" not in r["PAB-Storage-Upload-Block-POV"] and r["PAB-Transfer-Upload-DLP-POV"]["dlp"]
+    assert r["PAB-Storage-Upload-Block-POV"]["dataControls"]["fileProtection"]["fileUpload"]["fileTypeFilter"]
+    apps = lambda n: r[n]["applications"]["saas"]["specific"]["applicationIds"]
+    assert apps("PAB-Sensitive-Clipboard-POV") != apps("PAB-Clipboard-DLP-POV")
+    assert apps("PAB-Storage-Upload-Block-POV") != apps("PAB-Transfer-Upload-DLP-POV")
+    fake = FakeTenant()
+    fake.reject_evidence = True
+    assert run(fake, ["apply", "-u", "access-data"] + common, None, product="browser") in (0, None)
+    r = {x["name"]: x for x in fake.pab["access-and-data"].values()}
+    assert r["PAB-Block-Site-POV"]["tracking"] == {"logLevel": "enhanced"}
+    print("OK - enhanced logging + screenshot on block/warn rules (fallback if rejected); clipboard/upload split")
+
+
 def test_browser_rule_order():
     """Prisma Browser puts new rules on top; the toolkit creates last-to-first so the rulebase ends up in pack
     order - specific rules first, the any-site catch-all last (otherwise it wins every access decision)."""
@@ -541,5 +570,6 @@ if __name__ == "__main__":
     test_every_allow_rule_scans_for_malware()
     test_browser_rule_order()
     test_suffix_naming_and_legacy_cleanup()
+    test_enhanced_logging_and_split_rules()
     test_tsg_from_client_id()
     test_failure_blocks_push()
