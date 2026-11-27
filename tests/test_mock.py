@@ -616,6 +616,14 @@ def test_pab_rule_scopes_and_identity():
     r = {v["name"]: v for v in fake.pab["access-and-data"].values()}
     assert r["PAB-Block-Site-POV"]["scope"]["users"] == {"isAny": False, "userGroups": ["0UG01ALLCO"], "users": ["0UR01ASAD"]}
     assert r["PAB-Header-UserAgent-POV"]["scope"]["users"] == {"isAny": True}
+    # one value for all rules; a rule's own pick wins, {any: true} exempts a rule
+    from povpush.engine import apply_rule_scope
+    v = {"pab_scope_default": {"userGroups": [{"id": "0UG01ALLCO", "name": "All Company"}], "users": []},
+         "pab_rule_scopes": {"R2": {"users": [{"id": "0UR01ASAD", "name": "Asad"}]}, "R3": {"any": True}}}
+    sc = lambda n: apply_rule_scope({"name": n, "scope": {"users": {"isAny": True}}}, v)["scope"]["users"]
+    assert sc("R1") == {"isAny": False, "userGroups": ["0UG01ALLCO"], "users": []}
+    assert sc("R2") == {"isAny": False, "userGroups": [], "users": ["0UR01ASAD"]}
+    assert sc("R3") == {"isAny": True}
     import gui
     from unittest.mock import patch
     with patch("requests.Session.request", fake.request), patch("requests.Session.post", fake.post):

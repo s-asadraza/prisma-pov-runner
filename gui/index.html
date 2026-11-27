@@ -402,6 +402,8 @@ function identityBox() {
   return `<div class="small" style="margin:6px 0 10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px">
     <b>Sign-in identity:</b> ${d.directory ? `Cloud Identity Engine directory <b>${esc(d.directory)}</b>${d.directory_type ? ` (${esc(d.directory_type)})` : ""}` : "not determined"}
     · <b>${d.groups.length}</b> group(s) and <b>${d.users.length}</b> user(s) synced to Prisma Browser <a id="idReload" data-tip="Reload users and groups from the tenant.">↻</a>
+    <div style="margin-top:6px"><b>Users for all rules:</b> <a data-scope="" data-tip="Apply the same user groups and users to every Prisma Browser rule. Rules with their own pick keep it." style="cursor:pointer">${scopeLabel(defScope()) || "All users"} ▾</a>
+      ${Object.keys(scopes()).length ? `<span class="muted"> · ${Object.keys(scopes()).length} rule(s) have their own pick</span>` : ""}</div>
     ${prof ? `<div class="muted" style="margin-top:3px">Authentication profiles in SCM: ${prof}</div>` : ""}
     ${(d.notes || []).length ? `<div class="muted">${d.notes.map(esc).join("; ")}</div>` : ""}</div>`;
 }
@@ -415,20 +417,34 @@ async function loadIdentity(force) {
   if (backend() === "pab" && S.plan) renderPlan();
 }
 function scopes() { return ovFor("browser").pab_rule_scopes || {}; }
+function defScope() { return ovFor("browser").pab_scope_default || null; }
+function scopeLabel(p) {
+  if (!p) return "";
+  if (p.any) return "All users";
+  const xs = [...(p.userGroups || []), ...(p.users || [])];
+  return xs.length ? esc(xs.map(x => x.name).slice(0, 2).join(", ") + (xs.length > 2 ? ` +${xs.length - 2}` : "")) : "";
+}
 function scopeCell(it) {
   if (!/_rule$/.test(it.kind)) return "";
-  const p = scopes()[it.name]; const n = p ? (p.userGroups || []).length + (p.users || []).length : 0;
-  const label = n ? esc([...(p.userGroups || []), ...(p.users || [])].map(x => x.name).slice(0, 2).join(", ") + (n > 2 ? ` +${n - 2}` : "")) : "All users";
+  const own = scopes()[it.name], def = defScope();
+  const label = own ? scopeLabel(own) || "All users" : def ? `${scopeLabel(def) || "All users"} <span class="muted">(all rules)</span>` : "All users";
   return `<a data-scope="${esc(it.name)}" data-tip="Choose the user groups and users this rule applies to." style="cursor:pointer">${label} ▾</a>`;
 }
 async function pickScope(rule) {
+  // rule = "" -> the value for all rules (pab_scope_default)
   if (!S.ident[tkey()] || S.ident[tkey()].error) await loadIdentity(true);
   const d = S.ident[tkey()];
   if (!d || d.error) { showDialog("Users & groups", `<p>Could not load them: ${esc(d?.error || "")}</p>`, [["Close", null]]); return; }
-  const cur = scopes()[rule] || {}; const gsel = new Set((cur.userGroups || []).map(x => x.id)); const usel = new Set((cur.users || []).map(x => x.id));
+  const def = defScope(), own = rule ? scopes()[rule] : null;
+  const cur = (rule ? own || def : def) || {};
+  const gsel = new Set(cur.any ? [] : (cur.userGroups || []).map(x => x.id)); const usel = new Set(cur.any ? [] : (cur.users || []).map(x => x.id));
+  const nOwn = Object.keys(scopes()).length;
   const row = (kind, x, on, sub) => `<label class="scope-row" data-text="${esc((x.name + " " + (x.email || "")).toLowerCase())}" style="display:flex;gap:8px;align-items:center;padding:2px 0">
       <input type="checkbox" data-k="${kind}" data-id="${esc(x.id)}" data-name="${esc(x.name)}" ${on ? "checked" : ""}> ${esc(x.name)} <span class="muted small">${esc(sub)}</span></label>`;
-  const body = `<p class="small muted">Nothing ticked = all users. Prisma Browser rules can only target groups and users synced to Prisma Browser.</p>
+  const intro = rule
+    ? (def ? `This rule uses the value for all rules (<b>${scopeLabel(def) || "All users"}</b>) unless you pick something here. ` : "") + "Nothing ticked = all users."
+    : "Applies to every Prisma Browser rule that has no pick of its own. Nothing ticked = all users.";
+  const body = `<p class="small muted">${intro} Prisma Browser rules can only target groups and users synced to Prisma Browser.</p>
     <input type="text" id="scopeQ" placeholder="Search…" style="width:100%;margin-bottom:8px">
     <div style="max-height:340px;overflow:auto">
       <div class="small" style="margin:4px 0"><b>User groups</b></div>
@@ -437,18 +453,30 @@ async function pickScope(rule) {
       ${d.users.map(u => row("u", u, usel.has(u.id), [u.email, u.provider].filter(Boolean).join(" · "))).join("") || '<div class="muted small">none</div>'}
       ${(d.unsynced_groups || []).length ? `<div class="small" style="margin:8px 0 4px"><b>Other groups in ${esc(d.directory)}</b> <span class="muted">- not synced to Prisma Browser; enable them under Prisma Browser &gt; Users &gt; User Groups to use them</span></div>
         ${d.unsynced_groups.map(n => `<div class="scope-row muted small" data-text="${esc(n.toLowerCase())}" style="padding:2px 0 2px 24px">${esc(n)}</div>`).join("")}` : ""}
-    </div>`;
-  showDialog(`Who does ${esc(rule)} apply to?`, body, [["Cancel", null], ["All users", () => saveScope(rule, [], [])],
-    ["Save", () => {
-      const pick = k => [...document.querySelectorAll(`#dlg input[data-k="${k}"]:checked`)].map(c => ({ id: c.dataset.id, name: c.dataset.name }));
-      saveScope(rule, pick("g"), pick("u"));
-    }, "primary"]]);
+    </div>
+    ${!rule && nOwn ? `<label class="small" style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="scopeReset"> Also replace the individual picks on ${nOwn} rule(s)</label>` : ""}`;
+  const pick = k => [...document.querySelectorAll(`#dlg input[data-k="${k}"]:checked`)].map(c => ({ id: c.dataset.id, name: c.dataset.name }));
+  const reset = () => !!($("#scopeReset") && $("#scopeReset").checked);
+  const buttons = [["Cancel", null]];
+  if (rule && own && def) buttons.push(["Use value for all rules", () => saveScope(rule, null)]);
+  buttons.push(["All users", () => saveScope(rule, { any: true }, reset())]);
+  buttons.push(["Save", () => saveScope(rule, { userGroups: pick("g"), users: pick("u") }, reset()), "primary"]);
+  showDialog(rule ? `Who does ${esc(rule)} apply to?` : "Users for all Prisma Browser rules", body, buttons);
   const q = $("#scopeQ"); if (q) q.oninput = () => document.querySelectorAll("#dlg .scope-row").forEach(r =>
     r.style.display = r.dataset.text.includes(q.value.toLowerCase()) ? "" : "none");
 }
-async function saveScope(rule, groups, users) {
+async function saveScope(rule, val, resetOwn) {
+  // val: {userGroups, users} | {any: true} | null (remove the pick)
   const b = ovFor("browser"); const all = { ...(b.pab_rule_scopes || {}) };
-  if (groups.length || users.length) all[rule] = { userGroups: groups, users }; else delete all[rule];
+  const empty = !val || (!val.any && !(val.userGroups || []).length && !(val.users || []).length);
+  if (val && empty) val = { any: true };
+  if (rule) {
+    // "all users" on one rule only needs storing when it differs from the value for all rules
+    if (!val || (val.any && !defScope())) delete all[rule]; else all[rule] = val;
+  } else {
+    if (!val || val.any) delete b.pab_scope_default; else b.pab_scope_default = val;
+    if (resetOwn) for (const k of Object.keys(all)) delete all[k];
+  }
   if (Object.keys(all).length) b.pab_rule_scopes = all; else delete b.pab_rule_scopes;
   try { await api("/api/overrides", { tenant: tkey(), product: "browser", vars: b }); } catch (e) { $("#status").textContent = "Could not save: " + e.message; }
   refresh();
@@ -692,7 +720,7 @@ function renderPlan() {
   }
   $("#pane-plan").innerHTML = html + "</tbody></table>";
   document.querySelectorAll("#pane-plan [data-indet]").forEach(cb => cb.indeterminate = true);
-  document.querySelectorAll("#pane-plan [data-scope]").forEach(b => b.onclick = (e) => { e.stopPropagation(); pickScope(b.dataset.scope); });
+  document.querySelectorAll("#pane-plan [data-scope]").forEach(b => b.onclick = (e) => { e.stopPropagation(); pickScope(b.dataset.scope || ""); });
   const idr = $("#idReload"); if (idr) idr.onclick = () => loadIdentity(true);
   document.querySelectorAll("#pane-plan td.click").forEach(td => td.onclick = () => {
     const it = S.plan.items[+td.dataset.i];

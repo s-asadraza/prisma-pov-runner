@@ -182,18 +182,24 @@ DEFAULT_THREAT_CONTROLS = {
 
 
 def apply_rule_scope(body: dict, variables: dict) -> dict:
-    """Per-rule users / user groups picked in the GUI (pab_rule_scopes: {rule name: {userGroups: [{id, name}],
-    users: [{id, name}]}}). An empty pick leaves the pack scope (normally any user)."""
+    """Users / user groups picked in the GUI. pab_rule_scopes: {rule name: {userGroups: [{id, name}],
+    users: [{id, name}]}} per rule; pab_scope_default: the same shape for every rule without its own pick.
+    {any: true} means all users (used to exempt one rule from the default). No pick keeps the pack scope."""
     picks = (variables.get("pab_rule_scopes") or {}).get(body.get("name"))
+    if not isinstance(picks, dict):
+        picks = variables.get("pab_scope_default")
     if not isinstance(picks, dict):
         return body
     ids = lambda xs: [str(x["id"] if isinstance(x, dict) else x) for x in xs or []]
     groups, users = ids(picks.get("userGroups")), ids(picks.get("users"))
-    if not groups and not users:
-        return body
     body = dict(body)
     scope = dict(body.get("scope") or {})
-    scope["users"] = {"isAny": False, "userGroups": groups, "users": users}
+    if picks.get("any") or (not groups and not users):
+        if not picks.get("any"):
+            return body
+        scope["users"] = {"isAny": True}
+    else:
+        scope["users"] = {"isAny": False, "userGroups": groups, "users": users}
     body["scope"] = scope
     return body
 
