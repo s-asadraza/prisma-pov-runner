@@ -46,6 +46,23 @@ class FakeTenant(requests.Session):
         path = urlparse(url).path
         params = params or {}
         self.calls.append((method, path, dict(params)))
+        if path == "/seb-api/v1/user-groups":
+            return FakeResp(200, {"data": [{"id": "0UG01ALLCO", "name": "All Company", "provider": "sso"},
+                                           {"id": "0UG01PILOT", "name": "POV Pilot", "provider": "local"}]})
+        if path == "/seb-api/v1/users":
+            return FakeResp(200, {"data": [{"id": "0UR01ASAD", "name": "Asad Raza", "email": "asad@x.com",
+                                            "provider": "cie", "status": "active"}]})
+        if path == "/cie/directory-sync/v1/domains":
+            return FakeResp(200, {"success": True, "result": [{"domain": "asad.local", "type": "Active Directory"},
+                                                              {"domain": "personalazure", "type": "Azure"}]})
+        if path == "/cie/directory-sync/v1/cache-groups":
+            names = {"asad.local": ["Administrators", "Users"],
+                     "personalazure": ["All Company", "Agent Proxy Group", "ADND"]}[json["domain"]]
+            return FakeResp(200, {"success": True, "result": {"count": len(names), "remains": 0, "data": {"domains": [
+                {"domainName": json["domain"], "objects": [{"Common-Name": n} for n in names]}]}}})
+        if path == "/config/identity/v1/authentication-profiles":
+            return FakeResp(200, {"data": [{"id": "1", "name": "CIE-Azure", "folder": "All",
+                                            "method": {"cloud": {"profile_name": "CIE-Azure"}}}]})
         if path == "/v2/api/data-profiles":   # Enterprise DLP, paged
             allp = [{"id": str(11995000 + i), "name": f"Profile {i:03d}"} for i in range(130)]
             pg, sz = int(params.get("page", 0)), int(params.get("size", 50))
@@ -585,6 +602,30 @@ def test_update_path_like_real_tenant():
     print("OK - overwrite: unlicensed controls left out on update; stale DLP profile removed by recreating the rule")
 
 
+def test_pab_rule_scopes_and_identity():
+    """Users & groups picked per Prisma Browser rule become that rule's scope; the GUI identity lookup lists Prisma
+    Browser's groups/users and infers the sign-in directory from the synced groups."""
+    import os
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    fake = FakeTenant()
+    picks = {"PAB-Block-Site-POV": {"userGroups": [{"id": "0UG01ALLCO", "name": "All Company"}],
+                                    "users": [{"id": "0UR01ASAD", "name": "Asad Raza"}]}}
+    rc = run(fake, ["apply", "-u", "access-data", "-y", "--report-dir", "/tmp/povpush-test",
+                    "--var", "pab_rule_scopes=" + json.dumps(picks)], None, product="browser")
+    assert rc in (0, None)
+    r = {v["name"]: v for v in fake.pab["access-and-data"].values()}
+    assert r["PAB-Block-Site-POV"]["scope"]["users"] == {"isAny": False, "userGroups": ["0UG01ALLCO"], "users": ["0UR01ASAD"]}
+    assert r["PAB-Header-UserAgent-POV"]["scope"]["users"] == {"isAny": True}
+    import gui
+    from unittest.mock import patch
+    with patch("requests.Session.request", fake.request), patch("requests.Session.post", fake.post):
+        d = gui.pab_identity({"creds": {"client_id": "a", "client_secret": "b", "tsg_id": "1"}})
+    assert d["directory"] == "personalazure" and [g["name"] for g in d["groups"]] == ["All Company", "POV Pilot"]
+    assert d["users"][0]["name"] == "Asad Raza" and "Agent Proxy Group" in d["unsynced_groups"]
+    assert d["auth_profiles"][0]["type"] == "Cloud Identity Engine"
+    print("OK - per-rule users/groups become the Prisma Browser rule scope; sign-in directory inferred")
+
+
 def test_browser_rule_order():
     """Prisma Browser puts new rules on top; the toolkit creates last-to-first so the rulebase ends up in pack
     order - specific rules first, the any-site catch-all last (otherwise it wins every access decision)."""
@@ -620,5 +661,6 @@ if __name__ == "__main__":
     test_suffix_naming_and_legacy_cleanup()
     test_enhanced_logging_and_split_rules()
     test_update_path_like_real_tenant()
+    test_pab_rule_scopes_and_identity()
     test_tsg_from_client_id()
     test_failure_blocks_push()

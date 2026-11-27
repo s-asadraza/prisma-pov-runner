@@ -40,7 +40,7 @@ from povpush.cli import (DEFAULT_CONFIG, DEFAULT_FOLDER, PRODUCTS, SELECTABLE_FO
                          api_folder, folder_label, load_tenant, main as cli_main, tenant_variables,
                          tsg_from_client_id)
 from povpush.auth import AuthError, TokenProvider  # noqa: E402
-from povpush.clients import ApiError, DlpClient, ScmClient  # noqa: E402
+from povpush.clients import ApiError, CieClient, DlpClient, PabClient, ScmClient  # noqa: E402
 from povpush.engine import (build_plan, load_usecases, merged_variables, resolve_order,  # noqa: E402
                             select_items)
 from povpush import webauth  # noqa: E402
@@ -209,6 +209,63 @@ def list_folders(req: dict) -> dict:
             out.append({"name": api, "label": folder_label(api) + " (not set up on this tenant)",
                         "selectable": False, "push": push, "parent": ""})
     return {"folders": out, "default": DEFAULT_FOLDER}
+
+
+def pab_identity(req: dict) -> dict:
+    """Who Prisma Browser rules can target, and where its identities come from.
+
+    Users and groups come from Prisma Browser itself (a rule's scope needs their 0UR/0UG IDs). The sign-in directory
+    is not exposed by any API, so it is inferred: the CIE directory holding Prisma Browser's synced (sso) groups.
+    Other groups of that directory are returned as 'not synced' - they must be enabled for Prisma Browser first."""
+    cfg = creds_for(req)
+    if not (cfg.get("client_id") and cfg.get("client_secret") and cfg.get("tsg_id")):
+        raise ValueError("Enter or save the tenant's credentials first.")
+    tokens = TokenProvider(cfg["client_id"], cfg["client_secret"], cfg["tsg_id"])
+    pab = PabClient(tokens)
+    out: dict = {"groups": [], "users": [], "directory": None, "directory_type": None, "auth_profiles": [],
+                 "unsynced_groups": [], "notes": []}
+    try:
+        out["groups"] = [{"id": g["id"], "name": g.get("name", g["id"]), "provider": g.get("provider", "")}
+                         for g in pab.list_user_groups()]
+        out["users"] = [{"id": u["id"], "name": u.get("name") or u.get("email") or u["id"], "email": u.get("email", ""),
+                         "provider": u.get("provider", "")} for u in pab.list_users()
+                        if str(u.get("status", "active")).lower() != "suspended"]
+    except ApiError as e:
+        raise ValueError(f"Prisma Browser API: HTTP {e.status} - {str(e)[:160]}")
+    try:   # SCM authentication profiles that use the Cloud Identity Engine / an IdP
+        scm = ScmClient(tokens)
+        seen = set()
+        for folder in ("All", "Mobile Users", "Prisma Access"):
+            for ap in (scm.request("GET", "/config/identity/v1/authentication-profiles",
+                                   params={"folder": folder, "limit": 200}) or {}).get("data") or []:
+                if ap.get("id") in seen:
+                    continue
+                seen.add(ap.get("id"))
+                m = ap.get("method") or {}
+                kind = "Cloud Identity Engine" if "cloud" in m else "SAML" if "saml_idp" in m else next(iter(m), "?")
+                out["auth_profiles"].append({"name": ap.get("name"), "folder": ap.get("folder"), "type": kind})
+    except ApiError as e:
+        out["notes"].append(f"authentication profiles not readable (HTTP {e.status})")
+    try:   # infer the sign-in directory from the synced groups
+        cie = CieClient(tokens)
+        sso = {g["name"].lower() for g in out["groups"] if g["provider"] == "sso"}
+        best = None
+        for d in cie.domains():
+            dom = d.get("domain")
+            groups = cie.groups(dom, limit=1000)
+            names = {str(g.get("Common-Name") or g.get("name") or g.get("Name") or "").lower(): g for g in groups}
+            hits = len(sso & set(names))
+            if hits and (not best or hits > best[0]):
+                best = (hits, dom, d.get("type"), names)
+        if best:
+            _, out["directory"], out["directory_type"], names = best
+            out["unsynced_groups"] = sorted(str(g.get("Common-Name") or g.get("name") or g.get("Name"))
+                                            for n, g in names.items() if n and n not in sso)[:300]
+        elif sso:
+            out["notes"].append("could not match Prisma Browser's groups to a Cloud Identity Engine directory")
+    except ApiError as e:
+        out["notes"].append(f"Cloud Identity Engine not readable (HTTP {e.status})")
+    return out
 
 
 def list_dlp_profiles(req: dict) -> dict:
@@ -552,6 +609,11 @@ class Handler(BaseHTTPRequestHandler):
                                         "items": [{"usecase": p.usecase, "kind": p.kind, "name": p.name,
                                                    "body": p.body, "sel": sel[p.name]} for p in plan]})
             except (SystemExit, KeyError, ValueError) as e:
+                return self._send(400, {"error": str(e)})
+        if u.path == "/api/pab-identity":
+            try:
+                return self._send(200, pab_identity(req))
+            except (ValueError, SystemExit) as e:
                 return self._send(400, {"error": str(e)})
         if u.path == "/api/dlp-profiles":
             try:

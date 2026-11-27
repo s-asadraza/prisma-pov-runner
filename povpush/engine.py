@@ -181,6 +181,23 @@ DEFAULT_THREAT_CONTROLS = {
 }
 
 
+def apply_rule_scope(body: dict, variables: dict) -> dict:
+    """Per-rule users / user groups picked in the GUI (pab_rule_scopes: {rule name: {userGroups: [{id, name}],
+    users: [{id, name}]}}). An empty pick leaves the pack scope (normally any user)."""
+    picks = (variables.get("pab_rule_scopes") or {}).get(body.get("name"))
+    if not isinstance(picks, dict):
+        return body
+    ids = lambda xs: [str(x["id"] if isinstance(x, dict) else x) for x in xs or []]
+    groups, users = ids(picks.get("userGroups")), ids(picks.get("users"))
+    if not groups and not users:
+        return body
+    body = dict(body)
+    scope = dict(body.get("scope") or {})
+    scope["users"] = {"isAny": False, "userGroups": groups, "users": users}
+    body["scope"] = scope
+    return body
+
+
 _ENFORCING = {"block", "readOnly", "prompt", "blockOnlyProtected", "useInPrismaBrowserOnly", "blockSpecific", "blockAll",
               "allowSpecificDomains"}
 _ENFORCING_CONTROLS = {"readOnlyWebpage", "typingGuard"}   # enforce when their action is "enable"
@@ -262,6 +279,8 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
                 if ignore_when:
                     continue
                 raise
+            if kind in PAB_KINDS and kind != PAB_APP_KIND:
+                body = apply_rule_scope(body, variables)
             if kind == "pab_access_rule":
                 body = add_enhanced_logging(body, variables)
                 body = add_threat_scanning(body, variables)
@@ -387,6 +406,12 @@ def describe(p: "Planned") -> str:
     """One line saying what an item does, for the run log."""
     b = p.body
     k = p.kind
+    if k in PAB_KINDS and k != PAB_APP_KIND:
+        su = (b.get("scope") or {}).get("users") or {}
+        if su and not su.get("isAny", True):
+            who = f"{len(su.get('userGroups') or [])} group(s), {len(su.get('users') or [])} user(s)"
+            base = describe(Planned(p.usecase, p.kind, p.name, {**b, "scope": {}}, p.optional, p.order))
+            return f"{base} | users: {who}"
     if k == "edlp_policy":
         what = {"peripheral_control": "peripheral control", "data_in_motion": "data in motion"}.get(
             b.get("rule_type"), b.get("rule_type", "?"))

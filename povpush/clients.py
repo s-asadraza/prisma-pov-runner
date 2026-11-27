@@ -244,6 +244,24 @@ class PabClient(_Rest):
     def get(self, kind: str, obj_id: str) -> dict:
         return self.request("GET", f"/policy/{PAB_KINDS[kind]}/rules/{obj_id}") or {}
 
+    def _paged(self, path: str) -> list[dict]:
+        out, cursor = [], None
+        for _ in range(50):
+            params = {"limit": 100, **({"cursor": cursor} if cursor else {})}
+            data = self.request("GET", path, params=params) or {}
+            out += data.get("data") or []
+            cursor = data.get("nextCursor") or (data.get("pagination") or {}).get("nextCursor")
+            if not cursor:
+                break
+        return out
+
+    def list_user_groups(self) -> list[dict]:
+        """Groups a rule can scope to: sso (synced through the Cloud Identity Engine) and local."""
+        return self._paged("/user-groups")
+
+    def list_users(self) -> list[dict]:
+        return self._paged("/users")
+
     def delete(self, kind: str, obj_id: str) -> None:
         self.request("DELETE", f"/policy/{PAB_KINDS[kind]}/rules/{obj_id}")
 
@@ -353,3 +371,38 @@ class EdlpClient(DlpClient):
 
     def raw(self, path: str, size: int = 20):
         return self.request("GET", path, params={"page": 0, "size": size})
+
+
+# --------------------------------------------------------------------------- Cloud Identity Engine Directory Sync
+CIE_BASE = "https://api.sase.paloaltonetworks.com/cie/directory-sync/v1"
+
+
+class CieClient(_Rest):
+    """Read-only Cloud Identity Engine Directory Sync (paths from the published OpenAPI spec)."""
+
+    def __init__(self, tokens: TokenProvider, base: str = CIE_BASE, **kw):
+        super().__init__(tokens, base, **kw)
+
+    def domains(self) -> list[dict]:
+        return (self.request("GET", "/domains") or {}).get("result") or []
+
+    def _objects(self, what: str, domain: str, attrs: list[str] | None, limit: int) -> list[dict]:
+        out, page = [], 1
+        while len(out) < limit:
+            body = {"domain": domain, "pageNum": page, "pageSz": min(1000, limit)}
+            if attrs:
+                body.update(attrs=attrs, useNormalizedAttrs="True")
+            res = (self.request("POST", f"/cache-{what}", json=body) or {}).get("result") or {}
+            objs = [o for d in ((res.get("data") or {}).get("domains") or []) for o in d.get("objects") or []]
+            out += objs
+            if not objs or not res.get("remains"):
+                break
+            page += 1
+        return out[:limit]
+
+    def groups(self, domain: str, limit: int = 2000) -> list[dict]:
+        return self._objects("groups", domain, ["Common-Name", "Name", "Distinguished Name", "SAM Account Name"], limit)
+
+    def users(self, domain: str, limit: int = 2000) -> list[dict]:
+        return self._objects("users", domain, ["Common-Name", "Mail", "User Principal Name", "Name",
+                                               "Distinguished Name", "SAM Account Name"], limit)

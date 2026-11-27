@@ -69,6 +69,19 @@ A partial Prisma Access push re-orders all POV rules already on the tenant, so a
 above the rules it belongs below. `cleanup --only` deletes exactly the picked items and keeps objects
 they use.
 
+### Who a Prisma Browser rule applies to
+
+The Prisma Browser tab shows the **sign-in identity**: the Cloud Identity Engine directory Prisma Browser
+users sign in with, how many groups and users are synced to Prisma Browser, and the authentication profiles
+defined in SCM. No API reports which profile Prisma Browser uses, so the directory is worked out by matching
+Prisma Browser's synced groups against the CIE directories.
+
+Click **All users** in a rule's Users column to pick groups and/or users for that rule (nothing ticked = all
+users). Only groups and users synced to Prisma Browser can be used (Prisma Browser > Users > User Groups);
+other groups in the same directory are listed greyed out. Picks are saved per tenant as the
+`pab_rule_scopes` variable and written into each rule's scope on push. Use **Overwrite** to apply them to
+rules that already exist.
+
 Every `apply` writes `runs/<tenant>-<product>-<timestamp>.md` with what was created and a demo script.
 
 ## Packs
