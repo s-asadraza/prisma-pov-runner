@@ -76,8 +76,9 @@ users sign in with, how many groups and users are synced to Prisma Browser, and 
 defined in SCM. No API reports which profile Prisma Browser uses, so the directory is worked out by matching
 Prisma Browser's synced groups against the CIE directories.
 
-**Users for all rules** (in that box) sets one value for every rule; click a rule's Users column to give that rule
-its own pick, which wins over the all-rules value (nothing ticked = all users). Only groups and users synced to Prisma Browser can be used (Prisma Browser > Users > User Groups);
+**Users for all policies** (dropdown above the rules) sets one user group or user on every rule; its last option picks
+several, or searches every user on large tenants. After that, click a rule's Users column to change just that rule
+(nothing ticked = all users). Users and groups are read page by page, so tenants with many thousands work. Only groups and users synced to Prisma Browser can be used (Prisma Browser > Users > User Groups);
 other groups in the same directory are listed greyed out. Picks are saved per tenant as the
 `pab_scope_default` and `pab_rule_scopes` variables and written into each rule's scope on push. Use **Overwrite** to apply them to
 rules that already exist.

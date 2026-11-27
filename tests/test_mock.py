@@ -49,9 +49,15 @@ class FakeTenant(requests.Session):
         if path == "/seb-api/v1/user-groups":
             return FakeResp(200, {"data": [{"id": "0UG01ALLCO", "name": "All Company", "provider": "sso"},
                                            {"id": "0UG01PILOT", "name": "POV Pilot", "provider": "local"}]})
-        if path == "/seb-api/v1/users":
-            return FakeResp(200, {"data": [{"id": "0UR01ASAD", "name": "Asad Raza", "email": "asad@x.com",
-                                            "provider": "cie", "status": "active"}]})
+        if path == "/seb-api/v1/users":   # 2,345 users, paged like the real tenant (pageInfo.cursor, max 100 here)
+            users = [{"id": "0UR01ASAD", "name": "Asad Raza", "email": "asad@x.com", "provider": "cie", "status": "active"}] + \
+                [{"id": f"0UR{i:05d}", "name": f"User {i}", "email": f"u{i}@x.com", "provider": "cie"} for i in range(2344)]
+            if int(params.get("limit", 100)) > 100:
+                return FakeResp(400, {"error": {"code": "VALIDATION_ERROR", "message": "limit too large"}})
+            start = int(params.get("cursor") or 0); n = int(params.get("limit", 100))
+            more = start + n < len(users)
+            return FakeResp(200, {"data": users[start:start + n],
+                                  "pageInfo": {"hasNextPage": more, **({"cursor": str(start + n)} if more else {})}})
         if path == "/cie/directory-sync/v1/domains":
             return FakeResp(200, {"success": True, "result": [{"domain": "asad.local", "type": "Active Directory"},
                                                               {"domain": "personalazure", "type": "Azure"}]})
@@ -629,6 +635,7 @@ def test_pab_rule_scopes_and_identity():
     with patch("requests.Session.request", fake.request), patch("requests.Session.post", fake.post):
         d = gui.pab_identity({"creds": {"client_id": "a", "client_secret": "b", "tsg_id": "1"}})
     assert d["directory"] == "personalazure" and [g["name"] for g in d["groups"]] == ["All Company", "POV Pilot"]
+    assert len(d["users"]) == 2345, len(d["users"])   # every page fetched
     assert d["users"][0]["name"] == "Asad Raza" and "Agent Proxy Group" in d["unsynced_groups"]
     assert d["auth_profiles"][0]["type"] == "Cloud Identity Engine"
     print("OK - per-rule users/groups become the Prisma Browser rule scope; sign-in directory inferred")

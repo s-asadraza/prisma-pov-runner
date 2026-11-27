@@ -252,7 +252,7 @@ def pab_identity(req: dict) -> dict:
         best = None
         for d in cie.domains():
             dom = d.get("domain")
-            groups = cie.groups(dom, limit=1000)
+            groups = cie.groups(dom, limit=20000)
             names = {str(g.get("Common-Name") or g.get("name") or g.get("Name") or "").lower(): g for g in groups}
             hits = len(sso & set(names))
             if hits and (not best or hits > best[0]):

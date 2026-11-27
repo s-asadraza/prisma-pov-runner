@@ -244,16 +244,26 @@ class PabClient(_Rest):
     def get(self, kind: str, obj_id: str) -> dict:
         return self.request("GET", f"/policy/{PAB_KINDS[kind]}/rules/{obj_id}") or {}
 
-    def _paged(self, path: str) -> list[dict]:
-        out, cursor = [], None
-        for _ in range(50):
-            params = {"limit": 100, **({"cursor": cursor} if cursor else {})}
-            data = self.request("GET", path, params=params) or {}
+    def _paged(self, path: str, max_items: int = 200_000) -> list[dict]:
+        """Every item of a Prisma Browser list. Pages come back with pageInfo {hasNextPage, cursor}; the cursor is
+        sent back as ?cursor=. Asks for 500 per page and falls back to 100 if the tenant refuses the larger size."""
+        out, cursor, size = [], None, 500
+        while len(out) < max_items:
+            params = {"limit": size, **({"cursor": cursor} if cursor else {})}
+            try:
+                data = self.request("GET", path, params=params) or {}
+            except ApiError as e:
+                if e.status == 400 and size > 100:
+                    size = 100
+                    continue
+                raise
             out += data.get("data") or []
-            cursor = data.get("nextCursor") or (data.get("pagination") or {}).get("nextCursor")
-            if not cursor:
+            info = data.get("pageInfo") or data.get("pagination") or {}
+            nxt = info.get("cursor") or info.get("nextCursor") or data.get("nextCursor")
+            if not data.get("data") or not nxt or info.get("hasNextPage") is False or nxt == cursor:
                 break
-        return out
+            cursor = nxt
+        return out[:max_items]
 
     def list_user_groups(self) -> list[dict]:
         """Groups a rule can scope to: sso (synced through the Cloud Identity Engine) and local."""
