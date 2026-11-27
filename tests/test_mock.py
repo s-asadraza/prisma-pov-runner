@@ -525,6 +525,14 @@ def test_browser():
     assert [a["name"] for a in fake.pab.pop("_apps").values()] == ["Customer-CRM"]
     assert all(not v for v in fake.sections.values()), fake.sections   # empty POV sections are removed too
     assert not fake.dlp_made, fake.dlp_made   # the POV DLP profile is deleted after the rules that used it
+    # cleanup with a selection, like the GUI sends: emptied sections go, a section still holding a rule stays
+    fs = FakeTenant()
+    assert run(fs, ["apply", "-u", "access-data", "-y", "--report-dir", "/tmp/povpush-test"], None, product="browser") in (0, None)
+    picks = [r["name"] for r in fs.pab["access-and-data"].values() if r["name"] != "PAB-Block-Site-POV"]
+    argv = ["cleanup", "-u", "access-data", "-y"] + [x for n in picks for x in ("--only", n)]
+    assert run(fs, argv, None, product="browser") in (0, None)
+    left = [v["name"] for v in fs.sections["access-and-data"].values()]
+    assert left == ["Access & Login Control - POV"], left   # holds the unticked Block-Site rule
     assert all(len(v) == 0 for v in fake.pab.values()), {k: len(v) for k, v in fake.pab.items()}
     assert fake.published == 3
     print("OK - Prisma Browser apply/refs/publish/cleanup")

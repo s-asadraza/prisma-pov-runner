@@ -589,11 +589,13 @@ def cmd_cleanup(args, product):
     runner.cleanup(plan, prefix=str(variables.get("prefix") or "") or None)
     if is_pab and not getattr(args, "only", None):
         runner.cleanup_legacy_apps(str(variables.get("prefix") or ""))
-        runner.cleanup_sections(plan)
+    if is_pab:
+        # POV sections: only empty ones are deleted, so this is safe with a partial selection (the GUI always sends one)
+        runner.cleanup_sections(getattr(args, "full_plan", None) or plan)
     if is_access and args.push:
         push_folders = split_list(args.push_folders) or cfg.get("push_folders") or push_targets(folder)
         _do_push(scm, push_folders, "POV cleanup", wait=not args.no_wait)
-    if is_pab and any(r.action == "deleted" for r in runner.results) and not args.no_publish:
+    if is_pab and (any(r.action == "deleted" for r in runner.results) or runner.sections_deleted) and not args.no_publish:
         _do_publish(pab, "POV cleanup")
     print("\n Result")
     print(runner.summary_table())

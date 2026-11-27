@@ -669,6 +669,7 @@ class Runner:
         self.pab = pab
         self.edlp = edlp
         self.dlp = dlp          # Enterprise DLP data profiles (Prisma Browser product)
+        self.sections_deleted = 0
         self.folder = folder
         self.position = position
         self.update = update
@@ -1226,6 +1227,7 @@ class Runner:
                         continue
                     try:
                         self.pab.delete_section(kind, i["id"])
+                        self.sections_deleted += 1
                         print(f"  section '{i['name']}' deleted")
                     except ApiError as e:
                         print(f"  section '{i['name']}' not deleted - {e}")
