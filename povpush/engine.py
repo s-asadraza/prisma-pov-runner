@@ -313,6 +313,26 @@ def add_enhanced_logging(body: dict, variables: dict) -> dict:
     return body
 
 
+def add_genai_prompt_logging(body: dict, variables: dict) -> dict:
+    """Rules marked `genai: true` collect the prompts users send to GenAI apps (tracking.shouldLogGenAiPrompt, with
+    the genAIPrompt data control set to allow - how the console stores 'collect prompts'). pab_genai_prompt_logging
+    (default true) turns it off everywhere."""
+    body = dict(body)
+    if not body.pop("genai", False):
+        return body
+    if str(variables.get("pab_genai_prompt_logging", True)).lower() in ("false", "no", "0", "off"):
+        return body
+    tracking = dict(body.get("tracking") or {})
+    if tracking.get("logLevel") in (None, "off", "anonymized", "on"):
+        tracking["logLevel"] = "enhanced"
+    tracking["shouldLogGenAiPrompt"] = True
+    body["tracking"] = tracking
+    dc = dict(body.get("dataControls") or {})
+    dc.setdefault("genAIPrompt", {"action": "allow"})
+    body["dataControls"] = dc
+    return body
+
+
 def add_threat_scanning(body: dict, variables: dict) -> dict:
     """Add the threat controls to an allow / prompt Access & Data rule unless the rule sets them itself or opts
     out with `threat_scanning: false`. Turn off globally with pab_threat_scanning=false."""
@@ -357,6 +377,7 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
             if kind in PAB_KINDS and kind != PAB_APP_KIND:
                 body = apply_rule_scope(body, variables)
             if kind == "pab_access_rule":
+                body = add_genai_prompt_logging(body, variables)
                 body = add_enhanced_logging(body, variables)
                 body = add_threat_scanning(body, variables)
             name = body["name"]
@@ -803,6 +824,33 @@ class Runner:
             return out
         return value
 
+    def cie_email_domains(self) -> list[str]:
+        """Email domains of the users synced to Prisma Browser from the Cloud Identity Engine (provider cie / sso)."""
+        if "cie:domains" not in self.refs:
+            doms = []
+            for u in self.pab.list_users():
+                mail = str(u.get("email") or "")
+                if str(u.get("provider", "")).lower() in ("cie", "sso") and "@" in mail:
+                    doms.append("@" + mail.split("@", 1)[1].lower())
+            self.refs["cie:domains"] = sorted(set(doms))
+        return self.refs["cie:domains"]
+
+    def resolve_login_domains(self, body: dict) -> dict:
+        """loginControls.*.domains may contain "cie": replaced by the CIE users' email domains at push time."""
+        lc = body.get("loginControls")
+        if not isinstance(lc, dict):
+            return body
+        for ctl in lc.values():
+            if isinstance(ctl, dict) and isinstance(ctl.get("domains"), list) and "cie" in [str(d).lower() for d in ctl["domains"]]:
+                found = self.cie_email_domains()
+                if not found:
+                    raise ApiError(0, "no users synced from Cloud Identity Engine to take login domains from - "
+                                      "set pab_login_allowed_domains to e.g. [\"@acme.com\"]")
+                rest = [d for d in ctl["domains"] if str(d).lower() != "cie"]
+                ctl["domains"] = list(dict.fromkeys(rest + found))
+                self.pending_notes.append(f"allowed login domains from Cloud Identity Engine: {', '.join(found)}")
+        return body
+
     def expand_targets(self, specific: dict) -> dict:
         """Pack shorthand inside applications.<segment>.specific:
         catalogApps: [catalog app names] -> applicationIds (predefined App-ID apps, so reporting shows the real app)
@@ -863,7 +911,7 @@ class Runner:
         if p.kind == PAB_APP_KIND:
             return self._apply_pab_app(p)
         orig = p  # keep app names (not IDs) for the run log
-        p = Planned(p.usecase, p.kind, p.name, self.resolve_refs(p.body), p.optional, p.order)
+        p = Planned(p.usecase, p.kind, p.name, self.resolve_login_domains(self.resolve_refs(p.body)), p.optional, p.order)
         existing = self.pab.find(p.kind, p.name)
         if existing and not self.update:
             self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=existing.get("id", "")), orig)
@@ -891,6 +939,11 @@ class Runner:
                     ev = body["tracking"].pop("evidenceType")
                     dropped.append(f"evidence type '{ev}' (kept enhanced logging; tenant said: {str(e)[:160]})")
                     continue
+                if ("not compatible" in str(e).lower() or "genaiprompt" in str(e).lower()) \
+                        and "genAIPrompt" in (body.get("dataControls") or {}):
+                    body["dataControls"].pop("genAIPrompt")
+                    dropped.append(f"genAIPrompt control (prompt collection flag kept; tenant said: {str(e)[:120]})")
+                    continue
                 if "wildcard not supported" in str(e).lower() and _drop_wildcard_urls(body):
                     # some controls (custom header / user agent) take exact hosts only: keep *://host/*, drop *://*.host/*
                     dropped.append("wildcard subdomain URLs (this control accepts exact hosts only)")
@@ -908,10 +961,10 @@ class Runner:
         else:
             raise ApiError(0, "too many unavailable controls")
         if existing:
-            note = f"left out (not available on this tenant): {', '.join(dropped)}" if dropped else ""
+            note = f"adjusted for this tenant: {', '.join(dropped)}" if dropped else ""
             self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=existing.get("id", ""), detail=note), orig)
             return
-        note = f"; left out (not available on this tenant): {', '.join(dropped)}" if dropped else ""
+        note = f"; adjusted for this tenant: {', '.join(dropped)}" if dropped else ""
         if replaced:
             note = "; recreated to remove the DLP profile the pack no longer sets" + note
         self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=created.get("id", ""),

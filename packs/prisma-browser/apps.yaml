@@ -26,7 +26,7 @@ variables:
   clipboard_dlp_urls: ["docs.stripe.com"]                  # page with unmasked test card numbers (/testing)
   social_media_apps: ["Facebook (facebook.com)", "X formerly Twitter (x.com)", "Twitter (twitter.com)", "LinkedIn (linkedin.com)", "Reddit (reddit.com)", "Instagram (instagram.com)"]
   social_media_urls: []
-  genai_unsanctioned_apps: ["OpenAI ChatGPT (chatgpt.com, chat.openai.com)", "Claude AI (claude.ai)", "Perplexity AI (perplexity.ai)", "DeepSeek Chat (chat.deepseek.com)"]
+  genai_unsanctioned_apps: ["OpenAI ChatGPT (chatgpt.com, chat.openai.com)", "Claude AI (claude.ai)", "Perplexity AI (perplexity.ai)"]   # DeepSeek: see pab_redirect_apps (redirected to the sanctioned tool)
   genai_unsanctioned_urls: []
   blocked_site_urls: ["example.org"]
   header_test_urls: ["httpbin.org"]

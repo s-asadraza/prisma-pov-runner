@@ -199,6 +199,10 @@ class FakeTenant(requests.Session):
                 if k in (rule.get("controls") or {}) or k in (rule.get("dataControls") or {}):
                     return FakeResp(403, {"error": {"code": "FORBIDDEN", "message": f"{k} is not available for this tenant"}})
             dlp = rule.get("dlp") or {}
+            if (dlp.get("profileId") or dlp.get("profile")) and getattr(self, "reject_genai_with_dlp", False) \
+                    and "genAIPrompt" in (rule.get("dataControls") or {}):
+                return FakeResp(400, {"error": {"code": "VALIDATION_ERROR", "message": "the selected data profile is not "
+                                      "compatible with one or more of the configured data controls"}})
             if (dlp.get("profileId") or dlp.get("profile")) and "maliciousFileProtection" in (rule.get("dataControls") or {}):
                 return FakeResp(400, {"error": {"code": "VALIDATION_ERROR", "message": "the selected data profile is not "
                                       "compatible with one or more of the configured data controls"}})
@@ -329,7 +333,7 @@ def test_browser():
     assert rc in (0, None), rc
     counts = {k: len(v) for k, v in fake.pab.items()}
     # masking + typing guard need a DLP profile (pab_dlp) -> 14 of 16 access rules (scanning is inside every allow rule; one contrast rule without it)
-    assert counts == {"sign-in": 1, "access-and-data": 14, "security": 9, "customization": 5}, counts
+    assert counts == {"sign-in": 1, "access-and-data": 18, "security": 9, "customization": 5}, counts
     assert fake.published == 1
     # controls the tenant isn't licensed for are left out, the rule is still created
     dev = [r for r in fake.pab["security"].values() if r["name"].startswith("PAB-Sec-Device-APIs")][0]
@@ -340,10 +344,32 @@ def test_browser():
     # real services -> predefined catalog app IDs; test-only sites -> URL patterns; no custom apps created
     ad = {r["name"]: r["applications"]["saas"]["specific"] for r in fake.pab["access-and-data"].values()
           if r["applications"]["saas"].get("accessMode") == "specific"}
-    assert ad["PAB-GenAI-Justify-POV"] == {"applicationIds": ["0APCATOPENAICHATGPT", "0APCATCLAUDEAI", "0APCATPERPLEXITYAI",
-                                                              "0APCATDEEPSEEKCHAT"]}, ad["PAB-GenAI-Justify-POV"]
+    assert ad["PAB-GenAI-Justify-POV"] == {"applicationIds": ["0APCATOPENAICHATGPT", "0APCATCLAUDEAI", "0APCATPERPLEXITYAI"]}, \
+        ad["PAB-GenAI-Justify-POV"]   # DeepSeek is redirected to the sanctioned tool instead
+    assert ad["PAB-Redirect-To-Sanctioned-POV"] == {"applicationIds": ["0APCATDEEPSEEKCHAT"]}
     assert ad["PAB-Block-Site-POV"] == {"urls": [{"url": "*://example.org/*"}, {"url": "*://*.example.org/*"}]}
     assert ad["PAB-Header-UserAgent-POV"] == {"urls": [{"url": "*://httpbin.org/*"}]}   # exact host only for header/UA
+    # GenAI prompt collection: every GenAI rule plus one rule for the whole AI category
+    allr = {r["name"]: r for r in fake.pab["access-and-data"].values()}
+    for n in ("PAB-GenAI-Justify-POV", "PAB-GenAI-No-Paste-POV", "PAB-GenAI-Prompt-Logging-POV"):
+        assert allr[n]["tracking"].get("shouldLogGenAiPrompt") is True and allr[n]["dataControls"]["genAIPrompt"] == {"action": "allow"}, n
+        assert "genai" not in allr[n]
+    assert allr["PAB-GenAI-Prompt-Logging-POV"]["applications"]["saas"]["specific"] == {"webClassifications": ["ArtificialIntelligence"]}
+    assert "shouldLogGenAiPrompt" not in allr["PAB-Block-Site-POV"].get("tracking", {})
+    # malicious URL categories blocked (best practice), redirect, corporate-only login with CIE user domains
+    mal = allr["PAB-Block-Malicious-Categories-POV"]
+    assert mal["access"]["action"] == "block" and {"Malware", "Phishing", "CommandAndControl"} <= set(
+        mal["applications"]["saas"]["specific"]["webClassifications"])
+    red = allr["PAB-Redirect-To-Sanctioned-POV"]
+    assert red["access"]["enforceRedirect"]["url"] == "https://copilot.microsoft.com" and "maliciousFileProtection" not in red.get("dataControls", {})
+    lg = allr["PAB-Login-Corp-Accounts-POV"]
+    assert lg["loginControls"]["formLogin"] == {"action": "allowSpecificDomains", "domains": ["@x.com"]}, lg["loginControls"]
+    assert {"url": "*://accounts.google.com/*"} in lg["applications"]["saas"]["specific"]["urls"]
+    # catch-all sets every login control, so login events no longer fall through to the tenant baseline
+    assert set(allr["PAB-Social-Login-Restrict-POV"]["loginControls"]) == {"socialLogin", "formLogin", "idpLogin", "passkeyLogin"}
+    # contrast rule switches scanning OFF explicitly (otherwise the catch-all's scanning applies to the EICAR site)
+    assert allr["PAB-Scan-Off-Contrast-POV"]["dataControls"] == {"maliciousFileProtection": {"action": "disable"},
+                                                                 "livePageScanning": {"action": "disable"}}
     # catalog app that doesn't list the demo site (Mega: help.mega.io only) -> app ID + the site as URL
     st = ad["PAB-Storage-Upload-Block-POV"]
     su = [u["url"] for u in st["urls"]]
@@ -358,7 +384,7 @@ def test_browser():
     # monitor mode + optional rules via variables
     rc = run(fake, ["apply", "-u", "access-data", "--mode", "monitor", "--var", "pab_corp_email_domains=['@acme.com']"]
              + common, None, product="browser")
-    assert len(fake.pab["access-and-data"]) == 15
+    assert len(fake.pab["access-and-data"]) == 19
     # custom apps left by older versions are swept by cleanup; the customer's own apps stay
     fake.pab["_apps"] = {i: {"id": i, "name": n, "type": "custom"} for i, n in
                          (("0APA", "PAB-Social-Media-POV"), ("0APB", "POV-PAB-Blocked-Site"), ("0APC", "Customer-CRM"))}
@@ -525,7 +551,7 @@ def test_dlp_profiles():
                     "--var", 'pab_dlp={"profileId": "11995007"}'], None, product="browser")
     assert rc in (0, None), rc
     rules = list(fake.pab["access-and-data"].values())
-    assert len(rules) == 18, len(rules)   # + clipboard-DLP and transfer-upload-DLP rules (need a profile)
+    assert len(rules) == 22, len(rules)   # + clipboard-DLP and transfer-upload-DLP rules (need a profile)
     masked = [r for r in rules if r["name"].startswith("PAB-Sensitive-Data-Masking")][0]
     assert masked["dlp"] == {"profileId": "11995007"}, masked.get("dlp")
     print("OK - DLP profiles listed (paged) and applied to Prisma Browser rules")
@@ -587,11 +613,11 @@ def test_every_allow_rule_scans_for_malware():
                 g = (b.get("profile_setting") or {}).get("group") or []
                 assert g and groups.get(g[0], {}).get("virus_and_wildfire_analysis"), f"{key}: {b['name']} has no AV/WildFire"
             if p.kind == "pab_access_rule" and p.name.startswith("PAB-Scan-Off-Contrast"):
-                assert "maliciousFileProtection" not in (b.get("dataControls") or {}), "contrast rule must not scan"
+                assert (b.get("dataControls") or {}).get("maliciousFileProtection") == {"action": "disable"}, "contrast rule must switch scanning off"
                 continue
             if p.kind == "pab_access_rule" and isinstance(b.get("dlp"), dict) and b["dlp"].get("profileId"):
                 continue   # DLP-profile rules can't carry the scanning controls (tenant rejects the combination)
-            if p.kind == "pab_access_rule" and (b.get("access") or {}).get("action", "allow") != "block":
+            if p.kind == "pab_access_rule" and (b.get("access") or {}).get("action", "allow") not in ("block", "redirect"):
                 dc = b.get("dataControls") or {}
                 assert "maliciousFileProtection" in dc and "livePageScanning" in dc, f"{b['name']} does not scan"
             assert not p.name.startswith("PAB-Malware-Scanning"), "separate scanning rule should be gone"
@@ -639,6 +665,8 @@ def test_enhanced_logging_and_split_rules():
         want = {"logLevel": "enhanced", "evidenceType": "screenshots"}
         if r[n].get("dlp"):
             want["dataSnippet"] = True          # DLP rules keep the matched snippet
+        if "GenAI" in n:
+            want["shouldLogGenAiPrompt"] = True  # GenAI rules also collect prompts
         assert r[n]["tracking"] == want, (n, r[n]["tracking"])
     assert r["PAB-Sensitive-Watermark-POV"]["tracking"]["logLevel"] == "on"
     assert "dlp" not in r["PAB-Sensitive-Clipboard-POV"] and r["PAB-Clipboard-DLP-POV"]["dlp"] == {"profileId": "11995052"}
@@ -647,6 +675,11 @@ def test_enhanced_logging_and_split_rules():
     apps = lambda n: r[n]["applications"]["saas"]["specific"]
     assert apps("PAB-Sensitive-Clipboard-POV") != apps("PAB-Clipboard-DLP-POV")
     assert apps("PAB-Storage-Upload-Block-POV") != apps("PAB-Transfer-Upload-DLP-POV")
+    # a tenant that refuses genAIPrompt next to a DLP profile: retried without the control, prompt flag kept
+    fg = FakeTenant(); fg.reject_genai_with_dlp = True
+    assert run(fg, ["apply", "-u", "access-data"] + common, None, product="browser") in (0, None)
+    tg = [x for x in fg.pab["access-and-data"].values() if x["name"] == "PAB-GenAI-Typing-Guard-POV"][0]
+    assert "genAIPrompt" not in tg["dataControls"] and tg["tracking"]["shouldLogGenAiPrompt"] is True, tg
     fake = FakeTenant()
     fake.reject_evidence = True
     assert run(fake, ["apply", "-u", "access-data"] + common, None, product="browser") in (0, None)

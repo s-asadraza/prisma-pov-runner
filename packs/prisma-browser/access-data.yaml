@@ -16,6 +16,18 @@ prerequisites:
   - 'For DLP, data masking and typing guard set pab_dlp to {profileId: "<E-DLP data profile ID>"} (those two rules are skipped without it)'
 
 variables:
+  # Palo Alto Networks URL Filtering best practice: block the malicious / high-risk categories
+  pab_block_categories: [CommandAndControl, Malware, Phishing, Grayware, Ransomware, ScanningActivity, CompromisedWebsite,
+                         DynamicDNS, Parked, ProxyAvoidanceAndAnonymizers, Hacking, EncryptedDNS, Questionable, Extremism,
+                         CopyrightInfringement, PeerToPeer]
+  # Login restriction: "cie" = the email domains of the users synced to Prisma Browser from Cloud Identity Engine
+  # (looked up at push time); add more as "@acme.com"
+  pab_login_allowed_domains: ["cie"]
+  pab_login_restrict_urls: ["accounts.google.com", "login.live.com", "login.microsoftonline.com"]
+  # Redirect: these catalog apps send the user to the sanctioned tool
+  pab_redirect_apps: ["DeepSeek Chat (chat.deepseek.com)"]
+  pab_redirect_url: "https://copilot.microsoft.com"
+  pab_genai_prompt_logging: true      # collect prompts sent to GenAI apps (all rules marked genai, plus the AI-category rule)
   pab_dlp: __omit__                   # e.g. {profileId: "11995044"} (from the Enterprise DLP API)
   pab_corp_email_domains: []          # e.g. ["@acme.com"] -> only corporate accounts may log in to the sensitive app
   pab_ui_selectors: []                # e.g. [{name: Export button, selector: "#export", action: disable}]
@@ -221,11 +233,52 @@ objects:
         microphone: {action: block}
       tracking: {logLevel: "on"}
 
+  # ---------------------------------------------------------------- threat prevention by URL category
+  - kind: pab_access_rule
+    order: 50
+    body:
+      name: "PAB-Block-Malicious-Categories-${prefix}"
+      description: "Block malicious and high-risk URL categories (Palo Alto Networks URL Filtering best practice)"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {webClassifications: "${pab_block_categories}"}}}
+      access:
+        action: block
+        customDialogText: {title: "Blocked: security risk", description: "This site is in a URL category that is blocked for security reasons."}
+
+  # ---------------------------------------------------------------- login restriction (corporate accounts only)
+  - kind: pab_access_rule
+    order: 380
+    body:
+      name: "PAB-Login-Corp-Accounts-${prefix}"
+      description: "Only corporate accounts (email domains of the users synced from Cloud Identity Engine) can sign in to Google and Microsoft; personal accounts are blocked"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {sites: "${pab_login_restrict_urls}"}}}
+      access: {action: allow}
+      loginControls:
+        formLogin: {action: allowSpecificDomains, domains: "${pab_login_allowed_domains}"}
+
+  # ---------------------------------------------------------------- redirect to the sanctioned tool
+  - kind: pab_access_rule
+    order: 390
+    body:
+      name: "PAB-Redirect-To-Sanctioned-${prefix}"
+      description: "Unsanctioned AI tool: tell the user and redirect to the company-approved one"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${pab_redirect_apps}"}}}
+      access:
+        action: redirect
+        enforceRedirect: {url: "${pab_redirect_url}", redirectMode: notifyAndRedirect, autoRedirect: true}
+      threat_scanning: false
+
   # ---------------------------------------------------------------- generative AI
   - kind: pab_access_rule
     order: 400
     body:
       name: "PAB-GenAI-Justify-${prefix}"
+      genai: true            # collect GenAI prompts (pab_genai_prompt_logging)
       description: "Unsanctioned GenAI requires a business justification"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -239,6 +292,7 @@ objects:
     order: 410
     body:
       name: "PAB-GenAI-No-Paste-${prefix}"
+      genai: true            # collect GenAI prompts (pab_genai_prompt_logging)
       description: "Block pasting into unsanctioned GenAI (address bar excluded)"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -254,6 +308,7 @@ objects:
     when: pab_dlp   # needs a compatible Enterprise DLP data profile (tenant rejects the default)
     body:
       name: "PAB-GenAI-Typing-Guard-${prefix}"
+      genai: true            # collect GenAI prompts (pab_genai_prompt_logging)
       description: "Typing guard sanitizes sensitive data typed into GenAI prompts"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
@@ -263,6 +318,17 @@ objects:
         typingGuard: {action: enable}
       dlp: "${pab_dlp}"
       tracking: {logLevel: enhanced}
+
+  - kind: pab_access_rule
+    order: 430
+    body:
+      name: "PAB-GenAI-Prompt-Logging-${prefix}"
+      description: "Collect the prompts users send to every GenAI application (predefined Artificial Intelligence category)"
+      genai: true
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {webClassifications: ["ArtificialIntelligence"]}}}
+      access: {action: allow}
 
   # ---------------------------------------------------------------- access block
   - kind: pab_access_rule
@@ -305,6 +371,11 @@ objects:
       applications: {saas: {accessMode: specific, specific: {sites: "${noscan_test_urls}"}}}
       access: {action: allow}
       threat_scanning: false
+      # explicitly OFF: Prisma Browser takes each control from the first matching rule that sets it, so a rule that only
+      # leaves scanning out still gets it from the catch-all rule below
+      dataControls:
+        maliciousFileProtection: {action: disable}
+        livePageScanning: {action: disable}
       tracking: {logLevel: "on"}
 
   # ---------------------------------------------------------------- any SaaS (also the catch-all allow)
@@ -318,7 +389,12 @@ objects:
       applications: {saas: {accessMode: any}}
       access: {action: allow}
       loginControls:
+        # every login control is set here: Prisma Browser takes each control from the first rule that sets it, so
+        # leaving form / IdP / passkey login out would attribute all login events to the tenant's baseline rule
         socialLogin: {action: blockSpecific, providers: [facebook, x]}
+        formLogin: {action: allowAll}
+        idpLogin: {action: allowAll}
+        passkeyLogin: {action: allow}
       tracking: {logLevel: "on"}
 
   - kind: pab_access_rule
@@ -337,6 +413,18 @@ objects:
       tracking: {logLevel: "on"}
 
 demo:
+  - show: Malicious URL categories blocked
+    how: Open https://urlfiltering.paloaltonetworks.com/test-malware and https://urlfiltering.paloaltonetworks.com/test-phishing
+    expect: Block page "Blocked - security risk"; event with rule PAB-Block-Malicious-Categories-${prefix}
+  - show: Personal accounts blocked on Google / Microsoft sign-in
+    how: Sign in at accounts.google.com with a personal Gmail address, then with a corporate address
+    expect: Personal account blocked, corporate account allowed (rule PAB-Login-Corp-Accounts-${prefix})
+  - show: Redirect to the sanctioned AI tool
+    how: Open chat.deepseek.com
+    expect: Notice, then redirect to ${pab_redirect_url} (rule PAB-Redirect-To-Sanctioned-${prefix})
+  - show: GenAI prompt collection
+    how: Ask ChatGPT, Copilot or Gemini a question in Prisma Browser
+    expect: The prompt text appears on the event under Prisma Browser > Events (rule PAB-GenAI-Prompt-Logging-${prefix} or the GenAI rule for that app)
   - show: Watermark on the sensitive app
     how: Open ${sensitive_app_urls} in Prisma Browser
     expect: Diagonal watermark with the user's details and a QR code over the page
