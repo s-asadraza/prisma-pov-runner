@@ -241,6 +241,9 @@ class PabClient(_Rest):
     def update(self, kind: str, obj_id: str, body: dict) -> dict:
         return self.request("PATCH", f"/policy/{PAB_KINDS[kind]}/rules/{obj_id}", json=body)
 
+    def get(self, kind: str, obj_id: str) -> dict:
+        return self.request("GET", f"/policy/{PAB_KINDS[kind]}/rules/{obj_id}") or {}
+
     def delete(self, kind: str, obj_id: str) -> None:
         self.request("DELETE", f"/policy/{PAB_KINDS[kind]}/rules/{obj_id}")
 

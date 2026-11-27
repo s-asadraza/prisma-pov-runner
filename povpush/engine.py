@@ -678,32 +678,31 @@ class Runner:
         orig = p  # keep app names (not IDs) for the run log
         p = Planned(p.usecase, p.kind, p.name, self.resolve_refs(p.body), p.optional, p.order)
         existing = self.pab.find(p.kind, p.name)
-        if existing:
-            oid = existing.get("id", "")
-            if self.update:
-                body = {k: v for k, v in p.body.items() if k != "name"}
-                if p.kind == "pab_access_rule" and "dlp" not in body and existing.get("dlp"):
-                    body["dlp"] = {"profileId": None}   # PATCH keeps omitted fields: unlink a profile the pack dropped
-                try:
-                    self.pab.update(p.kind, oid, body)
-                except ApiError as e:
-                    if "evidencetype" not in str(e).lower() or not (body.get("tracking") or {}).get("evidenceType"):
-                        raise
-                    body["tracking"] = {k: v for k, v in body["tracking"].items() if k != "evidenceType"}
-                    self.pab.update(p.kind, oid, body)
-                self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid), orig)
-            else:
-                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), orig)
+        if existing and not self.update:
+            self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=existing.get("id", "")), orig)
             return
+        replaced = False
+        if existing and p.kind == "pab_access_rule" and "dlp" not in p.body:
+            full = self.pab.get(p.kind, existing["id"]) if existing.get("id") else {}
+            if (full.get("dlp") or {}).get("profile") or (full.get("dataControls") or {}).get("dlpProfile"):
+                # the pack no longer attaches a DLP profile: PATCH can't remove it reliably (omitted fields are kept,
+                # and the new controls are validated against the old profile), so the rule is recreated
+                self.pab.delete(p.kind, existing["id"])
+                existing, replaced = None, True
         body, dropped = copy.deepcopy(p.body), []
-        for _ in range(10):
+        if existing:
+            body.pop("name", None)
+        for _ in range(12):
             try:
-                created = self.pab.create(p.kind, body)
+                if existing:
+                    created = self.pab.update(p.kind, existing["id"], body) or {"id": existing["id"]}
+                else:
+                    created = self.pab.create(p.kind, body)
                 break
             except ApiError as e:
                 if "evidencetype" in str(e).lower() and (body.get("tracking") or {}).get("evidenceType"):
                     ev = body["tracking"].pop("evidenceType")
-                    dropped.append(f"screenshot evidence '{ev}' (kept enhanced logging)")
+                    dropped.append(f"evidence type '{ev}' (kept enhanced logging; tenant said: {str(e)[:160]})")
                     continue
                 feat = unavailable_feature(str(e))
                 if not feat or not _drop_control(body, feat):
@@ -717,7 +716,13 @@ class Runner:
                     return
         else:
             raise ApiError(0, "too many unavailable controls")
+        if existing:
+            note = f"left out (not available on this tenant): {', '.join(dropped)}" if dropped else ""
+            self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=existing.get("id", ""), detail=note), orig)
+            return
         note = f"; left out (not available on this tenant): {', '.join(dropped)}" if dropped else ""
+        if replaced:
+            note = "; recreated to remove the DLP profile the pack no longer sets" + note
         self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=created.get("id", ""),
                          detail=f"Prisma Browser > {RULEBASE_LABEL.get(p.kind, p.kind)} rulebase (draft), "
                                 f"mode {p.body.get('mode', '?')}{note}"), orig)

@@ -135,25 +135,43 @@ class FakeTenant(requests.Session):
             if method == "DELETE":
                 apps.pop(parts[-1], None)
                 return FakeResp(204)
+            if method in ("PATCH", "PUT"):
+                apps.setdefault(parts[-1], {"id": parts[-1], "type": "custom"}).update({"name": body.get("name", apps.get(parts[-1], {}).get("name"))})
+                return FakeResp(200, {"id": parts[-1]})
         if path == "/configuration-management/draft/publish":
             self.published += 1
             return FakeResp(201, {"version": self.published})
         m = re.match(r"/policy/([a-z-]+)(?:/rules(?:/(.+))?)?$", path)
+        assert m, f"unexpected Prisma Browser path {method} {path}"
         ptype, oid = m.group(1), m.group(2)
         rules = self.pab.setdefault(ptype, {})
         if method == "GET" and not path.endswith("/rules") and oid is None:
             return FakeResp(200, {"data": [{"type": "rule", "id": k, "name": v["name"]} for k, v in rules.items()]})
+        if method == "GET" and oid:
+            return FakeResp(200, {"id": oid, **rules.get(oid, {})})
+
+        def validate(rule):
+            """the real tenant's checks: evidence type, unlicensed controls, DLP profile + scanning controls"""
+            if getattr(self, "reject_evidence", False) and (rule.get("tracking") or {}).get("evidenceType"):
+                return FakeResp(400, {"error": {"message": "tracking.evidenceType: must be one of [eventRecording]"}})
+            for k in ("localNetworkAccessRestrictions", "developerToolsOnWebPages", "userDataDirectoryProtection"):
+                if k in (rule.get("controls") or {}) or k in (rule.get("dataControls") or {}):
+                    return FakeResp(403, {"error": {"code": "FORBIDDEN", "message": f"{k} is not available for this tenant"}})
+            dlp = rule.get("dlp") or {}
+            if (dlp.get("profileId") or dlp.get("profile")) and "maliciousFileProtection" in (rule.get("dataControls") or {}):
+                return FakeResp(400, {"error": {"code": "VALIDATION_ERROR", "message": "the selected data profile is not "
+                                      "compatible with one or more of the configured data controls"}})
+            return None
+
         if method == "POST":
             refs = json.dumps(body)
             assert "@app:" not in refs, "unresolved app reference sent to API"
             for k in ("name", "mode"):
                 if k not in body:
                     return FakeResp(400, {"message": f"{k} required"})
-            if getattr(self, "reject_evidence", False) and (body.get("tracking") or {}).get("evidenceType"):
-                return FakeResp(400, {"error": {"message": "tracking.evidenceType: must be one of [eventRecording]"}})
-            for k in ("localNetworkAccessRestrictions", "developerToolsOnWebPages"):   # unlicensed on this tenant
-                if k in (body.get("controls") or {}) or k in (body.get("dataControls") or {}):
-                    return FakeResp(403, {"error": {"code": "FORBIDDEN", "message": f"{k} is not available for this tenant"}})
+            bad = validate(body)
+            if bad:
+                return bad
             nid = "0RL" + uuid.uuid4().hex[:24]
             # real API: a new rule is inserted at the TOP of its rulebase (position 1)
             self.pab[ptype] = {nid: dict(body), **rules}
@@ -162,7 +180,11 @@ class FakeTenant(requests.Session):
             rules.pop(oid, None)
             return FakeResp(204)
         if method == "PATCH":
-            rules[oid].update(body)
+            merged = {**rules[oid], **body}       # real PATCH keeps omitted fields
+            bad = validate(merged)
+            if bad:
+                return bad
+            rules[oid] = merged
             return FakeResp(200, {"id": oid})
         return FakeResp(405, {})
 
@@ -537,6 +559,28 @@ def test_enhanced_logging_and_split_rules():
     print("OK - enhanced logging + screenshot on block/warn rules (fallback if rejected); clipboard/upload split")
 
 
+def test_update_path_like_real_tenant():
+    """Overwrite (update) gets the same handling as create: unlicensed controls are left out, and a rule that
+    still carries a DLP profile the pack dropped is recreated (PATCH would keep the profile and be rejected)."""
+    import os
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    common = ["--report-dir", "/tmp/povpush-test", "-y"]
+    fake = FakeTenant()
+    assert run(fake, ["apply", "-u", "all"] + common, None, product="browser") in (0, None)
+    acc = fake.pab["access-and-data"]
+    clip = next(k for k, v in acc.items() if v["name"] == "PAB-Sensitive-Clipboard-POV")
+    acc[clip]["dlp"] = {"profile": {"id": "11995052", "name": "Any-CCN"}}          # left from an older version
+    acc[clip]["dataControls"].pop("maliciousFileProtection", None)
+    rc = run(fake, ["apply", "-u", "all", "--update", "--var", 'pab_dlp={"profileId": "11995052"}'] + common, None,
+             product="browser")
+    assert rc in (0, None), rc
+    r = {v["name"]: v for v in fake.pab["access-and-data"].values()}
+    assert "dlp" not in r["PAB-Sensitive-Clipboard-POV"] and "maliciousFileProtection" in r["PAB-Sensitive-Clipboard-POV"]["dataControls"]
+    dev = {v["name"]: v for v in fake.pab["security"].values()}["PAB-Sec-Device-APIs-POV"]
+    assert "localNetworkAccessRestrictions" not in dev["controls"]
+    print("OK - overwrite: unlicensed controls left out on update; stale DLP profile removed by recreating the rule")
+
+
 def test_browser_rule_order():
     """Prisma Browser puts new rules on top; the toolkit creates last-to-first so the rulebase ends up in pack
     order - specific rules first, the any-site catch-all last (otherwise it wins every access decision)."""
@@ -571,5 +615,6 @@ if __name__ == "__main__":
     test_browser_rule_order()
     test_suffix_naming_and_legacy_cleanup()
     test_enhanced_logging_and_split_rules()
+    test_update_path_like_real_tenant()
     test_tsg_from_client_id()
     test_failure_blocks_push()
