@@ -204,13 +204,22 @@ class FakeTenant(requests.Session):
                                       "compatible with one or more of the configured data controls"}})
             return None
 
+        def url_input(b):
+            """rule input wants urls as [{"url": ...}] (reads return plain strings)"""
+            for seg in (b.get("applications") or {}).values():
+                for u in (seg.get("specific") or {}).get("urls") or []:
+                    if not isinstance(u, dict):   # real API: decode UrlInput: "{" expected
+                        return FakeResp(400, {"error": {"code": "VALIDATION_ERROR", "message": 'decode UrlInput: "{" expected'}})
+                    assert u["url"].startswith("*://") and u["url"].endswith("/*"), u
+            return None
+
         if method == "POST":
             refs = json.dumps(body)
             assert "@app:" not in refs, "unresolved app reference sent to API"
             assert '"catalogApps"' not in refs and '"sites"' not in refs, "pack shorthand sent to API"
-            for seg in (body.get("applications") or {}).values():
-                for u in (seg.get("specific") or {}).get("urls") or []:
-                    assert u.startswith("*://") and u.endswith("/*"), u
+            bad = url_input(body)
+            if bad:
+                return bad
             for k in ("name", "mode"):
                 if k not in body:
                     return FakeResp(400, {"message": f"{k} required"})
@@ -225,6 +234,9 @@ class FakeTenant(requests.Session):
             rules.pop(oid, None)
             return FakeResp(204)
         if method == "PATCH":
+            bad = url_input(body)
+            if bad:
+                return bad
             merged = {**rules[oid], **body}       # real PATCH keeps omitted fields
             bad = validate(merged)
             if bad:
@@ -323,15 +335,16 @@ def test_browser():
           if r["applications"]["saas"].get("accessMode") == "specific"}
     assert ad["PAB-GenAI-Justify-POV"] == {"applicationIds": ["0APCATOPENAICHATGPT", "0APCATCLAUDEAI", "0APCATPERPLEXITYAI",
                                                               "0APCATDEEPSEEKCHAT"]}, ad["PAB-GenAI-Justify-POV"]
-    assert ad["PAB-Block-Site-POV"] == {"urls": ["*://example.org/*", "*://*.example.org/*"]}
+    assert ad["PAB-Block-Site-POV"] == {"urls": [{"url": "*://example.org/*"}, {"url": "*://*.example.org/*"}]}
     # catalog app that doesn't list the demo site (Mega: help.mega.io only) -> app ID + the site as URL
     st = ad["PAB-Storage-Upload-Block-POV"]
-    assert "0APCATMEGA" in st["applicationIds"] and "*://mega.nz/*" in st["urls"] and "*://*.dropbox.com/*" not in st["urls"], st
+    su = [u["url"] for u in st["urls"]]
+    assert "0APCATMEGA" in st["applicationIds"] and "*://mega.nz/*" in su and "*://*.dropbox.com/*" not in su, st
     # app missing from the tenant's catalog -> matched by its URL, still no custom app
     fake2 = FakeTenant(); fake2.no_catalog = {"Claude AI"}
     assert run(fake2, ["apply", "-u", "access-data"] + common, None, product="browser") in (0, None)
     g = [r for r in fake2.pab["access-and-data"].values() if r["name"] == "PAB-GenAI-Justify-POV"][0]["applications"]["saas"]["specific"]
-    assert "0APCATCLAUDEAI" not in g["applicationIds"] and g["urls"] == ["*://claude.ai/*", "*://*.claude.ai/*"], g
+    assert "0APCATCLAUDEAI" not in g["applicationIds"] and g["urls"] == [{"url": "*://claude.ai/*"}, {"url": "*://*.claude.ai/*"}], g
     assert "_apps" not in fake2.pab
     assert "_apps" not in fake.pab
     # monitor mode + optional rules via variables

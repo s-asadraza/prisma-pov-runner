@@ -598,6 +598,7 @@ class Runner:
         self.continue_on_error = continue_on_error
         self.results: list[Result] = []
         self.refs: dict[str, str] = {}  # custom app name -> id
+        self.pending_notes: list[str] = []   # notes about the item being applied, printed after its result line
         self.total = 0
 
     def _log(self, r: Result, plan_item: "Planned | None" = None):
@@ -627,6 +628,9 @@ class Runner:
                 print(f"        likely cause: {hint}")
         elif r.detail:
             print(f"        {r.detail}")
+        for n in self.pending_notes:
+            print(f"        note: {n}")
+        self.pending_notes.clear()
 
     # ---- preflight
     def preflight(self, order: list[str], cases: dict[str, UseCase], variables: dict) -> list[str]:
@@ -808,14 +812,14 @@ class Runner:
             else:
                 missing.append(name)
         if used_url:
-            print(f"        note: matched by URL: {'; '.join(used_url)}")
+            self.pending_notes.append(f"matched by URL: {'; '.join(used_url)}")
         if missing:
-            print(f"        note: not in this tenant's app catalog and no site given, skipped: {', '.join(missing)}")
+            self.pending_notes.append(f"not in this tenant's app catalog and no site given, skipped: {', '.join(missing)}")
         if ids:
             out["applicationIds"] = list(dict.fromkeys(ids))
         urls = list(specific.get("urls") or []) + site_patterns(_as_list(specific.get("sites"))) + fallback_urls
-        if urls:
-            out["urls"] = list(dict.fromkeys(urls))
+        if urls:   # rule input wants [{"url": "*://host/*"}] (reads come back as plain strings)
+            out["urls"] = [{"url": u} for u in dict.fromkeys(u["url"] if isinstance(u, dict) else u for u in urls)]
         if specific.get("catalogApps") and not ids and not urls and not specific.get("webClassifications"):
             raise ApiError(0, f"none of the catalog apps were found: {', '.join(missing)}")
         return out
