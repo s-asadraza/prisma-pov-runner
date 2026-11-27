@@ -1,6 +1,6 @@
 # Enterprise DLP data profile shared by Prisma Access, Prisma Browser and Endpoint DLP.
 # Replicates the POV tenant's "Any-CCN-SSN" profile: credit card numbers OR US Social Security Numbers,
-# low confidence, any number of matches. Packs include it with:  - include: ../shared/dlp-profile.yaml
+# low confidence, any number of matches; its data filtering profile blocks and inspects non-file traffic. Packs include it with:  - include: ../shared/dlp-profile.yaml
 # Whichever product is pushed first creates it; the others find it by name and reuse it.
 objects:
   - kind: dlp_data_profile
@@ -10,6 +10,9 @@ objects:
       description: "POV: credit card numbers or US Social Security Numbers (low confidence, any count)"
       profile_type: advanced
       tags: {classification: [pab, endpoint]}
+      # data filtering profile settings (applied right after the profile is created, as on the SCM DLP page):
+      # block on match, and inspect non-file (inline text) traffic too - needed for inline and Endpoint DLP
+      inline: {action: block, non_file_based: true}
       detection_rules:
         - rule_type: expression_tree
           expression_tree:

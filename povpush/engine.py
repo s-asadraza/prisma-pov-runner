@@ -16,6 +16,19 @@ from .clients import (ALL_PAB_KINDS, CLEANUP_ORDER, DLP_PROFILE_KIND, EDLP_KINDS
                       SCM_KINDS, ApiError,
                       EdlpClient, PabClient, ScmClient)
 
+DLP_FALLBACK = "Sensitive Content"   # predefined Enterprise DLP profile used when ours cannot be created
+
+
+def _swap_strings(value, mapping: dict):
+    if isinstance(value, str):
+        return mapping.get(value, value)
+    if isinstance(value, list):
+        return [_swap_strings(v, mapping) for v in value]
+    if isinstance(value, dict):
+        return {k: _swap_strings(v, mapping) for k, v in value.items()}
+    return value
+
+
 DLP_REF = "@dlp:"    # in Prisma Browser rule bodies, "@dlp:<data profile name>" is replaced by the profile's ID
 REF_PREFIX = "@app:"  # in Prisma Browser rule bodies, "@app:<custom app name>" is replaced by its ID
 
@@ -677,6 +690,7 @@ class Runner:
         self.results: list[Result] = []
         self.refs: dict[str, str] = {}  # custom app name -> id
         self.pending_notes: list[str] = []   # notes about the item being applied, printed after its result line
+        self.dlp_alias: dict[str, str] = {}  # DLP profile name -> fallback profile name, when ours cannot be created
         self.total = 0
 
     def _log(self, r: Result, plan_item: "Planned | None" = None):
@@ -825,6 +839,9 @@ class Runner:
 
     def _apply_scm(self, p: Planned) -> str:
         p = self.check_app_ids(p)
+        if self.dlp_alias:     # the POV DLP profile could not be created: point profile groups at the fallback
+            import dataclasses
+            p = dataclasses.replace(p, body=_swap_strings(p.body, self.dlp_alias))
         existing = self.scm.find(p.kind, p.name, self.folder, self.position)
         if existing:
             oid = existing.get("id", "")
@@ -969,15 +986,44 @@ class Runner:
                 self.dlp.update_profile(oid, p.body)
                 self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid), p)
             else:
-                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), p)
+                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid,
+                                 detail=self._dlp_filtering(p, oid).lstrip("; ")), p)
         else:
-            created = self.dlp.create_profile(p.body)
+            try:
+                created = self.dlp.create_profile(p.body)
+            except ApiError as e:
+                # the DLP API would not create it: use the predefined Sensitive Content profile instead, so the
+                # rules that need a DLP profile are still created
+                fb = self.dlp.find_profile(DLP_FALLBACK)
+                if not fb:
+                    raise
+                oid = str(fb["id"])
+                self.refs["dlp:" + p.name] = oid
+                self.dlp_alias[p.name] = DLP_FALLBACK
+                self._log(Result(p.usecase, p.kind, p.name, "skipped",
+                                 f"could not be created ({str(e)[:160]}); the DLP rules use the predefined "
+                                 f"'{DLP_FALLBACK}' profile instead (id {oid})"), p)
+                return
             oid = str(created.get("id") or (self.dlp.find_profile(p.name) or {}).get("id") or "")
+            extra = self._dlp_filtering(p, oid)
             self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=oid,
-                             detail=f"Enterprise DLP > Data Profiles, id {oid}"), p)
+                             detail=f"Enterprise DLP > Data Profiles, id {oid}{extra}"), p)
         self.refs["dlp:" + p.name] = oid
         if self.scm:
             self.wait_for_scm_data_profile(p.name)
+
+    def _dlp_filtering(self, p: Planned, oid: str) -> str:
+        """Block + non-file inspection on the POV profile's data filtering profile (pack key 'inline')."""
+        inline = (p.body or {}).get(self.dlp.FILTERING_KEY) or {}
+        if not inline:
+            return ""
+        action, non_file = inline.get("action", "block"), bool(inline.get("non_file_based", True))
+        try:
+            if self.dlp.set_filtering(oid, p.name, action, non_file):
+                return f"; data filtering profile: action {action}, non-file {'on' if non_file else 'off'}"
+            return "; data filtering profile not found yet - set its action in SCM"
+        except ApiError as e:
+            return f"; could not set the data filtering profile action ({str(e)[:120]})"
 
     def wait_for_scm_data_profile(self, name: str, timeout: int | None = None) -> bool:
         """Enterprise DLP profiles reach SCM as data filtering profiles a little later; Prisma Access profile groups

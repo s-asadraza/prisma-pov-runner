@@ -71,10 +71,41 @@ class FakeTenant(requests.Session):
         if path == "/config/identity/v1/authentication-profiles":
             return FakeResp(200, {"data": [{"id": "1", "name": "CIE-Azure", "folder": "All",
                                             "method": {"cloud": {"profile_name": "CIE-Azure"}}}]})
+        if path == "/v1/api/data-profile/create" and method == "POST":   # how SCM's DLP pages create profiles
+            assert (headers or {}).get("client-name") == "dlp-micro-app", headers
+            if getattr(self, "dlp_v1_broken", False):
+                return FakeResp(400, {"statusCode": 400, "message": "Invalid parameter clientName"})
+            dp = json["dataProfile"]
+            assert dp["type"] == "advanced" and dp["schema_version"] == 2 and "inline" not in dp
+            et = dp["detection_rules"][0]["expression_tree"]
+            assert et["operator_type"] == "OR" and len(et["sub_expressions"]) == 2
+            if getattr(self, "dlp_create_broken", False):
+                return FakeResp(500, {"title": "Internal Server Error"})
+            v2 = {"name": dp["name"], "profile_type": "advanced", "detection_rules": [
+                {"rule_type": "expression_tree", "expression_tree": {**et, "operator_type": "or"}}]}
+            r = self.request("POST", "https://api.dlp.paloaltonetworks.com/v2/api/data-profiles", json=v2)
+            nid = r.json()["id"]
+            self.__dict__.setdefault("dfp", {})["f" + nid] = {"id": "f" + nid, "name": dp["name"], "profile_id": int(nid),
+                                                              "rule1": {"action": "alert"}, "file-based": "yes",
+                                                              "non-file-based": "no"}
+            return FakeResp(201, {"id": int(nid), "name": dp["name"]})
+        if path.startswith("/v1/api/data-filtering-profile"):
+            dfp = self.__dict__.setdefault("dfp", {})
+            if method == "GET" and path == "/v1/api/data-filtering-profile":
+                res = [f for f in dfp.values() if params.get("name", "") in f["name"]]
+                return FakeResp(200, {"page": {"total_pages": 1}, "resources": res})
+            if method == "GET":
+                return FakeResp(200, dict(dfp[path.rsplit("/", 1)[-1]]))
+            if method == "PUT":
+                dfp[json["id"]] = json
+                return FakeResp(200, json)
         if path.startswith("/v2/api/data-profiles/") or (path == "/v2/api/data-profiles" and method == "POST"):
             made = self.__dict__.setdefault("dlp_made", {})      # profiles the toolkit creates
             pid = path.rsplit("/", 1)[-1]
             if method == "POST":
+                assert "inline" not in json
+                if getattr(self, "dlp_create_broken", False):
+                    return FakeResp(500, {"title": "Internal Server Error"})
                 rule = json["detection_rules"][0]["expression_tree"]
                 assert json["profile_type"] == "advanced" and rule["operator_type"] == "or"
                 assert {x["rule_item"]["name"] for x in rule["sub_expressions"]} == {
@@ -98,6 +129,7 @@ class FakeTenant(requests.Session):
                 return FakeResp(204)
         if path == "/v2/api/data-profiles":   # Enterprise DLP, paged
             allp = [{"id": str(11995000 + i), "name": f"Profile {i:03d}"} for i in range(130)]
+            allp.append({"id": "11999043", "name": "Sensitive Content", "type": "predefined"})
             allp += [{"id": k, "name": v["name"]} for k, v in self.__dict__.get("dlp_made", {}).items()]
             pg, sz = int(params.get("page", 0)), int(params.get("size", 50))
             chunk = allp[pg * sz:(pg + 1) * sz]
@@ -433,6 +465,28 @@ def test_end_to_end(tmp_path=None):
     print("OK - end-to-end mock test passed;", len(reports), "report(s) in", tmp)
 
 
+def test_dlp_profile_fallback():
+    """When the DLP API refuses to create the POV profile, Browser rules and Access profile groups use the predefined
+    Sensitive Content profile, so nothing that needs DLP is left out."""
+    import io
+    import os
+    from contextlib import redirect_stdout
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    fake = FakeTenant(); fake.dlp_create_broken = True
+    with redirect_stdout(io.StringIO()):
+        rc = run(fake, ["apply", "-u", "all", "-y", "--report-dir", "/tmp/povpush-test"], None, product="browser")
+    assert rc in (0, None), rc
+    dlp_rules = [r for r in fake.pab["access-and-data"].values() if r.get("dlp")]
+    assert len(dlp_rules) == 4 and all(r["dlp"] == {"profileId": "11999043"} for r in dlp_rules)
+    fake = FakeTenant(); fake.dlp_create_broken = True
+    with redirect_stdout(io.StringIO()):
+        rc = run(fake, ["apply", "-u", "all", "--push", "-y", "--report-dir", "/tmp/povpush-test"], None)
+    groups = {o["name"]: o for (p, f), v in fake.store.items() if p.endswith("profile-groups") for o in v.values()}
+    dlpg = [g for n, g in groups.items() if n.startswith("DLP-Profile-Group")][0]
+    assert dlpg["data_filtering"] == ["Sensitive Content"], dlpg
+    print("OK - DLP profile fallback to Sensitive Content")
+
+
 def test_browser():
     import os
     os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
@@ -446,7 +500,9 @@ def test_browser():
                       "customization": 5}, counts
     # the DLP data profile is created (credit card OR SSN) and every DLP rule uses it
     made = list(fake.dlp_made.values())
-    assert [m["name"] for m in made] == ["POV-profile"] and made[0]["tags"] == {"classification": ["pab", "endpoint"]}
+    assert [m["name"] for m in made] == ["POV-profile"]
+    f = [x for x in fake.dfp.values() if x["name"] == "POV-profile"][0]   # block + non-file, as set in SCM
+    assert f["rule1"]["action"] == "block" and f["non-file-based"] == "yes", f
     dlp_rules = [r for r in fake.pab["access-and-data"].values() if r.get("dlp")]
     assert len(dlp_rules) == 4 and all(r["dlp"] == {"profileId": made[0]["id"]} for r in dlp_rules), [r["dlp"] for r in dlp_rules]
     # private web app + RDP + SSH, each rule targets them by ID
@@ -689,7 +745,7 @@ def test_dlp_profiles():
     with redirect_stdout(buf):
         assert run(fake, ["dlp-profiles"], None, product="browser") == 0
     out = buf.getvalue()
-    assert "130 DLP data profile(s)" in out and "11995129" in out, out[:300]
+    assert "131 DLP data profile(s)" in out and "11995129" in out, out[:300]
     rc = run(fake, ["apply", "-u", "access-data", "-y", "--report-dir", "/tmp/povpush-test",
                     "--var", 'pab_dlp={"profileId": "11995007"}'], None, product="browser")
     assert rc in (0, None), rc

@@ -424,7 +424,7 @@ def cmd_apply(args, product):
     if is_access:
         folder = resolve_folder(scm, folder)
     dlp = DlpClient(tokens, base=cfg.get("dlp_base", DLP_BASE), verbose=args.verbose) \
-        if any(p.kind == "dlp_data_profile" for p in plan) or product.backend == "pab" else None
+        if any(p.kind == "dlp_data_profile" for p in plan) or product.backend in ("pab", "edlp") else None
     runner = Runner(scm, pab, folder, update=args.update, continue_on_error=not args.stop_on_error, edlp=edlp, dlp=dlp)
 
     warnings: list[str] = []

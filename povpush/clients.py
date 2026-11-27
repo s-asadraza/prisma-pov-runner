@@ -394,8 +394,80 @@ class DlpClient(_Rest):
                 return p
         return None
 
+    # SCM's own DLP pages create profiles through the v1 API with these headers; the documented v2 create returns
+    # HTTP 500 on some tenants, so v1 is tried first and v2 is the fallback.
+    SCM_UI_HEADERS = {"client-name": "dlp-micro-app", "service-name": "dlp-micro-app"}
+    FILTERING_KEY = "inline"     # pack-only key in a profile body: {action, non_file_based} for the data filtering profile
+
+    @staticmethod
+    def _v1_body(body: dict) -> dict:
+        """Pack/v2 profile body -> the {"dataProfile": ...} shape SCM sends to /v1/api/data-profile/create."""
+        import copy
+        rules = copy.deepcopy(body.get("detection_rules") or [])
+        for r in rules:
+            et = r.get("expression_tree") or {}
+            if et.get("operator_type"):
+                et["operator_type"] = str(et["operator_type"]).upper()
+            et.setdefault("groupLayer", 1)
+            et.setdefault("rule_item", None)
+            for s in et.get("sub_expressions") or []:
+                s.setdefault("operator_type", None)
+                s.setdefault("sub_expressions", [])
+                ri = s.get("rule_item") or {}
+                ri.pop("match_type", None)
+                ri.setdefault("by_unique_count", False)
+                ri.setdefault("local_supported", True)
+        dp = {"name": body["name"], "profile_status": "active", "profile_type": "custom", "status": "non_hidden",
+              "type": body.get("profile_type", "advanced"), "schema_version": 2,
+              "detection_rules": rules, "scan_coverage_types": ["content"]}
+        if body.get("description"):
+            dp["description"] = body["description"]
+        return {"dataProfile": dp}
+
     def create_profile(self, body: dict) -> dict:
-        return self.request("POST", "/v2/api/data-profiles", json=body) or {}
+        body = {k: v for k, v in body.items() if k != self.FILTERING_KEY}
+        try:
+            return self.request("POST", "/v1/api/data-profile/create", json=self._v1_body(body),
+                                headers=self.SCM_UI_HEADERS) or {}
+        except ApiError as v1_err:
+            try:
+                return self.request("POST", "/v2/api/data-profiles", json=body) or {}
+            except ApiError as v2_err:
+                raise ApiError(v2_err.status, f"{v2_err} (v1 create: {v1_err})") from v2_err
+
+    def find_filtering_profile(self, profile_id: str, name: str) -> dict | None:
+        """The data filtering profile Enterprise DLP makes for each data profile (what Prisma Access and the
+        firewalls enforce: action, file / non-file inspection)."""
+        for page in range(10):
+            data = self.request("GET", "/v1/api/data-filtering-profile", headers=self.SCM_UI_HEADERS,
+                                params={"sort": "-updated_at", "page": page, "limit": 100, "name": name}) or {}
+            for f in data.get("resources") or []:
+                if str(f.get("profile_id")) == str(profile_id) or (not profile_id and f.get("name") == name):
+                    return f
+            pg = data.get("page") or {}
+            if page + 1 >= int(pg.get("total_pages") or 1):
+                return None
+        return None
+
+    def set_filtering(self, profile_id: str, name: str, action: str = "block", non_file_based: bool = True,
+                      wait: int = 60) -> bool:
+        """Set the action (alert/block) and non-file (inline text) inspection on the profile's data filtering
+        profile, as SCM does on save. It appears a moment after the data profile, so this waits for it."""
+        deadline = time.time() + wait
+        while True:
+            f = self.find_filtering_profile(profile_id, name)
+            if f or time.time() >= deadline:
+                break
+            time.sleep(5)
+        if not f:
+            return False
+        full = self.request("GET", f"/v1/api/data-filtering-profile/{f['id']}", headers=self.SCM_UI_HEADERS) or f
+        yn = "yes" if non_file_based else "no"
+        full["rule1"] = {**(full.get("rule1") or {}), "action": action}
+        full.update({"non-file-based": yn, "nonFileBased": yn, "fileBased": full.get("file-based", "yes"),
+                     "action": action})
+        self.request("PUT", "/v1/api/data-filtering-profile", json=full, headers=self.SCM_UI_HEADERS)
+        return True
 
     def update_profile(self, profile_id: str, body: dict) -> dict:
         return self.request("PUT", f"/v2/api/data-profiles/{profile_id}", json=body) or {}
