@@ -6,7 +6,7 @@
 
 services:
   pov-toolkit:
-    image: ${POV_IMAGE:-ghcr.io/s-asadraza/prisma-pov-toolkit:latest}   # set POV_IMAGE in .env
+    image: ${POV_IMAGE:-ghcr.io/s-asadraza/prisma-sase-pov-runner:latest}   # set POV_IMAGE in .env
     build: .
     container_name: pov-toolkit
     # Published on localhost only. To reach it from other machines, change to "8765:8765".

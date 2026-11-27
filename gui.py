@@ -393,7 +393,7 @@ def run_job(job_id: str, req: dict):
 
 # --------------------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
-    server_version = "POVToolkit/" + __version__
+    server_version = "POVRunner/" + __version__
 
     def log_message(self, fmt, *args):  # quieter console
         pass
@@ -659,7 +659,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="POV toolkit GUI")
+    ap = argparse.ArgumentParser(description="Prisma SASE POV Runner GUI")
     ap.add_argument("--host", default=os.environ.get("POV_GUI_HOST", "127.0.0.1"),
                     help="address to listen on (default 127.0.0.1; 0.0.0.0 inside a container)")
     ap.add_argument("--port", type=int, default=int(os.environ.get("POV_GUI_PORT", "8765")))
@@ -670,7 +670,7 @@ def main():
     (ROOT / "exports").mkdir(exist_ok=True)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     url = f"http://{'127.0.0.1' if a.host in ('0.0.0.0', '::') else a.host}:{a.port}"
-    print(f"Prisma SASE POV Toolkit GUI listening on {a.host}:{a.port} - open {url}  (Ctrl+C to stop)", flush=True)
+    print(f"Prisma SASE POV Runner GUI listening on {a.host}:{a.port} - open {url}  (Ctrl+C to stop)", flush=True)
     global REQUIRE_AUTH
     REQUIRE_AUTH = a.host not in ("127.0.0.1", "localhost", "::1")
     if REQUIRE_AUTH or AUTH.configured():

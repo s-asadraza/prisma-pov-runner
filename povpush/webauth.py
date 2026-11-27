@@ -208,7 +208,7 @@ def _page(title: str, body: str) -> bytes:
     return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='robots' content='noindex'>"
             f"<meta name='viewport' content='width=device-width, initial-scale=1'><link rel='icon' href='data:,'>"
             f"<title>{html.escape(title)}</title><style>{_CSS}</style></head><body><div class='card'>"
-            f"<div class='brand'><span class='dot'></span>Prisma SASE POV Toolkit</div>{body}<p class='muted' style='margin-top:18px;font-size:12px'>Support &amp; feedback: <a href='mailto:asraza@paloaltonetworks.com'>asraza@paloaltonetworks.com</a></p></div></body></html>").encode()
+            f"<div class='brand'><span class='dot'></span>Prisma SASE POV Runner</div>{body}<p class='muted' style='margin-top:18px;font-size:12px'>Support &amp; feedback: <a href='mailto:asraza@paloaltonetworks.com'>asraza@paloaltonetworks.com</a></p></div></body></html>").encode()
 
 
 def _msg(code: str | None, extra: str = "") -> str:
@@ -222,7 +222,7 @@ def _msg(code: str | None, extra: str = "") -> str:
 
 
 def login_page(code: str | None = None) -> bytes:
-    return _page("Prisma SASE POV Toolkit · Sign in", f"""
+    return _page("Prisma SASE POV Runner · Sign in", f"""
 <div class='tag'>Sign in to push Prisma Access &amp; Prisma Browser POV policy.</div>{_msg(code)}
 <form method='post' action='/login' autocomplete='on'>
 <label for='u'>Username</label><input id='u' name='username' autocomplete='username' required autofocus>
@@ -231,8 +231,8 @@ def login_page(code: str | None = None) -> bytes:
 
 
 def setup_page(error: str = "") -> bytes:
-    return _page("Prisma SASE POV Toolkit · Create account", f"""
-<div class='tag'>First run: create the account that signs in to this toolkit.</div>{_msg(None, error)}
+    return _page("Prisma SASE POV Runner · Create account", f"""
+<div class='tag'>First run: create the account that signs in to the POV Runner.</div>{_msg(None, error)}
 <form method='post' action='/setup' autocomplete='off'>
 <label for='u'>Username</label><input id='u' name='username' autocomplete='username' required autofocus>
 <label for='p'>Password (at least {MIN_PASSWORD} characters)</label>
@@ -244,7 +244,7 @@ def setup_page(error: str = "") -> bytes:
 
 
 def account_page(user: str, error: str = "") -> bytes:
-    return _page("Prisma SASE POV Toolkit · Change password", f"""
+    return _page("Prisma SASE POV Runner · Change password", f"""
 <div class='tag'>Signed in as <b>{html.escape(user)}</b></div>{_msg(None, error)}
 <form method='post' action='/account' autocomplete='off'>
 <label for='o'>Current password</label><input id='o' name='current' type='password' autocomplete='current-password' required autofocus>
@@ -253,7 +253,7 @@ def account_page(user: str, error: str = "") -> bytes:
 <label for='c'>Confirm new password</label>
 <input id='c' name='confirm' type='password' autocomplete='new-password' required minlength='{MIN_PASSWORD}'>
 <button type='submit'>Change password</button></form>
-<div class='foot'><a href='/'>Back to the toolkit</a></div>""")
+<div class='foot'><a href='/'>Back to the POV Runner</a></div>""")
 
 
 def validate_new(user: str, password: str, confirm: str) -> str:

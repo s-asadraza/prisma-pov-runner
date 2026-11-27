@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
-<title>Prisma SASE POV Toolkit</title>
+<title>Prisma SASE POV Runner</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root {
@@ -112,7 +112,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><span class="dot"></span>Prisma SASE POV Toolkit</div>
+  <div class="brand"><span class="dot"></span>Prisma SASE POV Runner</div>
   <div class="seg" id="productSeg">
     <button data-p="access" class="on" data-tip="Work with Prisma Access policy in Strata Cloud Manager: security, decryption, DLP, GenAI and ZTNA rules.">Prisma Access</button>
     <button data-p="browser" data-tip="Work with Prisma Browser policy: sign-in, access &amp; data, browser security and customization rulebases.">Prisma Browser</button>
@@ -124,7 +124,7 @@
     <span id="who"></span> · <a id="chpw" href="/account" style="color:#b9c0cf" data-tip="Change the password you sign in to this toolkit with. Signs out all sessions.">Change password</a> ·
     <a href="/logout" style="color:#b9c0cf" data-tip="End this session. A running job keeps running on the server.">Sign out</a>
   </span>
-  <span class="ver" data-tip="Questions, problems or ideas for the toolkit? Email the author.">Support &amp; feedback: <a href="mailto:asraza@paloaltonetworks.com?subject=Prisma%20SASE%20POV%20Toolkit" style="color:#e8ebf2">asraza@paloaltonetworks.com</a></span>
+  <span class="ver" data-tip="Questions, problems or ideas for the POV Runner? Email the author.">Support &amp; feedback: <a href="mailto:asraza@paloaltonetworks.com?subject=Prisma%20SASE%20POV%20Runner" style="color:#e8ebf2">asraza@paloaltonetworks.com</a></span>
   <span class="ver" id="ver"></span>
 </header>
 
@@ -315,7 +315,7 @@ function fillTenants(pick) {
   const sel = $("#tenant"); const ts = S.meta.tenants;
   const file = ts.filter(t => t.source === "file"), saved = ts.filter(t => t.source === "saved");
   const opt = t => `<option value="${esc(t.name)}">${esc(t.name)} · TSG ${esc(t.tsg_id)}</option>`;
-  sel.innerHTML = (saved.length ? `<optgroup label="Saved in the toolkit">${saved.map(opt).join("")}</optgroup>` : "")
+  sel.innerHTML = (saved.length ? `<optgroup label="Saved in the POV Runner">${saved.map(opt).join("")}</optgroup>` : "")
     + (file.length ? `<optgroup label="From tenants.yaml">${file.map(opt).join("")}</optgroup>` : "")
     + `<option value="__manual">+ Add a tenant…</option>`;
   sel.value = ts.some(t => t.name === pick) ? pick : (ts[0] ? ts[0].name : "__manual");
@@ -569,7 +569,7 @@ async function saveTenant() {
 
 function deleteTenant() {
   const t = tenantObj(); if (!t) return;
-  showDialog(`Delete saved tenant ${esc(t.name)}?`, `<p>Removes its credentials and saved variable values from the toolkit. Nothing changes on the tenant itself.</p>`,
+  showDialog(`Delete saved tenant ${esc(t.name)}?`, `<p>Removes its credentials and saved variable values from the POV Runnet. Nothing changes on the tenant itself.</p>`,
     [["Cancel", null], ["Delete", async () => {
       const r = await api("/api/tenants/delete", { name: t.name });
       S.meta.tenants = r.tenants; delete S.ov[t.name]; fillTenants(null); store.set("pov.tenant", $("#tenant").value); onTenant();

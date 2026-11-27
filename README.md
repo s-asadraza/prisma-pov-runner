@@ -1,4 +1,4 @@
-# Prisma SASE POV Toolkit
+# Prisma SASE POV Runner
 
 Support and feedback: Asad Raza ( SASE Domain Consultant Palo Alto Networks ) Email: asraza@paloaltonetworks.com
 
@@ -19,9 +19,9 @@ and gives you a demo script for every feature it configures.
 1. Make a folder and get the compose file:
 
    ```bash
-   mkdir -p pov-toolkit && cd pov-toolkit
+   mkdir -p pov-runner && cd pov-runner
    mkdir -p config runs exports data
-   curl -fsSLO https://raw.githubusercontent.com/s-asadraza/prisma-pov-toolkit/main/docker-compose.yml
+   curl -fsSLO https://raw.githubusercontent.com/s-asadraza/prisma-sase-pov-runner/main/docker-compose.yml
    ```
 
    If the repository is private, copy `docker-compose.yml` from GitHub by hand and sign in to the registry first:

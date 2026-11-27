@@ -75,8 +75,8 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,format=short
           labels: |
-            org.opencontainers.image.title=Prisma POV Toolkit
-            org.opencontainers.image.description=Push Prisma Access and Prisma Browser POV demo policy (CLI + web GUI)
+            org.opencontainers.image.title=Prisma SASE POV Runner
+            org.opencontainers.image.description=Push best-practice POV policy to Prisma Access, Prisma Browser, ADEM and Endpoint DLP (web GUI)
 
       - name: Build (and push unless PR)
         uses: docker/build-push-action@v6

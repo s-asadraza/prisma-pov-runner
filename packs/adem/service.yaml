@@ -40,7 +40,7 @@ objects:
       virus_and_wildfire_analysis: ["${bp_wildfire_av}"]
       dns_security: ["${bp_dns_security}"]
   - kind: tag
-    body: {name: "ADEM-${prefix}", color: Azure Blue, comments: "ADEM POV rules (POV toolkit)"}
+    body: {name: "ADEM-${prefix}", color: Azure Blue, comments: "ADEM POV rules (Prisma SASE POV Runner)"}
   - kind: address
     body: {name: "ADEM-Agents-${prefix}", fqdn: agents.dem.prismaaccess.com, tag: ["ADEM-${prefix}"]}
   - kind: address

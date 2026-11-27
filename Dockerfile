@@ -1,5 +1,5 @@
-# POV Toolkit for Prisma Access and Prisma Browser
-#   docker build -t prisma-pov-toolkit:2.0 .
+# Prisma SASE POV Runner (Prisma Access, Prisma Browser, ADEM, Endpoint DLP)
+#   docker build -t prisma-sase-pov-runner .
 #   docker compose up -d            (GUI on http://127.0.0.1:8765)
 FROM python:3.12-slim
 
