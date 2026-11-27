@@ -16,6 +16,7 @@ variables:
   # Sites the customer wants to see blocked / always allowed during the demo
   demo_blocked_urls: ["example.org", "www.example.org"]
   demo_allowed_urls: ["paloaltonetworks.com", "*.paloaltonetworks.com"]
+  dlp_profile_create: true   # create the <suffix>-profile Enterprise DLP data profile (used by the DLP and GenAI packs)
 
 requires:
   - {kind: anti_spyware_profile, name: "${bp_spyware}", hint: "Set --var bp_spyware=<name> to another Anti-Spyware profile."}
@@ -25,6 +26,8 @@ requires:
   - {kind: dns_security_profile, name: "${bp_dns_security}"}
 
 objects:
+  # Enterprise DLP data profile <suffix>-profile (credit card OR US SSN), shared with Prisma Browser and Endpoint DLP
+  - include: ../shared/dlp-profile.yaml
   - kind: tag
     body: {name: "Demo-${prefix}", color: Orange, comments: "Created by POV policy pusher"}
   - kind: tag

@@ -81,13 +81,20 @@ class FakeTenant(requests.Session):
                     "Credit Card Number", "National Id - US Social Security Number - SSN"}
                 nid = str(20000000 + len(made))
                 made[nid] = {"id": nid, **json}
+                # the real tenant syncs E-DLP profiles into SCM as data filtering profiles
+                key = ("/config/security/v1/data-filtering-profiles", "Shared")
+                did = str(uuid.uuid4())
+                self.store.setdefault(key, {})[did] = {"id": did, "name": json["name"], "folder": "Shared"}
                 return FakeResp(201, {"id": nid})
             if method == "PUT":
                 made[pid].update(json)
                 return FakeResp(200, made[pid])
             if method == "DELETE":
                 assert not any(json_dumps_has(r, pid) for v in self.pab.values() for r in v.values()), "profile still in use"
-                made.pop(pid, None)
+                gone = made.pop(pid, None)
+                for v in self.store.get(("/config/security/v1/data-filtering-profiles", "Shared"), {}).copy().items():
+                    if gone and v[1]["name"] == gone["name"]:
+                        del self.store[("/config/security/v1/data-filtering-profiles", "Shared")][v[0]]
                 return FakeResp(204)
         if path == "/v2/api/data-profiles":   # Enterprise DLP, paged
             allp = [{"id": str(11995000 + i), "name": f"Profile {i:03d}"} for i in range(130)]
@@ -382,7 +389,10 @@ def test_end_to_end(tmp_path=None):
     assert rc in (0, None), rc
     n_scm = sum(len(v) for v in fake.store.values())
     n_pab = sum(len(v) for v in fake.pab.values())
-    assert n_scm == 31 and n_pab == 0, (n_scm, n_pab)   # sanctioned AI is now matched by App-ID (no custom URL category)
+    assert n_scm == 32 and n_pab == 0, (n_scm, n_pab)   # + the synced <suffix>-profile data filtering profile
+    assert [m["name"] for m in fake.dlp_made.values()] == ["POV890-profile"]   # created once, before the profile groups
+    groups = {o["name"]: o for (p, f), v in fake.store.items() if p.endswith("profile-groups") for o in v.values()}
+    assert groups["DLP-Profile-Group-POV890"]["data_filtering"] == ["POV890-profile"], groups["DLP-Profile-Group-POV890"]
     gen = [o for (p, f), v in fake.store.items() if p.endswith("security-rules") for o in v.values()
            if o["name"].startswith("GenAI-Sanctioned-Allow-")][0]
     assert gen["application"] == ["ms-office365-copilot", "bing-copilot-search", "google-gemini"] and gen["category"] == ["any"], gen
@@ -394,7 +404,7 @@ def test_end_to_end(tmp_path=None):
     assert g2["application"] == ["google-gemini"], g2["application"]
     # default folder is Prisma Access: objects there, push to both deployments
     assert fake.pushed == [{"folders": ["Mobile Users", "Remote Networks"], "description": fake.pushed[0]["description"]}]
-    assert {f for (p, f), v in fake.store.items() if v} == {"Prisma Access"}
+    assert {f for (p, f), v in fake.store.items() if v and "data-filtering" not in p} == {"Prisma Access"}
     assert fake.published == 0
     # move-to-top called for every rule, last-wanted first
     assert len(fake.moves) == 12
@@ -436,7 +446,7 @@ def test_browser():
                       "customization": 5}, counts
     # the DLP data profile is created (credit card OR SSN) and every DLP rule uses it
     made = list(fake.dlp_made.values())
-    assert [m["name"] for m in made] == ["Any-CCN-SSN-POV"] and made[0]["tags"] == {"classification": ["pab", "endpoint"]}
+    assert [m["name"] for m in made] == ["POV-profile"] and made[0]["tags"] == {"classification": ["pab", "endpoint"]}
     dlp_rules = [r for r in fake.pab["access-and-data"].values() if r.get("dlp")]
     assert len(dlp_rules) == 4 and all(r["dlp"] == {"profileId": made[0]["id"]} for r in dlp_rules), [r["dlp"] for r in dlp_rules]
     # private web app + RDP + SSH, each rule targets them by ID
@@ -634,8 +644,8 @@ def test_legacy_shared_folder_idempotent():
     for _ in range(2):
         rc = run(fake, ["apply", "-u", "baseline", "--folder", "Shared"] + common, None)
         assert rc in (0, None), rc
-    assert {f for (p, f), v in fake.store.items() if v} == {"Prisma Access"}
-    assert sum(len(v) for v in fake.store.values()) == 7
+    assert {f for (p, f), v in fake.store.items() if v and "data-filtering" not in p} == {"Prisma Access"}
+    assert sum(len(v) for (p, f), v in fake.store.items() if "data-filtering" not in p) == 7
 
     from povpush.auth import TokenProvider
     from povpush.clients import ScmClient
@@ -702,8 +712,15 @@ def test_adem_and_endpoint_dlp():
 
     fake = FakeTenant()
     with redirect_stdout(io.StringIO()):
+        assert run(fake, ["apply", "-u", "all", "--var", "edlp_data_profile=__omit__"] + common, None, product="edlp") in (0, None)
+    assert not fake.__dict__.get("edlp"), "DLP set to none, no groups -> nothing to create"
+    # default: the shared <suffix>-profile is created and the data-in-motion rules use its ID
+    with redirect_stdout(io.StringIO()):
         assert run(fake, ["apply", "-u", "all"] + common, None, product="edlp") in (0, None)
-    assert not fake.__dict__.get("edlp"), "no profile, no groups -> nothing to create"
+    pid = [k for k, v in fake.dlp_made.items() if v["name"] == "POV137-profile"]
+    assert pid and {p["name"] for p in fake.edlp.values()} >= {"EDLP-DIM-USB-POV137", "EDLP-DIM-Print-POV137"}
+    assert all(pid[0] in json.dumps(p) for p in fake.edlp.values() if "DIM" in p["name"]), list(fake.edlp.values())[0]
+    fake = FakeTenant()
     buf = io.StringIO()
     with redirect_stdout(buf):
         rc = run(fake, ["apply", "-u", "all", "--var", "edlp_data_profile=11995007", "--var", "edlp_block_all_usb=true",

@@ -1,20 +1,19 @@
 title: Enterprise DLP (inline data protection)
 description: >
   Applies Enterprise DLP data profiles to uploads towards cloud storage, webmail, file-sharing
-  and generative-AI sites. Uses predefined E-DLP data profiles ("Sensitive Content" and
-  "Bulk CCN" by default), which are synced into SCM as data filtering profiles. Set the data
-  profile action (Alert or Block) in the E-DLP data profile itself.
+  and generative-AI sites with the <suffix>-profile Enterprise DLP data profile (credit card or
+  US SSN) that the toolkit creates; it appears in SCM as a data filtering profile. Pick another
+  profile in the GUI's DLP list if the customer has their own.
 
 depends_on: [baseline, decryption]
 
 prerequisites:
   - Enterprise DLP license active on the tenant
-  - The chosen data profiles exist (Configuration > Data Loss Prevention > Data Profiles). Predefined ones include "Sensitive Content" and "Bulk CCN"
   - Decryption is working (DLP cannot inspect TLS uploads otherwise)
   - Enterprise DLP Data Filtering Settings reviewed (file size limits, action on max size)
 
 variables:
-  dlp_data_profiles: ["Sensitive Content"]
+  dlp_data_profiles: ["${prefix}-profile"]   # created by the baseline pack (credit card OR US SSN)
   dlp_users: ["any"]
   dlp_categories:
     - online-storage-and-backup
@@ -23,9 +22,6 @@ variables:
     - artificial-intelligence
     - social-networking
     - unknown
-
-requires:
-  - {kind: data_filtering_profile, name: "${dlp_data_profiles}", hint: "Check the data profile name in SCM, then --var dlp_data_profiles='[\"<name>\"]'"}
 
 objects:
   - kind: profile_group

@@ -83,8 +83,8 @@ The **Policy preview** tab lists every rule and object, in the order they will s
   customer; they are saved per tenant. The **Private Access** pack (Prisma Browser) uses placeholder addresses for the
   internal web app, the RDP host and the SSH host (`private_web_app_url`, `private_rdp_host`, `private_ssh_host`):
   set them to the customer's hosts before pushing.
-- **DLP** (bottom bar): Prisma Browser creates its own data profile, *Any-CCN-SSN* (credit card or US SSN), and
-  uses it for the DLP rules. Pick another of the tenant's profiles here instead, or *none* to skip the DLP rules.
+- **DLP**: the toolkit creates its own Enterprise DLP data profile, *&lt;suffix&gt;-profile* (credit card or US SSN),
+  and uses it in Prisma Access, Prisma Browser and Endpoint DLP. Nothing to pick.
 - **Prisma Browser only - Users for all policies** (above the rules): pick a user group or user for every rule, or
   click a rule's **Users** column to change just that rule. Users and groups come from the tenant (Cloud Identity
   Engine).

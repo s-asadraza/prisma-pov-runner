@@ -53,7 +53,7 @@ ALL_PAB_KINDS = set(PAB_KINDS) | set(PAB_APP_KINDS) | {DLP_PROFILE_KIND}
 # Deletion order for cleanup (rules first, tags last)
 CLEANUP_ORDER = [
     "edlp_policy", "pab_signin_rule", "pab_access_rule", "pab_security_rule", "pab_customization_rule", "pab_custom_app",
-    "pab_private_app", "pab_nonweb_app", "dlp_data_profile",
+    "pab_private_app", "pab_nonweb_app",
     "security_rule", "decryption_rule",
     "profile_group",
     "url_access_profile", "anti_spyware_profile", "vulnerability_profile", "wildfire_av_profile",
@@ -61,6 +61,7 @@ CLEANUP_ORDER = [
     "hip_profile", "hip_object",
     "url_category", "application_group", "application_filter", "address_group", "address",
     "tag",
+ "dlp_data_profile",
 ]
 
 

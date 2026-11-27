@@ -1,0 +1,25 @@
+# Enterprise DLP data profile shared by Prisma Access, Prisma Browser and Endpoint DLP.
+# Replicates the POV tenant's "Any-CCN-SSN" profile: credit card numbers OR US Social Security Numbers,
+# low confidence, any number of matches. Packs include it with:  - include: ../shared/dlp-profile.yaml
+# Whichever product is pushed first creates it; the others find it by name and reuse it.
+objects:
+  - kind: dlp_data_profile
+    when: dlp_profile_create
+    body:
+      name: "${prefix}-profile"
+      description: "POV: credit card numbers or US Social Security Numbers (low confidence, any count)"
+      profile_type: advanced
+      tags: {classification: [pab, endpoint]}
+      detection_rules:
+        - rule_type: expression_tree
+          expression_tree:
+            operator_type: or
+            sub_expressions:
+              - rule_item: {id: "67daa85836f22e3bf16b491e", name: "Credit Card Number", version: 1,
+                            detection_technique: regex, match_type: include, occurrence_operator_type: any,
+                            confidence_level: low}
+                sub_expressions: []
+              - rule_item: {id: "67daa85c36f22e3bf16b49db", name: "National Id - US Social Security Number - SSN",
+                            version: 1, detection_technique: regex, match_type: include,
+                            occurrence_operator_type: any, confidence_level: low}
+                sub_expressions: []

@@ -15,7 +15,7 @@ variables:
   sanctioned_ai_apps: ["ms-office365-copilot", "bing-copilot-search", "google-gemini"]      # predefined App-IDs of the company-approved AI tools
   genai_users: ["any"]
   genai_dlp: true
-  genai_data_profiles: ["Sensitive Content"]
+  genai_data_profiles: ["${prefix}-profile"]   # created by the baseline pack
 
 objects:
   - kind: url_access_profile

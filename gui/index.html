@@ -211,7 +211,7 @@
     <label><input type="checkbox" id="optUpdateE" data-tip="If an Endpoint DLP rule with the same name exists, replace it with the pack version."> Overwrite</label>
     <button class="btn" id="btnInspect" data-tip="Read-only: show the Endpoint DLP rules and peripherals already on the tenant as raw JSON, to check the API format. Changes nothing.">Inspect tenant</button>
   </div>
-  <div class="opts" id="optsDlpPick">
+  <div class="opts" id="optsDlpPick" style="display:none">
     <label>DLP <select id="optDlp" data-tip="Enterprise DLP data profile from this tenant. Prisma Access: used in the DLP profile group (default 'Sensitive Content'). Prisma Browser: attached to the clipboard and upload rules, and enables the data-masking and typing-guard rules (skipped without a profile).">
       <option value="">pack default</option></select></label>
     <button class="btn" id="btnDlp" style="padding:5px 9px" data-tip="Reload the DLP data profiles from the tenant.">↻</button>
@@ -281,7 +281,7 @@ async function init() {
   $("#btnSaveTenant").onclick = saveTenant;
   $("#btnFolders").onclick = loadFolders;
   $("#optFolder").onchange = showPushTo;
-  ["#cid", "#csecret"].forEach(id => $(id).addEventListener("change", () => { if (creds() && creds().client_secret && creds().tsg_id) { loadFolders(); loadDlp(); } refresh(); }));
+  ["#cid", "#csecret"].forEach(id => $(id).addEventListener("change", () => { if (creds() && creds().client_secret && creds().tsg_id) { loadFolders(); if (SHOW_DLP_PICKER) loadDlp(); } refresh(); }));
   $("#btnDelTenant").onclick = deleteTenant;
   $("#cid").addEventListener("input", onClientId);
   document.querySelectorAll("#productSeg button").forEach(b => b.onclick = () => setProduct(b.dataset.p));
@@ -356,9 +356,23 @@ async function loadFolders() {
 }
 
 // ------------------------------------------------------------------ DLP profiles (Enterprise DLP API)
+// DLP profile picker (bottom bar) is switched off for now: every product uses the <suffix>-profile data profile the
+// toolkit creates. Set to true to bring the picker back (its markup and code are kept).
+const SHOW_DLP_PICKER = false;
+async function clearDlpChoice() {
+  // with the picker hidden, a profile chosen earlier would apply with no way to change it - drop it once
+  if (SHOW_DLP_PICKER) return;
+  const keys = { access: ["dlp_data_profiles"], browser: ["pab_dlp"], edlp: ["edlp_data_profile"] };
+  for (const [prod, ks] of Object.entries(keys)) {
+    const o = ovFor(prod);
+    if (!ks.some(k => k in o)) continue;
+    ks.forEach(k => delete o[k]);
+    try { await api("/api/overrides", { tenant: tkey(), product: prod, vars: o }); } catch (e) { /* keep going */ }
+  }
+}
 function ovFor(product) { const t = (S.ov[tkey()] ||= {}); return (t[product] ||= {}); }
 function currentDlp() {
-  const e = ovFor("edlp").edlp_data_profile; if (e) return String(e);
+  const e = ovFor("edlp").edlp_data_profile; if (e === "__omit__") return "__none__"; if (e) return String(e);
   const b = ovFor("browser").pab_dlp; if (b === "__omit__") return "__none__"; if (b && b.profileId) return String(b.profileId);
   const a = ovFor("access").dlp_data_profiles;
   const hit = (S.dlp[tkey()] || []).find(p => Array.isArray(a) && a[0] === p.name);
@@ -366,9 +380,8 @@ function currentDlp() {
 }
 function renderDlp(note) {
   const list = S.dlp[tkey()] || []; const cur = currentDlp(); const sel = $("#optDlp");
-  const dflt = { access: "pack default (Sensitive Content)", browser: "POV profile Any-CCN-SSN (created for you)",
-                 edlp: "none (data-in-motion rules skipped)" }[S.product] || "none";
-  const none = S.product === "browser" ? `<option value="__none__">none (DLP rules skipped)</option>` : "";
+  const dflt = "POV profile <suffix>-profile (created for you)";
+  const none = S.product !== "access" ? `<option value="__none__">none (DLP rules skipped)</option>` : "";
   sel.innerHTML = `<option value="">${esc(note || dflt)}</option>` + none +
     list.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
   sel.value = cur === "__none__" && none ? cur : list.some(p => p.id === cur) ? cur : "";
@@ -387,7 +400,7 @@ async function setDlp(id) {
   const p = (S.dlp[tkey()] || []).find(x => x.id === id);
   const a = ovFor("access"), b = ovFor("browser"), e = ovFor("edlp");
   if (p) { a.dlp_data_profiles = [p.name]; b.pab_dlp = { profileId: p.id }; e.edlp_data_profile = p.id; }
-  else if (id === "__none__") { b.pab_dlp = "__omit__"; }
+  else if (id === "__none__") { b.pab_dlp = "__omit__"; e.edlp_data_profile = "__omit__"; }
   else { delete a.dlp_data_profiles; delete b.pab_dlp; delete e.edlp_data_profile; }
   for (const prod of ["access", "browser", "edlp"]) {
     try { await api("/api/overrides", { tenant: tkey(), product: prod, vars: ovFor(prod) }); }
@@ -597,7 +610,8 @@ function onTenant() {
       + (t.secret_available ? "" : `<br><span style="color:var(--bad)">Secret not found — export ${esc(t.secret_env || "the secret env var")} before starting the GUI.</span>`)
     : `Fill in the service account and click <b>Save tenant</b> to keep it. You can also run without saving.`;
   setFolder(t ? t.folder : "Prisma Access");
-  if (t && t.secret_available) { loadFolders(); loadDlp(); if (backend() === "pab") loadIdentity(true); } else renderDlp();
+  if (SHOW_DLP_PICKER) { if (t && t.secret_available) loadDlp(); else renderDlp(); } else clearDlpChoice().then(refresh);
+  if (t && t.secret_available) { loadFolders(); if (backend() === "pab") loadIdentity(true); }
   $("#connPill").className = "pill"; $("#connPill").textContent = "not tested";
   refresh();
 }
@@ -616,7 +630,7 @@ function setProduct(p) {
   if (be === "scm" && S.meta) { const t = tenantObj(); if (t && t.secret_available) loadFolders(); }
   $("#optsBrowser").style.display = be === "pab" ? "" : "none";
   $("#optsEdlp").style.display = be === "edlp" ? "" : "none";
-  $("#optsDlpPick").style.display = p === "adem" ? "none" : "";
+  $("#optsDlpPick").style.display = !SHOW_DLP_PICKER || p === "adem" ? "none" : "";
   $("#btnApply").dataset.tip = TIPS[be][0];
   $("#btnCommit").dataset.tip = TIPS[be][1];
   $("#btnCommit").style.display = be === "edlp" ? "none" : "";

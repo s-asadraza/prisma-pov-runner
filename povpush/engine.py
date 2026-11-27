@@ -107,6 +107,18 @@ class UseCase:
     retired: list[dict] = field(default_factory=list)     # objects older versions created; cleanup still deletes them
 
 
+def _expand_includes(objects: list, pack_path: Path) -> list:
+    """`- include: ../shared/x.yaml` in a pack's objects is replaced by that file's objects (shared definitions)."""
+    out = []
+    for o in objects:
+        if isinstance(o, dict) and set(o) == {"include"}:
+            inc = (pack_path.parent / o["include"]).resolve()
+            out += (yaml.safe_load(inc.read_text()) or {}).get("objects", []) or []
+        else:
+            out.append(o)
+    return out
+
+
 def load_usecases(directory: Path) -> dict[str, UseCase]:
     cases: dict[str, UseCase] = {}
     for p in sorted(directory.glob("*.yaml")):
@@ -121,7 +133,7 @@ def load_usecases(directory: Path) -> dict[str, UseCase]:
             prerequisites=raw.get("prerequisites", []) or [],
             variables=raw.get("variables", {}) or {},
             requires=raw.get("requires", []) or [],
-            objects=raw.get("objects", []) or [],
+            objects=_expand_includes(raw.get("objects", []) or [], p),
             demo=raw.get("demo", []) or [],
             checklist=raw.get("checklist", []) or [],
             retired=raw.get("retired", []) or [],
@@ -413,11 +425,12 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
     # objects first (in pack order), then SCM rules by order weight, then Prisma Browser rules
     objs = [p for p in plan if not p.is_rule and not p.is_pab and not p.is_edlp]
     rules = sorted((p for p in plan if p.is_rule), key=lambda p: p.order)  # stable sort
-    apps = [p for p in plan if p.kind in PAB_APP_KINDS or p.kind == DLP_PROFILE_KIND]
+    dlp = [p for p in plan if p.kind == DLP_PROFILE_KIND]          # first: profile groups / rules use it
+    apps = [p for p in plan if p.kind in PAB_APP_KINDS]
     ptype_rank = {k: i for i, k in enumerate(PAB_KINDS)}
     pab = sorted((p for p in plan if p.kind in PAB_KINDS), key=lambda p: (ptype_rank[p.kind], p.order))
     edlp = sorted((p for p in plan if p.is_edlp), key=lambda p: p.order)
-    return objs + rules + apps + pab + edlp
+    return dlp + objs + rules + apps + pab + edlp
 
 
 def _referenced_strings(value: Any, out: set[str]) -> set[str]:
@@ -750,7 +763,9 @@ class Runner:
         self.plan_names = {p.name for p in plan}
         for p in self.creation_order(plan):
             try:
-                if p.is_edlp:
+                if p.kind == DLP_PROFILE_KIND:
+                    self._apply_dlp_profile(p)
+                elif p.is_edlp:
                     self._apply_edlp(p)
                 elif p.is_pab:
                     self._apply_pab(p)
@@ -766,7 +781,7 @@ class Runner:
         return rule_ids
 
     def _apply_edlp(self, p: Planned) -> None:
-        body = edlp_body(p.body)
+        body = edlp_body(self.resolve_refs(p.body))
         existing = self.edlp.find(p.kind, p.name)
         if existing:
             oid = str(existing.get("id", ""))
@@ -960,6 +975,29 @@ class Runner:
             self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=oid,
                              detail=f"Enterprise DLP > Data Profiles, id {oid}"), p)
         self.refs["dlp:" + p.name] = oid
+        if self.scm:
+            self.wait_for_scm_data_profile(p.name)
+
+    def wait_for_scm_data_profile(self, name: str, timeout: int | None = None) -> bool:
+        """Enterprise DLP profiles reach SCM as data filtering profiles a little later; Prisma Access profile groups
+        can only reference the profile once SCM lists it."""
+        import os
+        import time
+        timeout = int(os.environ.get("POV_DLP_SYNC_WAIT", "180")) if timeout is None else timeout
+        deadline = time.time() + timeout
+        while True:
+            for f in dict.fromkeys([self.folder, "Shared", "Prisma Access", "All"]):
+                try:
+                    if self.scm.find("data_filtering_profile", name, f, self.position):
+                        return True
+                except ApiError:
+                    pass
+            if time.time() >= deadline:
+                self.pending_notes.append(f"data profile '{name}' is not visible in SCM yet - if the DLP profile groups "
+                                          "fail, push again in a few minutes")
+                return False
+            print(f"        waiting for SCM to list data profile '{name}'...")
+            time.sleep(15)
 
     def _apply_pab(self, p: Planned):
         if not self.pab:
@@ -1066,7 +1104,11 @@ class Runner:
     # ---- cleanup
     def _delete_named(self, p: Planned, name: str):
         """Delete one item by name; returns the deleted object or None."""
-        if p.is_edlp:
+        if p.kind == DLP_PROFILE_KIND:
+            existing = self.dlp.find_profile(name) if self.dlp else None
+            if existing:
+                self.dlp.delete_profile(str(existing["id"]))
+        elif p.is_edlp:
             existing = self.edlp.find(p.kind, name) if self.edlp else None
             if existing:
                 self.edlp.delete(p.kind, str(existing["id"]))
@@ -1077,10 +1119,6 @@ class Runner:
                 existing = self.pab.find_app(name, PAB_APP_KINDS[p.kind])
                 if existing:
                     self.pab.delete_app(existing["id"], PAB_APP_KINDS[p.kind])
-            elif p.kind == DLP_PROFILE_KIND:
-                existing = self.dlp.find_profile(name) if self.dlp else None
-                if existing:
-                    self.dlp.delete_profile(str(existing["id"]))
             else:
                 existing = self.pab.find(p.kind, name)
                 if existing:

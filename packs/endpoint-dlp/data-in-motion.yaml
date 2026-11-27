@@ -3,17 +3,21 @@ description: >
   Inspects files as they leave the endpoint - to USB, printers and network shares - with an
   Enterprise DLP data profile, so normal files flow and only sensitive ones are stopped. Best
   practice for a POV: block on USB and print (the classic exfiltration channels), alert-only on
-  network shares to show coaching without disrupting work. Needs a DLP data profile - pick one in
-  the DLP box (or set edlp_data_profile).
+  network shares to show coaching without disrupting work. Uses the <suffix>-profile data profile
+  (credit card or US SSN) the toolkit creates, or another one picked in the DLP list.
 
 depends_on: [coaching]
 
 variables:
-  edlp_data_profile: __omit__              # DLP data profile ID - set from the DLP picker
+  edlp_data_profile: "@dlp:${prefix}-profile"   # <suffix>-profile (credit card OR US SSN); the GUI's DLP list picks another
+  dlp_profile_create: true                      # create <suffix>-profile if no other product has yet
   edlp_users: ["any"]
   edlp_platforms: [windows, macos]
 
 objects:
+  # Enterprise DLP data profile <suffix>-profile, shared with Prisma Access and Prisma Browser
+  - include: ../shared/dlp-profile.yaml
+
   - kind: edlp_policy
     order: 30
     when: edlp_data_profile

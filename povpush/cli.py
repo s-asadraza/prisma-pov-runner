@@ -41,12 +41,12 @@ class Product:
 
 PRODUCTS = {
     "access": Product("access", "Prisma Access", "prisma_access.py", ROOT / "packs" / "prisma-access",
-                      frozenset(SCM_KINDS)),
+                      frozenset(SCM_KINDS) | {"dlp_data_profile"}),
     "browser": Product("browser", "Prisma Browser", "prisma_browser.py", ROOT / "packs" / "prisma-browser",
                        frozenset(ALL_PAB_KINDS), "pab"),
     "adem": Product("adem", "ADEM", "prisma_adem.py", ROOT / "packs" / "adem", frozenset(SCM_KINDS), "scm"),
     "edlp": Product("edlp", "Endpoint DLP", "endpoint_dlp.py", ROOT / "packs" / "endpoint-dlp",
-                    frozenset(EDLP_KINDS), "edlp"),
+                    frozenset(EDLP_KINDS) | {"dlp_data_profile"}, "edlp"),
 }
 
 
@@ -423,7 +423,8 @@ def cmd_apply(args, product):
     print(f"  signed in to TSG {cfg.get('tsg_id')} with the service account")
     if is_access:
         folder = resolve_folder(scm, folder)
-    dlp = DlpClient(tokens, base=cfg.get("dlp_base", DLP_BASE), verbose=args.verbose) if product.backend == "pab" else None
+    dlp = DlpClient(tokens, base=cfg.get("dlp_base", DLP_BASE), verbose=args.verbose) \
+        if any(p.kind == "dlp_data_profile" for p in plan) or product.backend == "pab" else None
     runner = Runner(scm, pab, folder, update=args.update, continue_on_error=not args.stop_on_error, edlp=edlp, dlp=dlp)
 
     warnings: list[str] = []
@@ -583,7 +584,7 @@ def cmd_cleanup(args, product):
         folder = resolve_folder(scm, folder)
     runner = Runner(scm, pab, folder,
                     edlp=EdlpClient(tokens, verbose=args.verbose) if product.backend == "edlp" else None,
-                    dlp=DlpClient(tokens, base=cfg.get("dlp_base", DLP_BASE), verbose=args.verbose) if is_pab else None)
+                    dlp=DlpClient(tokens, base=cfg.get("dlp_base", DLP_BASE), verbose=args.verbose))
     print(f"\n[{_ts()}] Deleting {len(plan)} item(s) - rules first, then the objects they used")
     runner.cleanup(plan, prefix=str(variables.get("prefix") or "") or None)
     if is_pab and not getattr(args, "only", None):
