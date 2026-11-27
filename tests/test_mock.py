@@ -205,7 +205,14 @@ class FakeTenant(requests.Session):
             return None
 
         def url_input(b):
-            """rule input wants urls as [{"url": ...}] (reads return plain strings)"""
+            """rule input wants urls as [{"url": ...}] (reads return plain strings); header/UA controls: no wildcards"""
+            ctl = b.get("dataControls") or {}
+            if "customHttpHeader" in ctl or "userAgent" in ctl:
+                for seg in (b.get("applications") or {}).values():
+                    for u in (seg.get("specific") or {}).get("urls") or []:
+                        if "://*." in (u.get("url", "") if isinstance(u, dict) else u):
+                            return FakeResp(400, {"error": {"code": "VALIDATION_ERROR", "message": "control validation error: URL "
+                                                  "parsing errors:\n" + str(u) + ": invalid domain, wildcard not supported\n"}})
             for seg in (b.get("applications") or {}).values():
                 for u in (seg.get("specific") or {}).get("urls") or []:
                     if not isinstance(u, dict):   # real API: decode UrlInput: "{" expected
@@ -336,6 +343,7 @@ def test_browser():
     assert ad["PAB-GenAI-Justify-POV"] == {"applicationIds": ["0APCATOPENAICHATGPT", "0APCATCLAUDEAI", "0APCATPERPLEXITYAI",
                                                               "0APCATDEEPSEEKCHAT"]}, ad["PAB-GenAI-Justify-POV"]
     assert ad["PAB-Block-Site-POV"] == {"urls": [{"url": "*://example.org/*"}, {"url": "*://*.example.org/*"}]}
+    assert ad["PAB-Header-UserAgent-POV"] == {"urls": [{"url": "*://httpbin.org/*"}]}   # exact host only for header/UA
     # catalog app that doesn't list the demo site (Mega: help.mega.io only) -> app ID + the site as URL
     st = ad["PAB-Storage-Upload-Block-POV"]
     su = [u["url"] for u in st["urls"]]

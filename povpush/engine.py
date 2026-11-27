@@ -34,6 +34,23 @@ def parse_app_entry(entry: str) -> tuple[str, list[str]]:
     return m.group(1), [h.strip() for h in m.group(2).split(",") if h.strip()]
 
 
+def _drop_wildcard_urls(body: dict) -> bool:
+    """Remove *://*.host/* URL entries from a rule's applications; True if anything was removed."""
+    changed = False
+    for seg in (body.get("applications") or {}).values():
+        sp = seg.get("specific") if isinstance(seg, dict) else None
+        if not isinstance(sp, dict) or not sp.get("urls"):
+            continue
+        keep = [u for u in sp["urls"] if "://*." not in (u.get("url", "") if isinstance(u, dict) else str(u))]
+        if len(keep) != len(sp["urls"]):
+            changed = True
+            if keep:
+                sp["urls"] = keep
+            else:
+                sp.pop("urls")
+    return changed
+
+
 def host_covered(host: str, patterns: list[str]) -> bool:
     """Is a host matched by one of a catalog app's URL patterns (*://host/*, *://*.domain/*)?"""
     host = host.strip().lower().removeprefix("*.").strip("/")
@@ -873,6 +890,10 @@ class Runner:
                 if "evidencetype" in str(e).lower() and (body.get("tracking") or {}).get("evidenceType"):
                     ev = body["tracking"].pop("evidenceType")
                     dropped.append(f"evidence type '{ev}' (kept enhanced logging; tenant said: {str(e)[:160]})")
+                    continue
+                if "wildcard not supported" in str(e).lower() and _drop_wildcard_urls(body):
+                    # some controls (custom header / user agent) take exact hosts only: keep *://host/*, drop *://*.host/*
+                    dropped.append("wildcard subdomain URLs (this control accepts exact hosts only)")
                     continue
                 feat = unavailable_feature(str(e))
                 if not feat or not _drop_control(body, feat):
