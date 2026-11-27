@@ -19,7 +19,7 @@ import yaml
 
 from . import __version__
 from .auth import AuthError, TokenProvider
-from .clients import (ALL_PAB_KINDS, DLP_BASE, EDLP_KINDS, EdlpClient, PAB_BASE, SCM_BASE, SCM_KINDS, ApiError, DlpClient, PabClient,
+from .clients import (ALL_PAB_KINDS, DLP_BASE, EDLP_KINDS, EdlpClient, PAB_APP_KINDS, PAB_BASE, SCM_BASE, SCM_KINDS, ApiError, DlpClient, PabClient,
                       ScmClient)
 from .engine import (Runner, build_plan, load_usecases, merged_variables, resolve_order,
                      select_items, write_report)
@@ -295,8 +295,10 @@ def cmd_plan(args, product):
             try:
                 if p.is_edlp:
                     ex = edlp.find(p.kind, p.name)
-                elif p.kind == "pab_custom_app":
-                    ex = pab.find_app(p.name)
+                elif p.kind in PAB_APP_KINDS:
+                    ex = pab.find_app(p.name, PAB_APP_KINDS[p.kind])
+                elif p.kind == "dlp_data_profile":
+                    ex = dlp_client(cfg, args.verbose).find_profile(p.name)
                 elif p.is_pab:
                     ex = pab.find(p.kind, p.name)
                 else:
@@ -421,7 +423,8 @@ def cmd_apply(args, product):
     print(f"  signed in to TSG {cfg.get('tsg_id')} with the service account")
     if is_access:
         folder = resolve_folder(scm, folder)
-    runner = Runner(scm, pab, folder, update=args.update, continue_on_error=not args.stop_on_error, edlp=edlp)
+    dlp = DlpClient(tokens, base=cfg.get("dlp_base", DLP_BASE), verbose=args.verbose) if product.backend == "pab" else None
+    runner = Runner(scm, pab, folder, update=args.update, continue_on_error=not args.stop_on_error, edlp=edlp, dlp=dlp)
 
     warnings: list[str] = []
     if is_access:
@@ -579,7 +582,8 @@ def cmd_cleanup(args, product):
     if is_access:
         folder = resolve_folder(scm, folder)
     runner = Runner(scm, pab, folder,
-                    edlp=EdlpClient(tokens, verbose=args.verbose) if product.backend == "edlp" else None)
+                    edlp=EdlpClient(tokens, verbose=args.verbose) if product.backend == "edlp" else None,
+                    dlp=DlpClient(tokens, base=cfg.get("dlp_base", DLP_BASE), verbose=args.verbose) if is_pab else None)
     print(f"\n[{_ts()}] Deleting {len(plan)} item(s) - rules first, then the objects they used")
     runner.cleanup(plan, prefix=str(variables.get("prefix") or "") or None)
     if is_pab and not getattr(args, "only", None):

@@ -28,7 +28,10 @@ variables:
   pab_redirect_urls: ["deepseek.com"]
   pab_redirect_url: "https://copilot.microsoft.com"
   pab_genai_prompt_logging: true      # collect prompts sent to GenAI apps (all rules marked genai, plus the AI-category rule)
-  pab_dlp: __omit__                   # e.g. {profileId: "11995044"} (from the Enterprise DLP API)
+  # DLP profile for the DLP rules: by default the one this pack creates (credit card OR US SSN, like the POV tenant's
+  # "Any-CCN-SSN"); the DLP list in the GUI picks another profile instead, or "none" to skip the DLP rules
+  pab_dlp: {profileId: "@dlp:Any-CCN-SSN-${prefix}"}
+  pab_dlp_create: true                # create the Any-CCN-SSN-<suffix> data profile
   pab_corp_email_domains: []          # e.g. ["@acme.com"] -> only corporate accounts may log in to the sensitive app
   pab_ui_selectors: []                # e.g. [{name: Export button, selector: "#export", action: disable}]
   pab_contain_all_downloads: false    # true -> files from ANY SaaS open only in Prisma Browser
@@ -40,6 +43,26 @@ variables:
   pab_dlp_data_snippet: true          # rules with a DLP profile also store the matched data snippet
 
 objects:
+  # ---------------------------------------------------------------- Enterprise DLP data profile (credit card OR US SSN)
+  - kind: dlp_data_profile
+    when: pab_dlp_create
+    body:
+      name: "Any-CCN-SSN-${prefix}"
+      description: "POV: credit card numbers or US Social Security Numbers (low confidence, any count)"
+      profile_type: advanced
+      tags: {classification: [pab, endpoint]}
+      detection_rules:
+        - rule_type: expression_tree
+          expression_tree:
+            operator_type: or
+            sub_expressions:
+              - rule_item: {id: "67daa85836f22e3bf16b491e", name: "Credit Card Number", version: 1, detection_technique: regex,
+                            match_type: include, occurrence_operator_type: any, confidence_level: low}
+                sub_expressions: []
+              - rule_item: {id: "67daa85c36f22e3bf16b49db", name: "National Id - US Social Security Number - SSN", version: 1,
+                            detection_technique: regex, match_type: include, occurrence_operator_type: any, confidence_level: low}
+                sub_expressions: []
+
   # ---------------------------------------------------------------- sensitive app
   - kind: pab_access_rule
     section: "Sensitive App Protection - ${prefix}"

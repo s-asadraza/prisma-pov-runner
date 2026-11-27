@@ -1,0 +1,92 @@
+title: Private Access (internal web, RDP and SSH)
+description: >
+  Three private applications reached through Prisma Browser and Prisma Access: an internal HTTPS web app, a Windows
+  host over RDP and a Linux host over SSH, all opened in the browser with no VPN. One rule for the web app (frame
+  showing the session is monitored, screenshots blocked, session recording) and one for the RDP/SSH hosts
+  (watermark). Replace the placeholder addresses in Variables with the customer's own before pushing.
+
+prerequisites:
+  - Prisma Access with private application access (a ZTNA Connector or service connection that reaches the hosts)
+  - Set the three private_* address variables to real internal hosts (the defaults are placeholders)
+
+variables:
+  # PLACEHOLDERS - replace with the customer's internal hosts
+  private_web_app_url: "intranet.corp.example.com"   # internal HTTPS app (host name or IP, optionally :port)
+  private_web_app_cidrs: []                          # optional, e.g. ["10.10.0.0/16"]
+  private_rdp_host: "10.0.0.10"                      # Windows host for RDP
+  private_rdp_port: "3389"
+  private_ssh_host: "10.0.0.20"                      # Linux host for SSH
+  private_ssh_port: "22"
+  private_route_to_prisma: true                      # send the traffic through Prisma Access
+
+objects:
+  - kind: pab_private_app
+    body:
+      name: "PAB-Private-Web-App-${prefix}"
+      description: "Internal HTTPS application (placeholder - set private_web_app_url)"
+      urls: ["${private_web_app_url}"]
+      primaryUrl: "${private_web_app_url}"
+      cidrs: "${private_web_app_cidrs}"
+      routeToPrisma: "${private_route_to_prisma}"
+  - kind: pab_nonweb_app
+    body:
+      name: "PAB-Private-RDP-${prefix}"
+      description: "Windows host over RDP (placeholder - set private_rdp_host)"
+      protocol: rdp
+      address: "${private_rdp_host}"
+      port: "${private_rdp_port}"
+      routeToPrisma: "${private_route_to_prisma}"
+  - kind: pab_nonweb_app
+    body:
+      name: "PAB-Private-SSH-${prefix}"
+      description: "Linux host over SSH (placeholder - set private_ssh_host)"
+      protocol: ssh
+      address: "${private_ssh_host}"
+      port: "${private_ssh_port}"
+      routeToPrisma: "${private_route_to_prisma}"
+
+  - kind: pab_access_rule
+    section: "Private Access - ${prefix}"
+    order: 90
+    body:
+      name: "PAB-Private-Web-Access-${prefix}"
+      description: "Internal web app: allowed, framed as a monitored session, screenshots blocked, session recorded"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {private: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Private-Web-App-${prefix}"]}}}
+      access:
+        action: allow
+        webpageFrame: {color: "#F04C4C", text: "Your session is being monitored"}
+      dataControls:
+        screenshot: {action: block}
+      tracking: {logLevel: enhanced, sessionRecording: true}
+
+  - kind: pab_access_rule
+    section: "Private Access - ${prefix}"
+    order: 95
+    body:
+      name: "PAB-Private-Remote-Access-${prefix}"
+      description: "RDP and SSH hosts opened in the browser, with a watermark"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications:
+        nonWeb:
+          accessMode: specific
+          allowManualConnection: false
+          specific: {applicationIds: ["@app:PAB-Private-RDP-${prefix}", "@app:PAB-Private-SSH-${prefix}"]}
+      access: {action: allow}
+      threat_scanning: false
+      dataControls:
+        webpageWatermarking:
+          action: enable
+          settings: {opacityPercentage: 18, rotationDegrees: "45", densityLevel: low, logoColor: standard,
+                     showCompanyLogo: true, showTextDetails: true, showQrCode: false}
+      tracking: {logLevel: enhanced}
+
+demo:
+  - show: Internal web app without VPN
+    how: Open ${private_web_app_url} in Prisma Browser
+    expect: The app opens through Prisma Access inside a red "Your session is being monitored" frame; screenshots are blocked
+  - show: RDP and SSH in the browser
+    how: Open the Prisma Browser applications page and launch PAB-Private-RDP-${prefix} and PAB-Private-SSH-${prefix}
+    expect: Remote desktop / terminal sessions open in a browser tab with a watermark, no RDP or SSH client needed

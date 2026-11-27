@@ -43,13 +43,17 @@ PAB_KINDS: dict[str, str] = {
     "pab_security_rule": "security",
     "pab_customization_rule": "customization",
 }
-# Prisma Browser custom application (a URL-defined app that rules can target via "@app:<name>")
+# Prisma Browser application objects rules can target via "@app:<name>": kind -> API application type
 PAB_APP_KIND = "pab_custom_app"
-ALL_PAB_KINDS = set(PAB_KINDS) | {PAB_APP_KIND}
+PAB_APP_KINDS: dict[str, str] = {"pab_custom_app": "custom", "pab_private_app": "private", "pab_nonweb_app": "non-web"}
+# Enterprise DLP data profile used by the Prisma Browser DLP rules (rules reference it as "@dlp:<name>")
+DLP_PROFILE_KIND = "dlp_data_profile"
+ALL_PAB_KINDS = set(PAB_KINDS) | set(PAB_APP_KINDS) | {DLP_PROFILE_KIND}
 
 # Deletion order for cleanup (rules first, tags last)
 CLEANUP_ORDER = [
     "edlp_policy", "pab_signin_rule", "pab_access_rule", "pab_security_rule", "pab_customization_rule", "pab_custom_app",
+    "pab_private_app", "pab_nonweb_app", "dlp_data_profile",
     "security_rule", "decryption_rule",
     "profile_group",
     "url_access_profile", "anti_spyware_profile", "vulnerability_profile", "wildfire_av_profile",
@@ -305,30 +309,45 @@ class PabClient(_Rest):
     def list_custom_apps(self) -> list[dict]:
         return self._paged("/applications/type/custom")
 
-    # ---- custom applications
-    def find_app(self, name: str) -> dict | None:
-        data = self.request("GET", "/applications/type/custom", params={"name": name, "limit": 100})
+    # ---- application objects (custom / private / non-web)
+    def find_app(self, name: str, typ: str = "custom") -> dict | None:
+        data = self.request("GET", f"/applications/type/{typ}", params={"name": name, "limit": 100})
         for item in (data.get("data") or []) if isinstance(data, dict) else []:
             if item.get("name") == name:
                 return item
         return None
 
+    def find_any_app(self, name: str) -> dict | None:
+        """A custom, private or non-web app by exact name (what "@app:<name>" refers to)."""
+        for typ in ("custom", "private", "non-web"):
+            found = self.find_app(name, typ)
+            if found:
+                return found
+        return None
+
     @staticmethod
-    def _app_body(body: dict) -> dict:
-        """Allow 'urls' as plain host strings in packs; the API wants [{"url": ...}]."""
-        out = {"type": "custom"} | body
-        if isinstance(out.get("urls"), list):
+    def _app_body(body: dict, typ: str = "custom") -> dict:
+        """Packs give URLs as plain strings; the API wants [{"url": ...}]. Private apps also need primaryUrl."""
+        out = {"type": typ} | body
+        if typ in ("custom", "private") and isinstance(out.get("urls"), list):
             out["urls"] = [u if isinstance(u, dict) else {"url": str(u)} for u in out["urls"]]
+        if not out.get("cidrs"):
+            out.pop("cidrs", None)
+        if typ == "private" and not out.get("primaryUrl") and out.get("urls"):
+            out["primaryUrl"] = out["urls"][0]["url"]
+        if typ == "non-web":
+            out.pop("urls", None)
+            out["port"] = str(out.get("port", ""))
         return out
 
-    def create_app(self, body: dict) -> dict:
-        return self.request("POST", "/applications/type/custom", json=self._app_body(body))
+    def create_app(self, body: dict, typ: str = "custom") -> dict:
+        return self.request("POST", f"/applications/type/{typ}", json=self._app_body(body, typ))
 
-    def update_app(self, obj_id: str, body: dict) -> dict:
-        return self.request("PATCH", f"/applications/type/custom/{obj_id}", json=self._app_body(body))
+    def update_app(self, obj_id: str, body: dict, typ: str = "custom") -> dict:
+        return self.request("PATCH", f"/applications/type/{typ}/{obj_id}", json=self._app_body(body, typ))
 
-    def delete_app(self, obj_id: str) -> None:
-        self.request("DELETE", f"/applications/type/custom/{obj_id}")
+    def delete_app(self, obj_id: str, typ: str = "custom") -> None:
+        self.request("DELETE", f"/applications/type/{typ}/{obj_id}")
 
     def publish(self, description: str) -> bool:
         """Publish the draft. Returns False if there was nothing to publish."""
@@ -365,6 +384,23 @@ class DlpClient(_Rest):
                 seen.add(str(i["id"]))
                 uniq.append(i)
         return sorted(uniq, key=lambda i: str(i.get("name", "")).lower())
+
+
+    # ---- data profiles the toolkit creates
+    def find_profile(self, name: str) -> dict | None:
+        for p in self.list_data_profiles():
+            if p.get("name") == name:
+                return p
+        return None
+
+    def create_profile(self, body: dict) -> dict:
+        return self.request("POST", "/v2/api/data-profiles", json=body) or {}
+
+    def update_profile(self, profile_id: str, body: dict) -> dict:
+        return self.request("PUT", f"/v2/api/data-profiles/{profile_id}", json=body) or {}
+
+    def delete_profile(self, profile_id: str) -> None:
+        self.request("DELETE", f"/v2/api/data-profiles/{profile_id}")
 
 
 # --------------------------------------------------------------------------- Endpoint DLP (Enterprise DLP API v2)

@@ -238,13 +238,14 @@ const KIND_LABEL = {
   security_rule: "Security rule", decryption_rule: "Decryption rule", profile_group: "Profile group",
   url_access_profile: "URL filtering profile", url_category: "Custom URL category", tag: "Tag", address: "Address",
   address_group: "Address group", application_filter: "Application filter", hip_object: "HIP object",
-  hip_profile: "HIP profile", pab_custom_app: "Demo application", pab_signin_rule: "Sign-in rule",
+  hip_profile: "HIP profile", pab_custom_app: "Demo application", pab_private_app: "Private application",
+  pab_nonweb_app: "Remote (RDP/SSH) application", dlp_data_profile: "DLP data profile", pab_signin_rule: "Sign-in rule",
   pab_access_rule: "Access & Data rule", pab_security_rule: "Browser Security rule",
   pab_customization_rule: "Customization rule", edlp_policy: "Endpoint DLP rule"
 };
 function backend(p) { return (S.meta?.products[p || S.product] || {}).backend || "scm"; }
 function isScm(p) { return backend(p) === "scm"; }
-const GROUP_ORDER = ["edlp_policy","pab_custom_app","pab_signin_rule","pab_access_rule","pab_security_rule","pab_customization_rule",
+const GROUP_ORDER = ["edlp_policy","dlp_data_profile","pab_custom_app","pab_private_app","pab_nonweb_app","pab_signin_rule","pab_access_rule","pab_security_rule","pab_customization_rule",
   "security_rule","decryption_rule","profile_group","url_access_profile","url_category","application_filter",
   "address","address_group","hip_object","hip_profile","tag"];
 
@@ -358,18 +359,19 @@ async function loadFolders() {
 function ovFor(product) { const t = (S.ov[tkey()] ||= {}); return (t[product] ||= {}); }
 function currentDlp() {
   const e = ovFor("edlp").edlp_data_profile; if (e) return String(e);
-  const b = ovFor("browser").pab_dlp; if (b && b.profileId) return String(b.profileId);
+  const b = ovFor("browser").pab_dlp; if (b === "__omit__") return "__none__"; if (b && b.profileId) return String(b.profileId);
   const a = ovFor("access").dlp_data_profiles;
   const hit = (S.dlp[tkey()] || []).find(p => Array.isArray(a) && a[0] === p.name);
   return hit ? hit.id : "";
 }
 function renderDlp(note) {
   const list = S.dlp[tkey()] || []; const cur = currentDlp(); const sel = $("#optDlp");
-  const dflt = { access: "pack default (Sensitive Content)", browser: "none (masking + typing guard skipped)",
+  const dflt = { access: "pack default (Sensitive Content)", browser: "POV profile Any-CCN-SSN (created for you)",
                  edlp: "none (data-in-motion rules skipped)" }[S.product] || "none";
-  sel.innerHTML = `<option value="">${esc(note || dflt)}</option>` +
+  const none = S.product === "browser" ? `<option value="__none__">none (DLP rules skipped)</option>` : "";
+  sel.innerHTML = `<option value="">${esc(note || dflt)}</option>` + none +
     list.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
-  sel.value = list.some(p => p.id === cur) ? cur : "";
+  sel.value = cur === "__none__" && none ? cur : list.some(p => p.id === cur) ? cur : "";
 }
 let dlpSeq = 0;
 async function loadDlp() {
@@ -385,6 +387,7 @@ async function setDlp(id) {
   const p = (S.dlp[tkey()] || []).find(x => x.id === id);
   const a = ovFor("access"), b = ovFor("browser"), e = ovFor("edlp");
   if (p) { a.dlp_data_profiles = [p.name]; b.pab_dlp = { profileId: p.id }; e.edlp_data_profile = p.id; }
+  else if (id === "__none__") { b.pab_dlp = "__omit__"; }
   else { delete a.dlp_data_profiles; delete b.pab_dlp; delete e.edlp_data_profile; }
   for (const prod of ["access", "browser", "edlp"]) {
     try { await api("/api/overrides", { tenant: tkey(), product: prod, vars: ovFor(prod) }); }
@@ -715,6 +718,9 @@ function summaryOf(it) {
       + (b.data_profile_id ? ` · DLP profile ${esc(b.data_profile_id)}` : "") + (b.notification ? ` · notifies <i>${esc(b.notification)}</i>` : "");
     case "address_group": return esc(list(b.static));
     case "pab_custom_app": return esc(list(b.urls));
+    case "pab_private_app": return esc(list(b.urls)) + (b.routeToPrisma ? " · via Prisma Access" : "");
+    case "pab_nonweb_app": return esc(`${String(b.protocol || "").toUpperCase()} to ${b.address}:${b.port}`);
+    case "dlp_data_profile": return "credit card OR US SSN (low confidence, any count)";
     case "pab_access_rule": {
       const apps = Object.entries(b.applications || {}).map(([s, v]) => v.accessMode === "specific"
         ? targetsOf(v.specific || {}) : `${s}: ${v.accessMode}`).join("; ");

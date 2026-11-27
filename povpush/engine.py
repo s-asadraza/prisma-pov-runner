@@ -12,9 +12,11 @@ from typing import Any
 
 import yaml
 
-from .clients import (ALL_PAB_KINDS, CLEANUP_ORDER, EDLP_KINDS, PAB_APP_KIND, PAB_KINDS, SCM_KINDS, ApiError,
+from .clients import (ALL_PAB_KINDS, CLEANUP_ORDER, DLP_PROFILE_KIND, EDLP_KINDS, PAB_APP_KIND, PAB_APP_KINDS, PAB_KINDS,
+                      SCM_KINDS, ApiError,
                       EdlpClient, PabClient, ScmClient)
 
+DLP_REF = "@dlp:"    # in Prisma Browser rule bodies, "@dlp:<data profile name>" is replaced by the profile's ID
 REF_PREFIX = "@app:"  # in Prisma Browser rule bodies, "@app:<custom app name>" is replaced by its ID
 
 def _as_list(v) -> list:
@@ -385,7 +387,7 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
                 if ignore_when:
                     continue
                 raise
-            if kind in PAB_KINDS and kind != PAB_APP_KIND:
+            if kind in PAB_KINDS:
                 body = apply_rule_scope(body, variables)
             if kind == "pab_security_rule":
                 body = extension_ids(body)
@@ -411,7 +413,7 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
     # objects first (in pack order), then SCM rules by order weight, then Prisma Browser rules
     objs = [p for p in plan if not p.is_rule and not p.is_pab and not p.is_edlp]
     rules = sorted((p for p in plan if p.is_rule), key=lambda p: p.order)  # stable sort
-    apps = [p for p in plan if p.kind == PAB_APP_KIND]
+    apps = [p for p in plan if p.kind in PAB_APP_KINDS or p.kind == DLP_PROFILE_KIND]
     ptype_rank = {k: i for i, k in enumerate(PAB_KINDS)}
     pab = sorted((p for p in plan if p.kind in PAB_KINDS), key=lambda p: (ptype_rank[p.kind], p.order))
     edlp = sorted((p for p in plan if p.is_edlp), key=lambda p: p.order)
@@ -420,7 +422,8 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
 
 def _referenced_strings(value: Any, out: set[str]) -> set[str]:
     if isinstance(value, str):
-        out.add(value[len(REF_PREFIX):] if value.startswith(REF_PREFIX) else value)
+        out.add(value[len(REF_PREFIX):] if value.startswith(REF_PREFIX)
+                else value[len(DLP_REF):] if value.startswith(DLP_REF) else value)
     elif isinstance(value, list):
         for v in value:
             _referenced_strings(v, out)
@@ -473,7 +476,8 @@ KIND_LABEL = {
     "dns_security_profile": "DNS security profile", "decryption_profile": "Decryption profile",
     "data_filtering_profile": "Data filtering profile", "profile_group": "Profile group",
     "security_rule": "Security rule", "decryption_rule": "Decryption rule",
-    "pab_custom_app": "Demo app", "pab_signin_rule": "Sign-in rule", "pab_access_rule": "Access & Data rule",
+    "pab_custom_app": "Demo app", "pab_private_app": "Private app", "pab_nonweb_app": "Remote (RDP/SSH) app",
+    "dlp_data_profile": "DLP data profile", "pab_signin_rule": "Sign-in rule", "pab_access_rule": "Access & Data rule",
     "pab_security_rule": "Browser Security rule", "pab_customization_rule": "Customization rule",
 }
 KIND_LABEL["edlp_policy"] = "Endpoint DLP rule"
@@ -557,6 +561,13 @@ def describe(p: "Planned") -> str:
         return f"members {_l(b.get('static', []))}"
     if k == "tag":
         return f"colour {b.get('color', '-')}"
+    if k == "pab_private_app":
+        return f"URLs {_l(b.get('urls', []))}" + (f", CIDRs {_l(b['cidrs'])}" if b.get("cidrs") else "")
+    if k == "pab_nonweb_app":
+        return f"{str(b.get('protocol', '?')).upper()} to {b.get('address', '?')}:{b.get('port', '?')}"
+    if k == "dlp_data_profile":
+        return "detects " + "; ".join(b.get("advance_data_patterns_rule_request") or []) if b.get(
+            "advance_data_patterns_rule_request") else "Enterprise DLP data profile"
     if k == "pab_custom_app":
         return f"URLs {_l(b.get('urls', []))}"
     if k in ("pab_security_rule", "pab_customization_rule"):
@@ -640,10 +651,11 @@ class Result:
 
 class Runner:
     def __init__(self, scm: ScmClient | None, pab: PabClient | None, folder: str, position: str = "pre",
-                 update: bool = False, continue_on_error: bool = True, edlp: EdlpClient | None = None):
+                 update: bool = False, continue_on_error: bool = True, edlp: EdlpClient | None = None, dlp=None):
         self.scm = scm
         self.pab = pab
         self.edlp = edlp
+        self.dlp = dlp          # Enterprise DLP data profiles (Prisma Browser product)
         self.folder = folder
         self.position = position
         self.update = update
@@ -824,11 +836,21 @@ class Runner:
         if isinstance(value, str) and value.startswith(REF_PREFIX):
             name = value[len(REF_PREFIX):]
             if name not in self.refs:
-                found = self.pab.find_app(name)
+                found = self.pab.find_any_app(name)
                 if not found:
-                    raise ApiError(0, f"referenced custom app '{name}' does not exist")
+                    raise ApiError(0, f"referenced application '{name}' does not exist")
                 self.refs[name] = found["id"]
             return self.refs[name]
+        if isinstance(value, str) and value.startswith(DLP_REF):
+            name = value[len(DLP_REF):]
+            key = "dlp:" + name
+            if not self.refs.get(key):
+                found = self.dlp.find_profile(name) if self.dlp else None
+                if not found:
+                    raise ApiError(0, f"DLP data profile '{name}' does not exist (Enterprise DLP license needed, "
+                                      "or pick another profile in the DLP list)")
+                self.refs[key] = str(found["id"])
+            return self.refs[key]
         if isinstance(value, list):
             return [self.resolve_refs(v) for v in value]
         if isinstance(value, dict):
@@ -904,26 +926,49 @@ class Runner:
         return out
 
     def _apply_pab_app(self, p: Planned):
-        existing = self.pab.find_app(p.name)
+        typ = PAB_APP_KINDS[p.kind]
+        existing = self.pab.find_app(p.name, typ)
         if existing:
             oid = existing.get("id", "")
             if self.update:
-                self.pab.update_app(oid, p.body)
+                self.pab.update_app(oid, p.body, typ)
                 self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid), p)
             else:
                 self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), p)
         else:
-            oid = self.pab.create_app(p.body).get("id", "")
+            oid = self.pab.create_app(p.body, typ).get("id", "")
             self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=oid,
-                             detail=f"Prisma Browser > Applications, id {oid}"), p)
+                             detail=f"Prisma Browser > Applications ({typ}), id {oid}"), p)
         self.refs[p.name] = oid
+
+    def _apply_dlp_profile(self, p: Planned):
+        """Enterprise DLP data profile the Prisma Browser DLP rules use (rules reference it as @dlp:<name>)."""
+        if not self.dlp:
+            self._log(Result(p.usecase, p.kind, p.name, "skipped", "Enterprise DLP client disabled"))
+            return
+        existing = self.dlp.find_profile(p.name)
+        if existing:
+            oid = str(existing.get("id", ""))
+            if self.update:
+                self.dlp.update_profile(oid, p.body)
+                self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid), p)
+            else:
+                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), p)
+        else:
+            created = self.dlp.create_profile(p.body)
+            oid = str(created.get("id") or (self.dlp.find_profile(p.name) or {}).get("id") or "")
+            self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=oid,
+                             detail=f"Enterprise DLP > Data Profiles, id {oid}"), p)
+        self.refs["dlp:" + p.name] = oid
 
     def _apply_pab(self, p: Planned):
         if not self.pab:
             self._log(Result(p.usecase, p.kind, p.name, "skipped", "Prisma Browser client disabled"))
             return
-        if p.kind == PAB_APP_KIND:
+        if p.kind in PAB_APP_KINDS:
             return self._apply_pab_app(p)
+        if p.kind == DLP_PROFILE_KIND:
+            return self._apply_dlp_profile(p)
         orig = p  # keep app names (not IDs) for the run log
         p = Planned(p.usecase, p.kind, p.name, self.resolve_login_domains(self.resolve_refs(p.body)), p.optional, p.order)
         existing = self.pab.find(p.kind, p.name)
@@ -1028,10 +1073,14 @@ class Runner:
         elif p.is_pab:
             if not self.pab:
                 return None
-            if p.kind == PAB_APP_KIND:
-                existing = self.pab.find_app(name)
+            if p.kind in PAB_APP_KINDS:
+                existing = self.pab.find_app(name, PAB_APP_KINDS[p.kind])
                 if existing:
-                    self.pab.delete_app(existing["id"])
+                    self.pab.delete_app(existing["id"], PAB_APP_KINDS[p.kind])
+            elif p.kind == DLP_PROFILE_KIND:
+                existing = self.dlp.find_profile(name) if self.dlp else None
+                if existing:
+                    self.dlp.delete_profile(str(existing["id"]))
             else:
                 existing = self.pab.find(p.kind, name)
                 if existing:

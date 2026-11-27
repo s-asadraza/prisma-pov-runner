@@ -71,8 +71,27 @@ class FakeTenant(requests.Session):
         if path == "/config/identity/v1/authentication-profiles":
             return FakeResp(200, {"data": [{"id": "1", "name": "CIE-Azure", "folder": "All",
                                             "method": {"cloud": {"profile_name": "CIE-Azure"}}}]})
+        if path.startswith("/v2/api/data-profiles/") or (path == "/v2/api/data-profiles" and method == "POST"):
+            made = self.__dict__.setdefault("dlp_made", {})      # profiles the toolkit creates
+            pid = path.rsplit("/", 1)[-1]
+            if method == "POST":
+                rule = json["detection_rules"][0]["expression_tree"]
+                assert json["profile_type"] == "advanced" and rule["operator_type"] == "or"
+                assert {x["rule_item"]["name"] for x in rule["sub_expressions"]} == {
+                    "Credit Card Number", "National Id - US Social Security Number - SSN"}
+                nid = str(20000000 + len(made))
+                made[nid] = {"id": nid, **json}
+                return FakeResp(201, {"id": nid})
+            if method == "PUT":
+                made[pid].update(json)
+                return FakeResp(200, made[pid])
+            if method == "DELETE":
+                assert not any(json_dumps_has(r, pid) for v in self.pab.values() for r in v.values()), "profile still in use"
+                made.pop(pid, None)
+                return FakeResp(204)
         if path == "/v2/api/data-profiles":   # Enterprise DLP, paged
             allp = [{"id": str(11995000 + i), "name": f"Profile {i:03d}"} for i in range(130)]
+            allp += [{"id": k, "name": v["name"]} for k, v in self.__dict__.get("dlp_made", {}).items()]
             pg, sz = int(params.get("page", 0)), int(params.get("size", 50))
             chunk = allp[pg * sz:(pg + 1) * sz]
             return FakeResp(200, {"content": chunk, "totalPages": -(-len(allp) // sz), "last": (pg + 1) * sz >= len(allp)})
@@ -174,6 +193,27 @@ class FakeTenant(requests.Session):
                                             "catalog_name": n.lower().replace(" ", "-"),
                                             "urls": urls.get(n, [f"*://*.{n.split()[0].lower()}.com/*"])}
                                            for n in self.CATALOG if q in n.lower() and n not in getattr(self, "no_catalog", ())]})
+        mt = re.match(r"/applications/type/(private|non-web)(?:/(.+))?$", path)
+        if mt:   # private (internal web) and non-web (RDP / SSH) applications
+            typ, aid = mt.groups()
+            apps = self.pab.setdefault("_apps_" + typ, {})
+            if method == "GET":
+                return FakeResp(200, {"data": list(apps.values())})
+            if method == "POST":
+                assert body["type"] == typ
+                if typ == "private":
+                    assert body["primaryUrl"] and all(isinstance(u, dict) for u in body["urls"]) and "cidrs" not in body
+                else:
+                    assert body["protocol"] in ("rdp", "ssh") and body["address"] and isinstance(body["port"], str)
+                nid = "0AP" + uuid.uuid4().hex[:24]
+                apps[nid] = {"id": nid, "name": body["name"], "type": typ, **{k: body[k] for k in ("protocol", "address", "port") if k in body}}
+                return FakeResp(201, {"id": nid})
+            if method == "DELETE":
+                apps.pop(aid, None)
+                return FakeResp(204)
+            if method == "PATCH":
+                apps[aid].update({k: v for k, v in body.items() if k != "type"})
+                return FakeResp(200, {"id": aid})
         if path.startswith("/applications/type/custom"):
             apps = self.pab.setdefault("_apps", {})
             parts = path.split("/")
@@ -312,6 +352,10 @@ class FakeTenant(requests.Session):
         return FakeResp(405, {})
 
 
+def json_dumps_has(obj, needle):
+    return needle in json.dumps(obj)
+
+
 def run(fake, argv, monkey_env, product="access"):
     import povpush.auth as auth
     orig = auth.requests.Session
@@ -388,13 +432,24 @@ def test_browser():
     assert rc in (0, None), rc
     counts = {k: len(v) for k, v in fake.pab.items()}
     # masking + typing guard need a DLP profile (pab_dlp) -> 14 of 16 access rules (scanning is inside every allow rule; one contrast rule without it)
-    assert counts == {"sign-in": 1, "access-and-data": 18, "security": 9, "customization": 5}, counts
+    assert counts == {"_apps_private": 1, "_apps_non-web": 2, "sign-in": 1, "access-and-data": 24, "security": 9,
+                      "customization": 5}, counts
+    # the DLP data profile is created (credit card OR SSN) and every DLP rule uses it
+    made = list(fake.dlp_made.values())
+    assert [m["name"] for m in made] == ["Any-CCN-SSN-POV"] and made[0]["tags"] == {"classification": ["pab", "endpoint"]}
+    dlp_rules = [r for r in fake.pab["access-and-data"].values() if r.get("dlp")]
+    assert len(dlp_rules) == 4 and all(r["dlp"] == {"profileId": made[0]["id"]} for r in dlp_rules), [r["dlp"] for r in dlp_rules]
+    # private web app + RDP + SSH, each rule targets them by ID
+    pr = {r["name"]: r for r in fake.pab["access-and-data"].values()}
+    nonweb = pr["PAB-Private-Remote-Access-POV"]["applications"]["nonWeb"]["specific"]["applicationIds"]
+    assert sorted(fake.pab["_apps_non-web"][i]["protocol"] for i in nonweb) == ["rdp", "ssh"]
+    assert pr["PAB-Private-Web-Access-POV"]["applications"]["private"]["specific"]["applicationIds"] == list(fake.pab["_apps_private"])
     assert fake.published == 1
     # rules are grouped into sections by control type, in pack order, POV sections on top
     lay = fake.layouts["access-and-data"]
     secs = fake.sections["access-and-data"]
     names = [secs[e["id"]]["name"] for e in lay if e["type"] == "Section"]
-    assert names == ["Threat Prevention - POV", "Access & Login Control - POV", "Sensitive App Protection - POV",
+    assert names == ["Threat Prevention - POV", "Access & Login Control - POV", "Private Access - POV", "Sensitive App Protection - POV",
                      "Upload Control - POV", "Social Media - POV", "Generative AI - POV", "Demo & Testing - POV",
                      "Any Site (catch-all) - POV"], names
     rule_sec = {fake.pab["access-and-data"][e["id"]]["name"]: secs[e["sectionId"]]["name"] for e in lay if e["type"] == "Rule"}
@@ -409,7 +464,7 @@ def test_browser():
     assert not any(p.startswith("/config") for _, p, _ in fake.calls), "browser tool must not call SCM"
     # real services -> predefined catalog app IDs; test-only sites -> URL patterns; no custom apps created
     ad = {r["name"]: r["applications"]["saas"]["specific"] for r in fake.pab["access-and-data"].values()
-          if r["applications"]["saas"].get("accessMode") == "specific"}
+          if r["applications"].get("saas", {}).get("accessMode") == "specific"}
     assert ad["PAB-GenAI-Justify-POV"] == {"applicationIds": ["0APCATOPENAICHATGPT", "0APCATCLAUDEAI", "0APCATPERPLEXITYAI"]}, \
         ad["PAB-GenAI-Justify-POV"]   # DeepSeek is redirected to the sanctioned tool instead
     assert ad["PAB-Redirect-To-Sanctioned-POV"] == {"urls": [{"url": "*://deepseek.com/*"}, {"url": "*://*.deepseek.com/*"}]}
@@ -452,13 +507,14 @@ def test_browser():
     # monitor mode + optional rules via variables
     rc = run(fake, ["apply", "-u", "access-data", "--mode", "monitor", "--var", "pab_corp_email_domains=['@acme.com']"]
              + common, None, product="browser")
-    assert len(fake.pab["access-and-data"]) == 19
+    assert len(fake.pab["access-and-data"]) == 25
     # custom apps left by older versions are swept by cleanup; the customer's own apps stay
     fake.pab["_apps"] = {i: {"id": i, "name": n, "type": "custom"} for i, n in
                          (("0APA", "PAB-Social-Media-POV"), ("0APB", "POV-PAB-Blocked-Site"), ("0APC", "Customer-CRM"))}
     rc = run(fake, ["cleanup", "-u", "all", "-y"], None, product="browser")
     assert [a["name"] for a in fake.pab.pop("_apps").values()] == ["Customer-CRM"]
     assert all(not v for v in fake.sections.values()), fake.sections   # empty POV sections are removed too
+    assert not fake.dlp_made, fake.dlp_made   # the POV DLP profile is deleted after the rules that used it
     assert all(len(v) == 0 for v in fake.pab.values()), {k: len(v) for k, v in fake.pab.items()}
     assert fake.published == 3
     print("OK - Prisma Browser apply/refs/publish/cleanup")
@@ -686,6 +742,8 @@ def test_every_allow_rule_scans_for_malware():
                 continue
             if p.kind == "pab_access_rule" and isinstance(b.get("dlp"), dict) and b["dlp"].get("profileId"):
                 continue   # DLP-profile rules can't carry the scanning controls (tenant rejects the combination)
+            if p.kind == "pab_access_rule" and set(b.get("applications") or {}) == {"nonWeb"}:
+                continue   # RDP / SSH sessions: no web content to scan
             if p.kind == "pab_access_rule" and (b.get("access") or {}).get("action", "allow") not in ("block", "redirect"):
                 dc = b.get("dataControls") or {}
                 assert "maliciousFileProtection" in dc and "livePageScanning" in dc, f"{b['name']} does not scan"
