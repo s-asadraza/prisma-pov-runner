@@ -24,7 +24,8 @@ variables:
   genai_prompt_minutes: "240"
   pab_threat_scanning: true           # Advanced WildFire file scanning + live-page scanning on every allow/prompt rule
   pab_scan_contrast: true             # one rule with scanning OFF (EICAR site only) to show the difference
-  pab_evidence_type: screenshot       # evidence on every rule that blocks or warns (enhanced logging); none = off
+  pab_evidence_type: screenshots      # evidence on every rule that blocks or warns (enhanced logging); none = off
+  pab_dlp_data_snippet: true          # rules with a DLP profile also store the matched data snippet
 
 objects:
   # ---------------------------------------------------------------- sensitive app

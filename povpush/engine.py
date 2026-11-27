@@ -200,7 +200,9 @@ def _enforces(v) -> bool:
 def add_enhanced_logging(body: dict, variables: dict) -> dict:
     """Every Access & Data rule that blocks or warns (block / prompt action, or a blocking data control) logs
     with enhanced logging and screenshot evidence, so each POV event comes with proof. Opt out per rule with
-    `enhanced_logging: false`; pab_evidence_type sets the evidence (default screenshot)."""
+    `enhanced_logging: false`; pab_evidence_type sets the evidence (default screenshots - the value the tenant
+    stores when screenshots are chosen in the console). Rules with a DLP profile also keep the matched data snippet
+    (pab_dlp_data_snippet, default true)."""
     body = dict(body)
     if not body.pop("enhanced_logging", True):
         return body
@@ -209,9 +211,12 @@ def add_enhanced_logging(body: dict, variables: dict) -> dict:
         return body
     tracking = dict(body.get("tracking") or {})
     tracking["logLevel"] = "enhanced"
-    ev = variables.get("pab_evidence_type", "screenshot")
+    ev = variables.get("pab_evidence_type", "screenshots")
     if ev and str(ev).lower() not in ("none", "false", "off"):
         tracking["evidenceType"] = ev
+    snip = str(variables.get("pab_dlp_data_snippet", True)).lower() not in ("false", "no", "0")
+    if snip and isinstance(body.get("dlp"), dict) and body["dlp"].get("profileId"):
+        tracking["dataSnippet"] = True
     body["tracking"] = tracking
     return body
 

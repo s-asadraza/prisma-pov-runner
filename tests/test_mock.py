@@ -153,7 +153,7 @@ class FakeTenant(requests.Session):
         def validate(rule):
             """the real tenant's checks: evidence type, unlicensed controls, DLP profile + scanning controls"""
             if getattr(self, "reject_evidence", False) and (rule.get("tracking") or {}).get("evidenceType"):
-                return FakeResp(400, {"error": {"message": "tracking.evidenceType: must be one of [eventRecording]"}})
+                return FakeResp(400, {"error": {"message": "Invalid request: validate: invalid: tracking (invalid: evidenceType (invalid value: screenshots))"}})
             for k in ("localNetworkAccessRestrictions", "developerToolsOnWebPages", "userDataDirectoryProtection"):
                 if k in (rule.get("controls") or {}) or k in (rule.get("dataControls") or {}):
                     return FakeResp(403, {"error": {"code": "FORBIDDEN", "message": f"{k} is not available for this tenant"}})
@@ -543,7 +543,10 @@ def test_enhanced_logging_and_split_rules():
     r = {x["name"]: x for x in fake.pab["access-and-data"].values()}
     for n in ("PAB-Block-Site-POV", "PAB-GenAI-Justify-POV", "PAB-Sensitive-Clipboard-POV", "PAB-Clipboard-DLP-POV",
               "PAB-Storage-Upload-Block-POV", "PAB-Transfer-Upload-DLP-POV", "PAB-Social-Login-Restrict-POV"):
-        assert r[n]["tracking"] == {"logLevel": "enhanced", "evidenceType": "screenshot"}, (n, r[n]["tracking"])
+        want = {"logLevel": "enhanced", "evidenceType": "screenshots"}
+        if r[n].get("dlp"):
+            want["dataSnippet"] = True          # DLP rules keep the matched snippet
+        assert r[n]["tracking"] == want, (n, r[n]["tracking"])
     assert r["PAB-Sensitive-Watermark-POV"]["tracking"]["logLevel"] == "on"
     assert "dlp" not in r["PAB-Sensitive-Clipboard-POV"] and r["PAB-Clipboard-DLP-POV"]["dlp"] == {"profileId": "11995052"}
     assert "dlp" not in r["PAB-Storage-Upload-Block-POV"] and r["PAB-Transfer-Upload-DLP-POV"]["dlp"]
@@ -556,6 +559,7 @@ def test_enhanced_logging_and_split_rules():
     assert run(fake, ["apply", "-u", "access-data"] + common, None, product="browser") in (0, None)
     r = {x["name"]: x for x in fake.pab["access-and-data"].values()}
     assert r["PAB-Block-Site-POV"]["tracking"] == {"logLevel": "enhanced"}
+    assert r["PAB-Clipboard-DLP-POV"]["tracking"] == {"logLevel": "enhanced", "dataSnippet": True}
     print("OK - enhanced logging + screenshot on block/warn rules (fallback if rejected); clipboard/upload split")
 
 
