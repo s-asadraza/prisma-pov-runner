@@ -8,6 +8,9 @@ depends_on: [apps]
 
 variables:
   extension_risk_level: high                  # malicious | medium | high
+  # extension IDs listed in the extension control (kept as-is from the POV tenant: fcoeoabgfenejglbffodgkkbkcdhcgfn is the
+  # extension used for automated POV testing - remove it for a customer if not needed)
+  extension_list: ["fcoeoabgfenejglbffodgkkbkcdhcgfn"]
   max_devices_per_user: 3
   browser_lock_idle_minutes: 15               # 0,1,2,5,15,20,30,60,180,360,720
   session_max_duration: 12hours               # 1hour,4hours,9hours,12hours,24hours,3days,7days,14days,30days
@@ -16,6 +19,7 @@ variables:
 
 objects:
   - kind: pab_security_rule
+    section: "Browser Hardening - ${prefix}"
     order: 100
     body:
       name: "PAB-Sec-Extensions-${prefix}"
@@ -23,7 +27,7 @@ objects:
       mode: "${pab_mode}"
       scope: "${pab_scope}"
       controls:
-        allowedOrBlockedExtensions: {mode: blockByListOrRisk, riskLevel: "${extension_risk_level}"}
+        allowedOrBlockedExtensions: {mode: blockByListOrRisk, riskLevel: "${extension_risk_level}", extensions: "${extension_list}"}
         developerToolsForExtensions: {action: block}
         blockExtensionsByPermissions:
           action: blockByPermission
@@ -31,7 +35,8 @@ objects:
         hideSensitiveDataFromExtensions: {action: enable}
 
   - kind: pab_security_rule
-    order: 110
+    section: "Web & Network Protection - ${prefix}"
+    order: 130
     body:
       name: "PAB-Sec-Web-Protection-${prefix}"
       description: "Force HTTPS, block SSL-error and mixed-content pages, basic auth over HTTP, popups and notifications"
@@ -47,7 +52,8 @@ objects:
         notifications: {action: block}
 
   - kind: pab_security_rule
-    order: 120
+    section: "Browser Hardening - ${prefix}"
+    order: 110
     body:
       name: "PAB-Sec-Device-APIs-${prefix}"
       description: "Block web access to USB, Bluetooth, serial, HID and sensors; restrict local network access"
@@ -64,7 +70,8 @@ objects:
         localNetworkAccessRestrictions: {action: enable}
 
   - kind: pab_security_rule
-    order: 130
+    section: "Browser Hardening - ${prefix}"
+    order: 120
     body:
       name: "PAB-Sec-Exploit-Mitigation-${prefix}"
       description: "Reduce attack surface: no JIT, strict site isolation, self-protection, protected profile"
@@ -80,7 +87,8 @@ objects:
         javaScriptRunningFromOmnibox: {action: block}
 
   - kind: pab_security_rule
-    order: 140
+    section: "Identity & Session - ${prefix}"
+    order: 160
     body:
       name: "PAB-Sec-Session-Trust-${prefix}"
       description: "Session lifetime and re-auth, cookie theft protection, hardware-bound keys, device limit"
@@ -94,7 +102,8 @@ objects:
         concurrentNumberOfDevices: {action: limited, limitMode: byTotalDevices, maxTotalDevices: "${max_devices_per_user}"}
 
   - kind: pab_security_rule
-    order: 150
+    section: "Identity & Session - ${prefix}"
+    order: 170
     body:
       name: "PAB-Sec-Browser-Lock-PIN-${prefix}"
       description: "Lock the browser when idle; unlock with a 6-digit PIN"
@@ -105,7 +114,8 @@ objects:
         authenticationFactor: {method: pinCode, pinCode: {minLength: 6, maxFailedAttempts: 5}}
 
   - kind: pab_security_rule
-    order: 160
+    section: "Identity & Session - ${prefix}"
+    order: 180
     body:
       name: "PAB-Sec-Credentials-Privacy-${prefix}"
       description: "Keylogging protection, MFA-protected password manager, no card autofill, no history deletion"
@@ -120,7 +130,8 @@ objects:
         browserHistory: {action: preventDeletion}
 
   - kind: pab_security_rule
-    order: 170
+    section: "Web & Network Protection - ${prefix}"
+    order: 140
     body:
       name: "PAB-Sec-Network-${prefix}"
       description: "Block WebRTC except meeting apps, block QUIC and browser DoH so traffic stays inspectable"
@@ -132,7 +143,8 @@ objects:
         dnsOverHttps: {action: disable}
 
   - kind: pab_security_rule
-    order: 180
+    section: "Web & Network Protection - ${prefix}"
+    order: 150
     body:
       name: "PAB-Sec-External-Apps-${prefix}"
       description: "Ask before launching external applications"

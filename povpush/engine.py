@@ -227,6 +227,7 @@ class Planned:
     body: dict
     optional: bool = False
     order: int = 500
+    section: str = ""      # Prisma Browser rulebase section the rule is placed in (pack field `section`)
 
     @property
     def is_pab(self) -> bool:
@@ -315,6 +316,14 @@ def add_enhanced_logging(body: dict, variables: dict) -> dict:
     return body
 
 
+def extension_ids(body: dict) -> dict:
+    """Packs list extension IDs as plain strings; the API wants [{"id": ...}]."""
+    ext = ((body.get("controls") or {}).get("allowedOrBlockedExtensions") or {})
+    if isinstance(ext.get("extensions"), list):
+        ext["extensions"] = [e if isinstance(e, dict) else {"id": str(e)} for e in ext["extensions"] if str(e).strip()]
+    return body
+
+
 def add_genai_prompt_logging(body: dict, variables: dict) -> dict:
     """Rules marked `genai: true` collect the prompts users send to GenAI apps (tracking.shouldLogGenAiPrompt, with
     the genAIPrompt data control set to allow - how the console stores 'collect prompts'). pab_genai_prompt_logging
@@ -378,6 +387,8 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
                 raise
             if kind in PAB_KINDS and kind != PAB_APP_KIND:
                 body = apply_rule_scope(body, variables)
+            if kind == "pab_security_rule":
+                body = extension_ids(body)
             if kind == "pab_access_rule":
                 body = add_genai_prompt_logging(body, variables)
                 body = add_enhanced_logging(body, variables)
@@ -386,8 +397,9 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
             if (kind, name) in seen:
                 continue
             seen.add((kind, name))
+            section = render(raw.get("section", ""), variables) if kind in PAB_KINDS else ""
             plan.append(Planned(key, kind, name, body, bool(raw.get("optional", False)),
-                                int(raw.get("order", 500))))
+                                int(raw.get("order", 500)), str(section or "")))
         if ignore_when:   # cleanup: also objects earlier toolkit versions created that the pack no longer defines
             for raw in cases[key].retired:
                 if allowed_kinds is not None and raw["kind"] not in allowed_kinds:
@@ -1065,6 +1077,71 @@ class Runner:
                 self._log(Result("apps", PAB_APP_KIND, a["name"], "deleted", detail="old POV custom app (now a predefined app or URL)"))
             except ApiError as e:
                 self._log(Result("apps", PAB_APP_KIND, a["name"], "failed", str(e)))
+
+    def arrange_sections(self, plan: list[Planned]) -> None:
+        """Group the POV rules into rulebase sections by control type (pack field `section`): create missing sections,
+        put each rule at the bottom of its section in plan order, then move the POV sections to the top in plan order.
+        The tenant's own rules and sections keep their order below them."""
+        if not self.pab:
+            return
+        by_kind: dict[str, list[Planned]] = {}
+        for p in plan:
+            if p.kind in PAB_KINDS and p.kind != PAB_APP_KIND and p.section:
+                by_kind.setdefault(p.kind, []).append(p)
+        for kind, items in by_kind.items():
+            try:
+                existing = self.pab.policy_items(kind)
+                rules = {i["name"]: i["id"] for i in existing if str(i.get("type", "rule")).lower() != "section"}
+                sections = {i["name"]: i["id"] for i in existing if str(i.get("type", "")).lower() == "section"}
+                order: list[str] = []
+                for p in items:
+                    if p.section not in order:
+                        order.append(p.section)
+                made = []
+                for name in order:
+                    if name not in sections:
+                        sid = self.pab.create_section(kind, name)
+                        if not sid:   # create returned no id: look it up before moving anything
+                            sid = next((i["id"] for i in self.pab.policy_items(kind)
+                                        if str(i.get("type", "")).lower() == "section" and i.get("name") == name), None)
+                        if not sid:
+                            raise ApiError(0, f"section '{name}' was not created")
+                        sections[name] = sid
+                        made.append(name)
+                moves = [{"subject": {"type": "Rule", "id": rules[p.name]},
+                          "target": {"position": "bottom", "sectionId": sections[p.section]}}
+                         for p in items if p.name in rules]
+                moves += [{"subject": {"type": "Section", "id": sections[name]},
+                           "target": {"position": "top", "sectionId": None}} for name in reversed(order)]
+                for i in range(0, len(moves), 100):
+                    self.pab.move(kind, moves[i:i + 100])
+                placed = sum(1 for p in items if p.name in rules)
+                print(f"  {RULEBASE_LABEL.get(kind, kind)}: {placed} rule(s) grouped into {len(order)} section(s)"
+                      + (f" (new: {', '.join(made)})" if made else ""))
+            except ApiError as e:
+                print(f"  {RULEBASE_LABEL.get(kind, kind)}: could not group rules into sections - {e}")
+
+    def cleanup_sections(self, plan: list[Planned]) -> None:
+        """Delete the POV sections named in the packs once their rules are gone (only empty sections)."""
+        if not self.pab:
+            return
+        for kind in {p.kind for p in plan if p.section and p.kind in PAB_KINDS}:
+            names = {p.section for p in plan if p.kind == kind and p.section}
+            try:
+                items = self.pab.policy_items(kind)
+            except ApiError:
+                continue
+            used = {i.get("sectionId") for i in items if str(i.get("type", "rule")).lower() != "section"}
+            for i in items:
+                if str(i.get("type", "")).lower() == "section" and i.get("name") in names:
+                    if i["id"] in used:
+                        print(f"  section '{i['name']}' kept - it still holds rules")
+                        continue
+                    try:
+                        self.pab.delete_section(kind, i["id"])
+                        print(f"  section '{i['name']}' deleted")
+                    except ApiError as e:
+                        print(f"  section '{i['name']}' not deleted - {e}")
 
     def summary_table(self) -> str:
         acts = ["created", "updated", "exists", "deleted", "absent", "failed", "skipped"]

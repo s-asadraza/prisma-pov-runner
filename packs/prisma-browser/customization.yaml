@@ -22,6 +22,7 @@ variables:
 
 objects:
   - kind: pab_customization_rule
+    section: "Branding & Experience - ${prefix}"
     order: 100
     body:
       name: "PAB-Cust-Branding-${prefix}"
@@ -34,6 +35,7 @@ objects:
         themeColor: {mode: custom, color: "${brand_color}"}
 
   - kind: pab_customization_rule
+    section: "Branding & Experience - ${prefix}"
     order: 110
     body:
       name: "PAB-Cust-Startup-Home-${prefix}"
@@ -45,6 +47,7 @@ objects:
         onBrowserStartup: {action: openUrls, urlsToOpen: ["${home_url}"]}
 
   - kind: pab_customization_rule
+    section: "Branding & Experience - ${prefix}"
     order: 120
     body:
       name: "PAB-Cust-Shortcuts-Sidebar-${prefix}"
@@ -56,6 +59,7 @@ objects:
         sidebar: {action: enable, shortcuts: "${sidebar_apps}"}
 
   - kind: pab_customization_rule
+    section: "Branding & Experience - ${prefix}"
     order: 130
     body:
       name: "PAB-Cust-Notices-${prefix}"
@@ -70,6 +74,7 @@ objects:
             - {title: "${prefix} evaluation in progress", description: "Thanks for testing Prisma Browser. Report issues to your IT contact."}
 
   - kind: pab_customization_rule
+    section: "Content Filtering - ${prefix}"
     order: 140
     body:
       name: "PAB-Cust-Safe-Search-${prefix}"

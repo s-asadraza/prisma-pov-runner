@@ -230,13 +230,30 @@ class PabClient(_Rest):
             cursor = None
             if isinstance(data, dict):
                 cursor = (data.get("nextCursor") or data.get("next_cursor")
-                          or (data.get("pagination") or {}).get("nextCursor"))
+                          or (data.get("pagination") or {}).get("nextCursor")
+                          or ((data.get("pageInfo") or {}).get("cursor") if (data.get("pageInfo") or {}).get("hasNextPage") else None))
             if not cursor:
                 return None
         return None
 
     def create(self, kind: str, body: dict) -> dict:
         return self.request("POST", f"/policy/{PAB_KINDS[kind]}/rules", json=body)
+
+    # ---- sections and positions
+    def policy_items(self, kind: str) -> list[dict]:
+        """Rules and sections of a rulebase, in evaluation order (items carry type Rule / Section)."""
+        return self._paged(f"/policy/{PAB_KINDS[kind]}")
+
+    def create_section(self, kind: str, name: str) -> str:
+        r = self.request("POST", f"/policy/{PAB_KINDS[kind]}/sections", json={"name": name}) or {}
+        return r.get("id") or (r.get("data") or {}).get("id")
+
+    def delete_section(self, kind: str, section_id: str) -> None:
+        self.request("DELETE", f"/policy/{PAB_KINDS[kind]}/sections/{section_id}")
+
+    def move(self, kind: str, moves: list[dict]) -> None:
+        """PATCH positions: up to 100 moves, applied in order and atomically."""
+        self.request("PATCH", f"/policy/{PAB_KINDS[kind]}/positions", json={"moves": moves})
 
     def update(self, kind: str, obj_id: str, body: dict) -> dict:
         return self.request("PATCH", f"/policy/{PAB_KINDS[kind]}/rules/{obj_id}", json=body)

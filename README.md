@@ -127,6 +127,13 @@ shows the rules and peripherals already on the tenant as raw JSON; if a first ru
 with a rule created by hand in SCM and adjust that function. Pushing Endpoint DLP rules to the agents
 has no API: use Endpoint DLP Policy > Push Policies in SCM.
 
+**Rules grouped by control type.** Each Prisma Browser rule names a `section` in its pack (Threat Prevention, Access &
+Login Control, Sensitive App Protection, Upload Control, Social Media, Generative AI, Demo & Testing, Any Site; Browser
+Hardening, Web & Network Protection, Identity & Session; Branding & Experience, Content Filtering; Sign-in Access). On
+push the toolkit creates missing sections (`<name> - <suffix>`), moves each rule into its section in pack order and puts
+the POV sections on top; the tenant's own rules and sections stay below in their order. Cleanup deletes the POV
+sections once they are empty. The GUI preview shows the same sections.
+
 **Predefined applications and categories, not custom apps.** So events and reports show the real application,
 rules target what the tenant already knows:
 

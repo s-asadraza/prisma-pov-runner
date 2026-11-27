@@ -12,6 +12,7 @@ variables:
 
 objects:
   - kind: pab_signin_rule
+    section: "Sign-in Access - ${prefix}"
     order: 100
     when: pab_block_location_ids
     body:
@@ -22,6 +23,7 @@ objects:
       action: block
 
   - kind: pab_signin_rule
+    section: "Sign-in Access - ${prefix}"
     order: 200
     when: pab_prompt_device_group_ids
     body:
@@ -32,6 +34,7 @@ objects:
       action: prompt
 
   - kind: pab_signin_rule
+    section: "Sign-in Access - ${prefix}"
     order: 900
     body:
       name: "PAB-SignIn-Allow-POV-Users-${prefix}"

@@ -484,6 +484,9 @@ def cmd_apply(args, product):
     else:
         step(3, total, "publishing")
         changed = any(r.action in ("created", "updated") for r in runner.results)
+        if changed and not failed:
+            print("  grouping the POV rules into sections by control type...")
+            runner.arrange_sections(getattr(args, "full_plan", None) or plan)
         if args.no_publish:
             deploy = "left in draft (--no-publish)"
             print("  not committing (you chose Push) - the rules wait in the Prisma Browser draft.\n"
@@ -581,6 +584,7 @@ def cmd_cleanup(args, product):
     runner.cleanup(plan, prefix=str(variables.get("prefix") or "") or None)
     if is_pab and not getattr(args, "only", None):
         runner.cleanup_legacy_apps(str(variables.get("prefix") or ""))
+        runner.cleanup_sections(plan)
     if is_access and args.push:
         push_folders = split_list(args.push_folders) or cfg.get("push_folders") or push_targets(folder)
         _do_push(scm, push_folders, "POV cleanup", wait=not args.no_wait)

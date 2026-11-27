@@ -38,6 +38,7 @@ class FakeTenant(requests.Session):
         self.moves = []
         self.pushed = []
         self.published = 0
+        self.sections, self.layouts = {}, {}
 
     def post(self, url, **kw):  # token endpoint
         return FakeResp(200, {"access_token": "tok", "expires_in": 899})
@@ -153,6 +154,16 @@ class FakeTenant(requests.Session):
     CATALOG = ["OpenAI ChatGPT", "Claude AI", "Perplexity AI", "DeepSeek Chat", "Facebook", "X formerly Twitter",
                "Twitter", "LinkedIn", "Reddit", "Instagram", "Dropbox", "Mega", "Box", "WeTransfer", "Filemail"]
 
+    def _layout(self, ptype):
+        """Rulebase order (rules + sections) kept in step with the rules dict: new rules go on top, deleted ones drop out."""
+        rules = self.pab.setdefault(ptype, {})
+        lay = self.layouts.setdefault(ptype, [])
+        known = {e["id"] for e in lay}
+        lay[:] = [e for e in lay if e["type"] == "Section" or e["id"] in rules]
+        new = [{"type": "Rule", "id": k, "sectionId": None} for k in rules if k not in known]
+        lay[0:0] = new
+        return lay
+
     def _pab(self, method, path, body):
         if path == "/applications" and method == "GET":   # catalog search (substring match, like the real API)
             q = (self.last_params.get("name") or "").lower()
@@ -182,12 +193,54 @@ class FakeTenant(requests.Session):
         if path == "/configuration-management/draft/publish":
             self.published += 1
             return FakeResp(201, {"version": self.published})
+        ms = re.match(r"/policy/([a-z-]+)/(sections|positions)(?:/(.+))?$", path)
+        if ms:   # rulebase sections + PATCH positions (moves applied in order, like the real API)
+            ptype, what, sid = ms.groups()
+            rules = self.pab.setdefault(ptype, {})
+            secs = self.sections.setdefault(ptype, {})
+            lay = self._layout(ptype)
+            if what == "sections" and method == "POST":
+                nid = "0SR" + uuid.uuid4().hex[:24]
+                secs[nid] = {"id": nid, "name": body["name"]}
+                lay.insert(0, {"type": "Section", "id": nid, "sectionId": None})
+                return FakeResp(201, {"id": nid})
+            if what == "sections" and method == "DELETE":
+                assert not any(e.get("sectionId") == sid for e in lay), "section still holds rules"
+                secs.pop(sid, None)
+                self.layouts[ptype] = [e for e in lay if e["id"] != sid]
+                return FakeResp(204)
+            if what == "positions" and method == "PATCH":
+                assert len(body["moves"]) <= 100
+                for mv in body["moves"]:
+                    subj, tgt = mv["subject"], mv["target"]
+                    if subj["type"] == "Section":
+                        block = [e for e in lay if e["id"] == subj["id"] or e.get("sectionId") == subj["id"]]
+                        lay[:] = [e for e in lay if e not in block]
+                        assert tgt["position"] == "top" and tgt.get("sectionId") is None
+                        lay[0:0] = block
+                    else:
+                        e = next(x for x in lay if x["id"] == subj["id"])
+                        lay.remove(e)
+                        e["sectionId"] = tgt.get("sectionId")
+                        assert tgt["position"] == "bottom" and e["sectionId"] in secs
+                        idx = max(k for k, x in enumerate(lay) if x["id"] == e["sectionId"] or x.get("sectionId") == e["sectionId"])
+                        lay.insert(idx + 1, e)
+                self.pab[ptype] = {e["id"]: rules[e["id"]] for e in lay if e["type"] == "Rule"}
+                return FakeResp(200, {"message": "Positions updated successfully", "itemsUpdated": len(body["moves"])})
+            return FakeResp(405, {})
         m = re.match(r"/policy/([a-z-]+)(?:/rules(?:/(.+))?)?$", path)
         assert m, f"unexpected Prisma Browser path {method} {path}"
         ptype, oid = m.group(1), m.group(2)
         rules = self.pab.setdefault(ptype, {})
         if method == "GET" and not path.endswith("/rules") and oid is None:
-            return FakeResp(200, {"data": [{"type": "rule", "id": k, "name": v["name"]} for k, v in rules.items()]})
+            secs = self.sections.get(ptype, {})
+            out = []
+            for e in self._layout(ptype):
+                if e["type"] == "Section":
+                    out.append({"type": "Section", "id": e["id"], "name": secs[e["id"]]["name"]})
+                else:
+                    out.append({"type": "Rule", "id": e["id"], "name": rules[e["id"]]["name"], "sectionId": e["sectionId"]})
+            return FakeResp(200, {"data": out})
         if method == "GET" and oid:
             return FakeResp(200, {"id": oid, **rules.get(oid, {})})
 
@@ -337,6 +390,17 @@ def test_browser():
     # masking + typing guard need a DLP profile (pab_dlp) -> 14 of 16 access rules (scanning is inside every allow rule; one contrast rule without it)
     assert counts == {"sign-in": 1, "access-and-data": 18, "security": 9, "customization": 5}, counts
     assert fake.published == 1
+    # rules are grouped into sections by control type, in pack order, POV sections on top
+    lay = fake.layouts["access-and-data"]
+    secs = fake.sections["access-and-data"]
+    names = [secs[e["id"]]["name"] for e in lay if e["type"] == "Section"]
+    assert names == ["Threat Prevention - POV", "Access & Login Control - POV", "Sensitive App Protection - POV",
+                     "Upload Control - POV", "Social Media - POV", "Generative AI - POV", "Demo & Testing - POV",
+                     "Any Site (catch-all) - POV"], names
+    rule_sec = {fake.pab["access-and-data"][e["id"]]["name"]: secs[e["sectionId"]]["name"] for e in lay if e["type"] == "Rule"}
+    assert rule_sec["PAB-GenAI-Prompt-Logging-POV"] == "Generative AI - POV" and rule_sec["PAB-Block-Site-POV"] == "Access & Login Control - POV"
+    assert list(fake.pab["access-and-data"].values())[-1]["name"] == "PAB-Social-Login-Restrict-POV"   # catch-all stays last
+    assert [secs2["name"] for secs2 in fake.sections["security"].values()] and len(fake.sections["security"]) == 3
     # controls the tenant isn't licensed for are left out, the rule is still created
     dev = [r for r in fake.pab["security"].values() if r["name"].startswith("PAB-Sec-Device-APIs")][0]
     assert "localNetworkAccessRestrictions" not in dev["controls"] and "webUsbApi" in dev["controls"]
@@ -348,7 +412,7 @@ def test_browser():
           if r["applications"]["saas"].get("accessMode") == "specific"}
     assert ad["PAB-GenAI-Justify-POV"] == {"applicationIds": ["0APCATOPENAICHATGPT", "0APCATCLAUDEAI", "0APCATPERPLEXITYAI"]}, \
         ad["PAB-GenAI-Justify-POV"]   # DeepSeek is redirected to the sanctioned tool instead
-    assert ad["PAB-Redirect-To-Sanctioned-POV"] == {"applicationIds": ["0APCATDEEPSEEKCHAT"]}
+    assert ad["PAB-Redirect-To-Sanctioned-POV"] == {"urls": [{"url": "*://deepseek.com/*"}, {"url": "*://*.deepseek.com/*"}]}
     assert ad["PAB-Block-Site-POV"] == {"urls": [{"url": "*://example.org/*"}, {"url": "*://*.example.org/*"}]}
     assert ad["PAB-Header-UserAgent-POV"] == {"urls": [{"url": "*://httpbin.org/*"}]}   # exact host only for header/UA
     # GenAI prompt collection: every GenAI rule plus one rule for the whole AI category
@@ -369,6 +433,8 @@ def test_browser():
     assert {"url": "*://accounts.google.com/*"} in lg["applications"]["saas"]["specific"]["urls"]
     # catch-all sets every login control, so login events no longer fall through to the tenant baseline
     assert set(allr["PAB-Social-Login-Restrict-POV"]["loginControls"]) == {"socialLogin", "formLogin", "idpLogin", "passkeyLogin"}
+    sec = {r["name"]: r for r in fake.pab["security"].values()}
+    assert sec["PAB-Sec-Extensions-POV"]["controls"]["allowedOrBlockedExtensions"]["extensions"] == [{"id": "fcoeoabgfenejglbffodgkkbkcdhcgfn"}]
     # contrast rule switches scanning OFF explicitly (otherwise the catch-all's scanning applies to the EICAR site)
     assert allr["PAB-Scan-Off-Contrast-POV"]["dataControls"] == {"maliciousFileProtection": {"action": "disable"},
                                                                  "livePageScanning": {"action": "disable"}}
@@ -392,6 +458,7 @@ def test_browser():
                          (("0APA", "PAB-Social-Media-POV"), ("0APB", "POV-PAB-Blocked-Site"), ("0APC", "Customer-CRM"))}
     rc = run(fake, ["cleanup", "-u", "all", "-y"], None, product="browser")
     assert [a["name"] for a in fake.pab.pop("_apps").values()] == ["Customer-CRM"]
+    assert all(not v for v in fake.sections.values()), fake.sections   # empty POV sections are removed too
     assert all(len(v) == 0 for v in fake.pab.values()), {k: len(v) for k, v in fake.pab.items()}
     assert fake.published == 3
     print("OK - Prisma Browser apply/refs/publish/cleanup")

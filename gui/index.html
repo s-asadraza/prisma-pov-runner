@@ -68,6 +68,7 @@
   .tag.allow, .tag.enable { background: #e3f4ea; color: var(--ok); }
   .tag.prompt, .tag.decrypt, .tag.no-decrypt { background: #fdf1dc; color: var(--warn); }
   .group-h td { background: #f6f7f9; font-weight: 700; font-size: 12px; color: #475069; }
+  .sec-h td { font-weight: 600; font-size: 12px; color: #fa582d; padding-top: 10px; border-bottom: 1px solid #fde1d8; }
   td.ck, th.ck { width: 30px; text-align: center; } td.ck input, th.ck input { accent-color: var(--accent); cursor: pointer; }
   tr.off td:not(.ck) { opacity: .42; }
   .req-b { font-size: 10px; padding: 1px 6px; border-radius: 4px; background: #e7f1fb; color: #2563a8; margin-left: 6px; font-weight: 600; }
@@ -760,7 +761,14 @@ function renderPlan() {
     const g = groups[k]; const allOn = g.every(([it]) => it.sel !== "off"); const someOn = g.some(([it]) => it.sel !== "off");
     html += `<tr class="group-h"><td class="ck"><input type="checkbox" data-tip="Tick or untick every item in this group." data-group="${esc(k)}" ${allOn ? "checked" : ""} ${!allOn && someOn ? 'data-indet="1"' : ""}></td>
       <td colspan="${backend() === "pab" ? 6 : 5}">${esc(KIND_LABEL[k] || k)} · ${g.filter(([it]) => it.sel !== "off").length}/${g.length}</td></tr>`;
+    let lastSec = null;
     g.forEach(([it, i], n) => {
+      if (it.section && it.section !== lastSec) {
+        lastSec = it.section;
+        const inSec = g.filter(([x]) => x.section === it.section);
+        html += `<tr class="sec-h"><td></td><td colspan="${backend() === "pab" ? 6 : 5}">${esc(it.section.replace(/ - [^-]+$/, ""))}
+          <span class="muted">· section · ${inSec.filter(([x]) => x.sel !== "off").length}/${inSec.length}</span></td></tr>`;
+      }
       const a = actionOf(it);
       const auto = it.sel === "auto";
       html += `<tr class="${it.sel === "off" ? "off" : ""}"><td class="ck"><input type="checkbox" data-name="${esc(it.name)}" ${it.sel !== "off" ? "checked" : ""}

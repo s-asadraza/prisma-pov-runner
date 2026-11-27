@@ -606,7 +606,7 @@ class Handler(BaseHTTPRequestHandler):
                 plan = build_plan(order, cases, variables, allowed_kinds=set(prod.kinds))
                 sel = selection(plan, req.get("exclude") or [])
                 return self._send(200, {"order": order, "variables": variables, "tenant_variables": tvars,
-                                        "items": [{"usecase": p.usecase, "kind": p.kind, "name": p.name,
+                                        "items": [{"usecase": p.usecase, "kind": p.kind, "name": p.name, "section": p.section,
                                                    "body": p.body, "sel": sel[p.name]} for p in plan]})
             except (SystemExit, KeyError, ValueError) as e:
                 return self._send(400, {"error": str(e)})

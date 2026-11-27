@@ -24,8 +24,8 @@ variables:
   # (looked up at push time); add more as "@acme.com"
   pab_login_allowed_domains: ["cie"]
   pab_login_restrict_urls: ["accounts.google.com", "login.live.com", "login.microsoftonline.com"]
-  # Redirect: these catalog apps send the user to the sanctioned tool
-  pab_redirect_apps: ["DeepSeek Chat (chat.deepseek.com)"]
+  # Redirect: these sites (matched by URL, subdomains included) send the user to the sanctioned tool
+  pab_redirect_urls: ["deepseek.com"]
   pab_redirect_url: "https://copilot.microsoft.com"
   pab_genai_prompt_logging: true      # collect prompts sent to GenAI apps (all rules marked genai, plus the AI-category rule)
   pab_dlp: __omit__                   # e.g. {profileId: "11995044"} (from the Enterprise DLP API)
@@ -42,6 +42,7 @@ variables:
 objects:
   # ---------------------------------------------------------------- sensitive app
   - kind: pab_access_rule
+    section: "Sensitive App Protection - ${prefix}"
     order: 100
     body:
       name: "PAB-Sensitive-Watermark-${prefix}"
@@ -58,6 +59,7 @@ objects:
       tracking: {logLevel: "on"}
 
   - kind: pab_access_rule
+    section: "Sensitive App Protection - ${prefix}"
     order: 110
     body:
       name: "PAB-Sensitive-Clipboard-${prefix}"
@@ -72,6 +74,7 @@ objects:
       tracking: {logLevel: enhanced}
 
   - kind: pab_access_rule
+    section: "Sensitive App Protection - ${prefix}"
     order: 112
     when: pab_dlp
     body:
@@ -88,6 +91,7 @@ objects:
       tracking: {logLevel: enhanced}
 
   - kind: pab_access_rule
+    section: "Sensitive App Protection - ${prefix}"
     order: 120
     body:
       name: "PAB-Sensitive-Print-${prefix}"
@@ -101,6 +105,7 @@ objects:
       tracking: {logLevel: "on"}
 
   - kind: pab_access_rule
+    section: "Sensitive App Protection - ${prefix}"
     order: 130
     body:
       name: "PAB-Sensitive-Screenshot-${prefix}"
@@ -114,6 +119,7 @@ objects:
       tracking: {logLevel: "on"}
 
   - kind: pab_access_rule
+    section: "Sensitive App Protection - ${prefix}"
     order: 140
     when: pab_dlp   # needs a compatible Enterprise DLP data profile (tenant rejects the default)
     body:
@@ -129,6 +135,7 @@ objects:
       tracking: {logLevel: "on"}
 
   - kind: pab_access_rule
+    section: "Sensitive App Protection - ${prefix}"
     order: 150
     body:
       name: "PAB-Sensitive-DevTools-Downloads-${prefix}"
@@ -144,6 +151,7 @@ objects:
       tracking: {logLevel: "on"}
 
   - kind: pab_access_rule
+    section: "Sensitive App Protection - ${prefix}"
     order: 160
     when: pab_corp_email_domains
     body:
@@ -158,6 +166,7 @@ objects:
       tracking: {logLevel: "on"}
 
   - kind: pab_access_rule
+    section: "Sensitive App Protection - ${prefix}"
     order: 170
     when: pab_ui_selectors
     body:
@@ -173,6 +182,7 @@ objects:
 
   # ---------------------------------------------------------------- personal storage
   - kind: pab_access_rule
+    section: "Upload Control - ${prefix}"
     order: 200
     body:
       name: "PAB-Storage-Upload-Block-${prefix}"
@@ -190,6 +200,7 @@ objects:
       tracking: {logLevel: enhanced}
 
   - kind: pab_access_rule
+    section: "Upload Control - ${prefix}"
     order: 205
     when: pab_dlp
     body:
@@ -207,6 +218,7 @@ objects:
 
   # ---------------------------------------------------------------- social media
   - kind: pab_access_rule
+    section: "Social Media - ${prefix}"
     order: 300
     body:
       name: "PAB-Social-Read-Only-${prefix}"
@@ -220,6 +232,7 @@ objects:
       tracking: {logLevel: "on"}
 
   - kind: pab_access_rule
+    section: "Social Media - ${prefix}"
     order: 310
     body:
       name: "PAB-Social-Camera-Mic-${prefix}"
@@ -235,6 +248,7 @@ objects:
 
   # ---------------------------------------------------------------- threat prevention by URL category
   - kind: pab_access_rule
+    section: "Threat Prevention - ${prefix}"
     order: 50
     body:
       name: "PAB-Block-Malicious-Categories-${prefix}"
@@ -248,7 +262,8 @@ objects:
 
   # ---------------------------------------------------------------- login restriction (corporate accounts only)
   - kind: pab_access_rule
-    order: 380
+    section: "Access & Login Control - ${prefix}"
+    order: 60
     body:
       name: "PAB-Login-Corp-Accounts-${prefix}"
       description: "Only corporate accounts (email domains of the users synced from Cloud Identity Engine) can sign in to Google and Microsoft; personal accounts are blocked"
@@ -261,13 +276,14 @@ objects:
 
   # ---------------------------------------------------------------- redirect to the sanctioned tool
   - kind: pab_access_rule
-    order: 390
+    section: "Access & Login Control - ${prefix}"
+    order: 70
     body:
       name: "PAB-Redirect-To-Sanctioned-${prefix}"
       description: "Unsanctioned AI tool: tell the user and redirect to the company-approved one"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {catalogApps: "${pab_redirect_apps}"}}}
+      applications: {saas: {accessMode: specific, specific: {sites: "${pab_redirect_urls}"}}}
       access:
         action: redirect
         enforceRedirect: {url: "${pab_redirect_url}", redirectMode: notifyAndRedirect, autoRedirect: true}
@@ -276,6 +292,7 @@ objects:
 
   # ---------------------------------------------------------------- generative AI
   - kind: pab_access_rule
+    section: "Generative AI - ${prefix}"
     order: 400
     body:
       name: "PAB-GenAI-Justify-${prefix}"
@@ -290,6 +307,7 @@ objects:
       tracking: {logLevel: enhanced}
 
   - kind: pab_access_rule
+    section: "Generative AI - ${prefix}"
     order: 410
     body:
       name: "PAB-GenAI-No-Paste-${prefix}"
@@ -305,6 +323,7 @@ objects:
       tracking: {logLevel: enhanced}
 
   - kind: pab_access_rule
+    section: "Generative AI - ${prefix}"
     order: 420
     when: pab_dlp   # needs a compatible Enterprise DLP data profile (tenant rejects the default)
     body:
@@ -321,6 +340,7 @@ objects:
       tracking: {logLevel: enhanced}
 
   - kind: pab_access_rule
+    section: "Generative AI - ${prefix}"
     order: 430
     body:
       name: "PAB-GenAI-Prompt-Logging-${prefix}"
@@ -333,7 +353,8 @@ objects:
 
   # ---------------------------------------------------------------- access block
   - kind: pab_access_rule
-    order: 500
+    section: "Access & Login Control - ${prefix}"
+    order: 80
     body:
       name: "PAB-Block-Site-${prefix}"
       description: "Block a site with a custom explanation"
@@ -347,6 +368,7 @@ objects:
 
   # ---------------------------------------------------------------- header / UA proof
   - kind: pab_access_rule
+    section: "Demo & Testing - ${prefix}"
     order: 600
     body:
       name: "PAB-Header-UserAgent-${prefix}"
@@ -362,6 +384,7 @@ objects:
 
   # ---------------------------------------------------------------- malware-scanning contrast
   - kind: pab_access_rule
+    section: "Demo & Testing - ${prefix}"
     order: 790
     when: pab_scan_contrast
     body:
@@ -381,6 +404,7 @@ objects:
 
   # ---------------------------------------------------------------- any SaaS (also the catch-all allow)
   - kind: pab_access_rule
+    section: "Any Site (catch-all) - ${prefix}"
     order: 800
     body:
       name: "PAB-Social-Login-Restrict-${prefix}"
@@ -399,6 +423,7 @@ objects:
       tracking: {logLevel: "on"}
 
   - kind: pab_access_rule
+    section: "Any Site (catch-all) - ${prefix}"
     order: 820
     when: pab_contain_all_downloads
     body:
@@ -421,7 +446,7 @@ demo:
     how: Sign in at accounts.google.com with a personal Gmail address, then with a corporate address
     expect: Personal account blocked, corporate account allowed (rule PAB-Login-Corp-Accounts-${prefix})
   - show: Redirect to the sanctioned AI tool
-    how: Open chat.deepseek.com
+    how: Open chat.deepseek.com (or any deepseek.com page)
     expect: Notice, then redirect to ${pab_redirect_url} (rule PAB-Redirect-To-Sanctioned-${prefix})
   - show: GenAI prompt collection
     how: Ask ChatGPT, Copilot or Gemini a question in Prisma Browser
