@@ -693,6 +693,13 @@ function actionOf(it) {
   return "";
 }
 
+function targetsOf(sp) {
+  const L = v => Array.isArray(v) ? v : (v ? [v] : []);
+  return [...L(sp.applicationIds).map(x => String(x).replace("@app:", "")),
+          ...L(sp.catalogApps).map(n => `${n} (app)`),
+          ...L(sp.webClassifications).map(n => `${n} (category)`),
+          ...L(sp.sites), ...L(sp.urls)].join(", ") || "-";
+}
 function summaryOf(it) {
   const b = it.body;
   const list = (v) => Array.isArray(v) ? v.join(", ") : (v ?? "");
@@ -709,7 +716,7 @@ function summaryOf(it) {
     case "pab_custom_app": return esc(list(b.urls));
     case "pab_access_rule": {
       const apps = Object.entries(b.applications || {}).map(([s, v]) => v.accessMode === "specific"
-        ? (v.specific.applicationIds || []).map(x => String(x).replace("@app:", "")).join(", ") : `${s}: ${v.accessMode}`).join("; ");
+        ? targetsOf(v.specific || {}) : `${s}: ${v.accessMode}`).join("; ");
       const ctl = Object.keys({...(b.dataControls||{}), ...(b.loginControls||{})});
       if (b.access?.userPrompt) ctl.unshift("userPrompt:" + b.access.userPrompt.mode);
       if (b.dlp) ctl.push("dlp");

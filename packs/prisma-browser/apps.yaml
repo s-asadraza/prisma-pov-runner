@@ -1,9 +1,10 @@
-title: Demo Applications (test targets)
+title: Demo Targets (predefined apps and test sites)
 description: >
-  Creates Prisma Browser custom applications that the other packs target, so every control can
-  be tested on a known site without looking up application IDs. Each app is defined by URLs you
-  can override per customer (point "Sensitive App" at their real CRM/HR app for a live demo).
-  Rules reference these apps as "@app:<name>" and the tool fills in the IDs.
+  Defines what the other packs target. Real SaaS services use Prisma Browser's predefined
+  catalog applications (App-ID), so events and reports show the actual application
+  (OpenAI ChatGPT, Dropbox, Facebook...) instead of a custom app. Test-only sites that are
+  not real applications (dlptest.com, example.org, httpbin.org, eicar.org) are matched by
+  URL directly in the rule. Creates no objects; override the lists per customer.
 
 prerequisites:
   - Prisma Access Browser license; Prisma Browser Policy API (Beta) enabled on the tenant
@@ -12,63 +13,23 @@ prerequisites:
 variables:
   pab_mode: active                       # active | monitor (access & data only) | disabled
   pab_scope: {users: {isAny: true}}       # e.g. {users: {userGroups: ["0UG..."]}} to limit to a test group
-  # URLs for each demo app (host patterns; tool adds *:// and /* automatically)
-  sensitive_app_urls: ["dlptest.com"]
-  personal_storage_urls: ["dropbox.com", "mega.nz", "box.com"]      # upload blocked by file type (no DLP)
-  file_transfer_urls: ["wetransfer.com", "filemail.com"]             # upload blocked only when DLP finds sensitive data
-  clipboard_dlp_urls: ["docs.stripe.com"]                            # page with unmasked test card numbers (/testing)
-  social_media_urls: ["facebook.com", "x.com", "twitter.com", "linkedin.com", "reddit.com", "instagram.com"]
-  genai_unsanctioned_urls: ["chatgpt.com", "chat.openai.com", "claude.ai", "perplexity.ai", "chat.deepseek.com"]
+  # *_apps: Prisma Browser catalog (App-ID) applications, "Name (site, site)". The rule uses the catalog app; if this
+  #         tenant's catalog doesn't have it, the rule matches the sites in brackets by URL instead (no custom app).
+  # *_urls: sites matched by URL only (host names; *:// and /* are added automatically, subdomains included)
+  sensitive_app_apps: []                 # e.g. ["Salesforce (salesforce.com)"] to demo on the customer's real app
+  sensitive_app_urls: ["dlptest.com"]    # test site with sample sensitive data
+  personal_storage_apps: ["Dropbox (dropbox.com)", "Mega (mega.nz, mega.io)", "Box (box.com)"]        # upload blocked by file type (no DLP)
+  personal_storage_urls: []
+  file_transfer_apps: ["WeTransfer (wetransfer.com)", "Filemail (filemail.com)"]           # upload blocked only when DLP finds sensitive data
+  file_transfer_urls: []
+  clipboard_dlp_apps: []
+  clipboard_dlp_urls: ["docs.stripe.com"]                  # page with unmasked test card numbers (/testing)
+  social_media_apps: ["Facebook (facebook.com)", "X formerly Twitter (x.com)", "Twitter (twitter.com)", "LinkedIn (linkedin.com)", "Reddit (reddit.com)", "Instagram (instagram.com)"]
+  social_media_urls: []
+  genai_unsanctioned_apps: ["OpenAI ChatGPT (chatgpt.com, chat.openai.com)", "Claude AI (claude.ai)", "Perplexity AI (perplexity.ai)", "DeepSeek Chat (chat.deepseek.com)"]
+  genai_unsanctioned_urls: []
   blocked_site_urls: ["example.org"]
   header_test_urls: ["httpbin.org"]
   noscan_test_urls: ["secure.eicar.org", "www.eicar.org"]   # contrast site: malware scanning deliberately OFF
 
-objects:
-  - kind: pab_custom_app
-    when: pab_scan_contrast
-    body:
-      name: "PAB-Scan-Off-Test-${prefix}"
-      description: "Contrast site for the malware-scanning demo: the only place scanning is turned off"
-      urls: "${noscan_test_urls}"
-  - kind: pab_custom_app
-    body:
-      name: "PAB-Sensitive-App-${prefix}"
-      description: "Stand-in for a sensitive business app (CRM/HR/finance). Override sensitive_app_urls."
-      urls: "${sensitive_app_urls}"
-  - kind: pab_custom_app
-    body:
-      name: "PAB-File-Transfer-${prefix}"
-      description: "File-transfer sites - uploads inspected by Enterprise DLP"
-      urls: "${file_transfer_urls}"
-  - kind: pab_custom_app
-    body:
-      name: "PAB-Clipboard-DLP-App-${prefix}"
-      description: "App whose copy-out is inspected by DLP (card numbers blocked, other text allowed)"
-      urls: "${clipboard_dlp_urls}"
-  - kind: pab_custom_app
-    body:
-      name: "PAB-Personal-Storage-${prefix}"
-      description: "Personal file sharing / storage sites"
-      urls: "${personal_storage_urls}"
-  - kind: pab_custom_app
-    body:
-      name: "PAB-Social-Media-${prefix}"
-      description: "Social networks - read-only demo"
-      urls: "${social_media_urls}"
-  - kind: pab_custom_app
-    body:
-      name: "PAB-GenAI-Unsanctioned-${prefix}"
-      description: "Generative AI tools not approved by the company"
-      urls: "${genai_unsanctioned_urls}"
-  - kind: pab_custom_app
-    body:
-      name: "PAB-Blocked-Site-${prefix}"
-      description: "Site blocked for the demo"
-      urls: "${blocked_site_urls}"
-  - kind: pab_custom_app
-    body:
-      name: "PAB-Header-Test-${prefix}"
-      description: "Echo site used to prove custom headers / user agent"
-      urls: "${header_test_urls}"
-
-demo: []
+objects: []

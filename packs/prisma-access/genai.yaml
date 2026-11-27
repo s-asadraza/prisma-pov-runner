@@ -1,6 +1,7 @@
 title: Generative AI Governance
 description: >
-  Safe GenAI adoption: sanctioned AI tools are allowed with DLP, every other site in the
+  Safe GenAI adoption: sanctioned AI tools (matched by their predefined App-IDs, so logs and
+  reports show the real application) are allowed with DLP, every other site in the predefined
   "artificial-intelligence" URL category gets a coaching (Continue) page that tells users to
   prefer the sanctioned tools, and both rules apply data protection on prompts and uploads.
 
@@ -11,19 +12,12 @@ prerequisites:
   - For DLP on prompts, an Enterprise DLP license. Without one, run with --var genai_dlp=false
 
 variables:
-  sanctioned_ai_urls: ["copilot.microsoft.com", "*.copilot.microsoft.com", "gemini.google.com"]
+  sanctioned_ai_apps: ["ms-office365-copilot", "bing-copilot-search", "google-gemini"]      # predefined App-IDs of the company-approved AI tools
   genai_users: ["any"]
   genai_dlp: true
   genai_data_profiles: ["Sensitive Content"]
 
 objects:
-  - kind: url_category
-    body:
-      name: "Sanctioned-AI-${prefix}"
-      type: URL List
-      description: "Company-approved generative AI services"
-      list: "${sanctioned_ai_urls}"
-
   - kind: url_access_profile
     body:
       name: "URL-GenAI-Coach-${prefix}"
@@ -85,8 +79,8 @@ objects:
       source_user: "${genai_users}"
       destination: ["any"]
       service: [application-default]
-      application: ["any"]
-      category: ["Sanctioned-AI-${prefix}"]
+      application: "${sanctioned_ai_apps}"
+      category: ["any"]
       action: allow
       profile_setting: {group: ["GenAI-Sanctioned-${prefix}"]}
       log_end: true
@@ -110,9 +104,12 @@ objects:
       log_end: true
       tag: ["Demo-${prefix}", "Allow-${prefix}"]
 
+retired:   # created by earlier toolkit versions; cleanup still removes it
+  - {kind: url_category, name: "Sanctioned-AI-${prefix}"}
+
 demo:
   - show: Sanctioned AI works normally
-    how: Open one of ${sanctioned_ai_urls}
+    how: Open one of the sanctioned AI tools (${sanctioned_ai_apps})
     expect: Loads without interruption; traffic logged against GenAI-Sanctioned-Allow-${prefix}
   - show: Unsanctioned AI gets a coaching page
     how: Open chatgpt.com, claude.ai or perplexity.ai

@@ -275,6 +275,19 @@ class PabClient(_Rest):
     def delete(self, kind: str, obj_id: str) -> None:
         self.request("DELETE", f"/policy/{PAB_KINDS[kind]}/rules/{obj_id}")
 
+    # ---- catalog (predefined App-ID) applications
+    def find_catalog_app(self, name: str) -> dict | None:
+        """A Prisma Browser catalog app by exact name or catalog_name (case-insensitive)."""
+        want = name.strip().lower()
+        data = self.request("GET", "/applications", params={"type": "catalog", "name": name, "limit": 100}) or {}
+        for item in data.get("data") or []:
+            if want in (str(item.get("name", "")).lower(), str(item.get("catalog_name", "")).lower()):
+                return item
+        return None
+
+    def list_custom_apps(self) -> list[dict]:
+        return self._paged("/applications/type/custom")
+
     # ---- custom applications
     def find_app(self, name: str) -> dict | None:
         data = self.request("GET", "/applications/type/custom", params={"name": name, "limit": 100})

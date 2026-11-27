@@ -77,7 +77,7 @@ def test_flow():
     meta = json.loads(b)
     assert s == 200 and meta["auth"]["user"] == "Asad" and meta["auth"]["can_change"] is True
     s, _, b = req("POST", "/api/plan", {"product": "browser", "usecases": ["security"]}, cookie=ck, form=False)
-    assert s == 200 and len(json.loads(b)["items"]) == 17   # 9 security rules + 8 demo apps
+    assert s == 200 and len(json.loads(b)["items"]) == 9   # 9 security rules (targets are predefined apps, no app objects)
     assert req("POST", "/api/plan", {"product": "browser", "usecases": ["security"]}, form=False)[0] == 401
     assert req("GET", "/", cookie="pov_session=forged")[1]["Location"] == "/login?e=1"
     # change password: wrong current, then right

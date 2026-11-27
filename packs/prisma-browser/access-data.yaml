@@ -11,7 +11,7 @@ description: >
 depends_on: [apps]
 
 prerequisites:
-  - Apps pack applied (rules target its custom applications)
+  - Demo Targets pack selected (it defines which predefined apps and test sites each rule targets)
   - Malicious file protection uses Advanced WildFire - needs the corresponding license, else that rule fails harmlessly
   - 'For DLP, data masking and typing guard set pab_dlp to {profileId: "<E-DLP data profile ID>"} (those two rules are skipped without it)'
 
@@ -36,7 +36,7 @@ objects:
       description: "Visible user watermark on the sensitive app (deters photos of the screen)"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Sensitive-App-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${sensitive_app_apps}", sites: "${sensitive_app_urls}"}}}
       access: {action: allow}
       dataControls:
         webpageWatermarking:
@@ -52,7 +52,7 @@ objects:
       description: "Block ALL copying out of the sensitive app (no DLP - nothing leaves via the clipboard)"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Sensitive-App-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${sensitive_app_apps}", sites: "${sensitive_app_urls}"}}}
       access: {action: allow}
       dataControls:
         clipboard:
@@ -67,7 +67,7 @@ objects:
       description: "Copy-out inspected by DLP: copying card numbers is blocked, normal text is allowed"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Clipboard-DLP-App-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${clipboard_dlp_apps}", sites: "${clipboard_dlp_urls}"}}}
       access: {action: allow}
       dataControls:
         clipboard:
@@ -82,7 +82,7 @@ objects:
       description: "Block printing from the sensitive app"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Sensitive-App-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${sensitive_app_apps}", sites: "${sensitive_app_urls}"}}}
       access: {action: allow}
       dataControls:
         print: {action: block}
@@ -95,7 +95,7 @@ objects:
       description: "Block screenshots and screen sharing of the sensitive app"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Sensitive-App-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${sensitive_app_apps}", sites: "${sensitive_app_urls}"}}}
       access: {action: allow}
       dataControls:
         screenshot: {action: block}
@@ -109,7 +109,7 @@ objects:
       description: "Mask sensitive values on the page, showing only the last 4 characters"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Sensitive-App-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${sensitive_app_apps}", sites: "${sensitive_app_urls}"}}}
       access: {action: allow}
       dataControls:
         webpageDataMasking: {action: enable, maskType: showLast, visibleCharacterCount: "4"}
@@ -123,7 +123,7 @@ objects:
       description: "Block DevTools on the page and keep downloaded files inside Prisma Browser"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Sensitive-App-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${sensitive_app_apps}", sites: "${sensitive_app_urls}"}}}
       access: {action: allow}
       dataControls:
         developerToolsOnWebPages: {action: block}   # left out automatically where the tenant lacks it
@@ -139,7 +139,7 @@ objects:
       description: "Only corporate accounts may log in; personal accounts are blocked (account protection on)"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Sensitive-App-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${sensitive_app_apps}", sites: "${sensitive_app_urls}"}}}
       access: {action: allow}
       loginControls:
         formLogin: {action: allowSpecificDomains, domains: "${pab_corp_email_domains}", accountProtection: true}
@@ -153,7 +153,7 @@ objects:
       description: "Hide, disable or mask specific page elements (e.g. Export button)"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Sensitive-App-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${sensitive_app_apps}", sites: "${sensitive_app_urls}"}}}
       access: {action: allow}
       dataControls:
         webUserInteraction: {action: enable, selectors: "${pab_ui_selectors}"}
@@ -167,7 +167,7 @@ objects:
       description: "Block uploading documents, archives and source code to personal storage (by file type, no DLP); images allowed"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Personal-Storage-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${personal_storage_apps}", sites: "${personal_storage_urls}"}}}
       access: {action: allow}
       dataControls:
         fileProtection:
@@ -185,7 +185,7 @@ objects:
       description: "Uploads to file-transfer sites inspected by DLP: any file with sensitive data is blocked, others allowed"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-File-Transfer-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${file_transfer_apps}", sites: "${file_transfer_urls}"}}}
       access: {action: allow}
       dataControls:
         fileProtection:
@@ -201,7 +201,7 @@ objects:
       description: "Social media is read-only: no posting or form submission (login still allowed)"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Social-Media-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${social_media_apps}", sites: "${social_media_urls}"}}}
       access: {action: allow}
       dataControls:
         readOnlyWebpage: {action: enable, allowLoginForms: true}
@@ -214,7 +214,7 @@ objects:
       description: "Block camera and microphone on social media"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Social-Media-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${social_media_apps}", sites: "${social_media_urls}"}}}
       access: {action: allow}
       dataControls:
         camera: {action: block}
@@ -229,7 +229,7 @@ objects:
       description: "Unsanctioned GenAI requires a business justification"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-GenAI-Unsanctioned-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${genai_unsanctioned_apps}", sites: "${genai_unsanctioned_urls}"}}}
       access:
         action: prompt
         userPrompt: {mode: proceedWithReason, durationMinutes: "${genai_prompt_minutes}"}
@@ -242,7 +242,7 @@ objects:
       description: "Block pasting into unsanctioned GenAI (address bar excluded)"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-GenAI-Unsanctioned-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${genai_unsanctioned_apps}", sites: "${genai_unsanctioned_urls}"}}}
       access: {action: allow}
       dataControls:
         clipboard:
@@ -257,7 +257,7 @@ objects:
       description: "Typing guard sanitizes sensitive data typed into GenAI prompts"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-GenAI-Unsanctioned-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${genai_unsanctioned_apps}", sites: "${genai_unsanctioned_urls}"}}}
       access: {action: allow}
       dataControls:
         typingGuard: {action: enable}
@@ -272,7 +272,7 @@ objects:
       description: "Block a site with a custom explanation"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Blocked-Site-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {sites: "${blocked_site_urls}"}}}
       access:
         action: block
         customDialogText: {title: "Blocked by company policy", description: "This site is not allowed during the ${prefix} evaluation."}
@@ -286,7 +286,7 @@ objects:
       description: "Inject a custom HTTP header and user-agent tag (lets SaaS apps allow only Prisma Browser)"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Header-Test-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {sites: "${header_test_urls}"}}}
       access: {action: allow}
       dataControls:
         customHttpHeader: {mode: custom, customHeaderName: X-Prisma-Browser-POV, customHeaderValue: "${prefix}"}
@@ -302,7 +302,7 @@ objects:
       description: "DEMO ONLY: malware and live-page scanning OFF for the EICAR test site, to contrast with every other rule"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {applicationIds: ["@app:PAB-Scan-Off-Test-${prefix}"]}}}
+      applications: {saas: {accessMode: specific, specific: {sites: "${noscan_test_urls}"}}}
       access: {action: allow}
       threat_scanning: false
       tracking: {logLevel: "on"}

@@ -17,6 +17,56 @@ from .clients import (ALL_PAB_KINDS, CLEANUP_ORDER, EDLP_KINDS, PAB_APP_KIND, PA
 
 REF_PREFIX = "@app:"  # in Prisma Browser rule bodies, "@app:<custom app name>" is replaced by its ID
 
+def _as_list(v) -> list:
+    if v in (None, "", "__omit__"):
+        return []
+    return [str(x) for x in (v if isinstance(v, list) else [v]) if str(x).strip()]
+
+
+_APP_ENTRY = re.compile(r"^\s*(.+?)\s*\(([^()]*)\)\s*$")
+
+
+def parse_app_entry(entry: str) -> tuple[str, list[str]]:
+    """'Mega (mega.nz, mega.io)' -> ('Mega', ['mega.nz', 'mega.io']); 'Dropbox' -> ('Dropbox', [])."""
+    m = _APP_ENTRY.match(entry)
+    if not m:
+        return entry.strip(), []
+    return m.group(1), [h.strip() for h in m.group(2).split(",") if h.strip()]
+
+
+def host_covered(host: str, patterns: list[str]) -> bool:
+    """Is a host matched by one of a catalog app's URL patterns (*://host/*, *://*.domain/*)?"""
+    host = host.strip().lower().removeprefix("*.").strip("/")
+    for p in patterns or []:
+        h = str(p).lower().split("://", 1)[-1].split("/", 1)[0]
+        if h == host or (h.startswith("*.") and (host == h[2:] or host.endswith("." + h[2:]))):
+            return True
+    return False
+
+
+def target_labels(specific: dict) -> list[str]:
+    """Readable list of what an applications.<segment>.specific block targets."""
+    out = [str(x).replace(REF_PREFIX, "") if not isinstance(x, dict) else x.get("name", x.get("id", "?"))
+           for x in specific.get("applicationIds") or []]
+    out += [parse_app_entry(n)[0] + " (app)" for n in _as_list(specific.get("catalogApps"))]
+    out += [f"{c} (category)" for c in _as_list(specific.get("webClassifications"))]
+    out += _as_list(specific.get("sites")) + _as_list(specific.get("urls"))
+    return out
+
+
+def site_patterns(hosts: list[str]) -> list[str]:
+    """'dlptest.com' -> ['*://dlptest.com/*', '*://*.dlptest.com/*']; full patterns pass through."""
+    out = []
+    for h in hosts:
+        h = h.strip()
+        if "://" in h:
+            out.append(h)
+            continue
+        h = h.strip("/").removeprefix("*.")
+        out += [f"*://{h}/*", f"*://*.{h}/*"]
+    return out
+
+
 VAR_RE = re.compile(r"\$\{([A-Za-z0-9_]+)\}")
 OMIT = "__omit__"  # a value that renders to this is dropped from the payload
 
@@ -35,6 +85,7 @@ class UseCase:
     objects: list[dict] = field(default_factory=list)
     demo: list[dict] = field(default_factory=list)
     checklist: list[dict] = field(default_factory=list)   # steps with no public API: done by hand in SCM
+    retired: list[dict] = field(default_factory=list)     # objects older versions created; cleanup still deletes them
 
 
 def load_usecases(directory: Path) -> dict[str, UseCase]:
@@ -54,6 +105,7 @@ def load_usecases(directory: Path) -> dict[str, UseCase]:
             objects=raw.get("objects", []) or [],
             demo=raw.get("demo", []) or [],
             checklist=raw.get("checklist", []) or [],
+            retired=raw.get("retired", []) or [],
         )
     return cases
 
@@ -296,6 +348,14 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
             seen.add((kind, name))
             plan.append(Planned(key, kind, name, body, bool(raw.get("optional", False)),
                                 int(raw.get("order", 500))))
+        if ignore_when:   # cleanup: also objects earlier toolkit versions created that the pack no longer defines
+            for raw in cases[key].retired:
+                if allowed_kinds is not None and raw["kind"] not in allowed_kinds:
+                    continue
+                name = render(raw["name"], variables)
+                if (raw["kind"], name) not in seen:
+                    seen.add((raw["kind"], name))
+                    plan.append(Planned(key, raw["kind"], name, {"name": name}, True, 0))
     # objects first (in pack order), then SCM rules by order weight, then Prisma Browser rules
     objs = [p for p in plan if not p.is_rule and not p.is_pab and not p.is_edlp]
     rules = sorted((p for p in plan if p.is_rule), key=lambda p: p.order)  # stable sort
@@ -453,7 +513,7 @@ def describe(p: "Planned") -> str:
         apps = []
         for seg, v in (b.get("applications") or {}).items():
             if v.get("accessMode") == "specific":
-                apps += [str(x) for x in (v.get("specific") or {}).get("applicationIds", [])]
+                apps += target_labels(v.get("specific") or {})
             else:
                 apps.append(f"{seg}:{v.get('accessMode')}")
         ctl = list((b.get("dataControls") or {}).keys()) + list((b.get("loginControls") or {}).keys())
@@ -619,6 +679,7 @@ class Runner:
     def apply(self, plan: list[Planned]) -> dict[str, list[str]]:
         rule_ids: dict[str, list[str]] = {}
         self.total = len(plan)
+        self.plan_names = {p.name for p in plan}
         for p in self.creation_order(plan):
             try:
                 if p.is_edlp:
@@ -651,7 +712,35 @@ class Runner:
         self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=str(created.get("id", "")),
                          detail="Endpoint DLP rulebase (not pushed to agents until 'Push Policies')"), p)
 
+    def check_app_ids(self, p: Planned) -> Planned:
+        """Security rules list predefined App-IDs. Drop any this tenant doesn't have (with a note) instead of failing
+        the rule; app filters/groups the packs create are left alone."""
+        apps = p.body.get("application")
+        if p.kind != "security_rule" or not isinstance(apps, list):
+            return p
+        known = getattr(self, "plan_names", set())
+        keep, gone = [], []
+        for a in apps:
+            if a == "any" or a in known:
+                keep.append(a)
+                continue
+            key = "appid:" + a
+            if key not in self.refs:
+                try:
+                    r = self.scm.request("GET", "/config/objects/v1/applications", params={"folder": self.folder, "name": a})
+                    self.refs[key] = bool((r or {}).get("data")) if isinstance(r, dict) else True
+                except ApiError as e:
+                    self.refs[key] = e.status not in (400, 404)   # unknown errors: keep the App-ID, let the API decide
+            (keep if self.refs[key] else gone).append(a)
+        if not gone:
+            return p
+        if not keep:
+            raise ApiError(0, f"none of the App-IDs exist on this tenant: {', '.join(gone)}")
+        print(f"        note: App-ID(s) not on this tenant, left out of {p.name}: {', '.join(gone)}")
+        return Planned(p.usecase, p.kind, p.name, {**p.body, "application": keep}, p.optional, p.order)
+
     def _apply_scm(self, p: Planned) -> str:
+        p = self.check_app_ids(p)
         existing = self.scm.find(p.kind, p.name, self.folder, self.position)
         if existing:
             oid = existing.get("id", "")
@@ -687,8 +776,49 @@ class Runner:
         if isinstance(value, list):
             return [self.resolve_refs(v) for v in value]
         if isinstance(value, dict):
-            return {k: self.resolve_refs(v) for k, v in value.items()}
+            out = {k: self.resolve_refs(v) for k, v in value.items() if k not in ("catalogApps", "sites")}
+            if "catalogApps" in value or "sites" in value:
+                out.update(self.expand_targets(value))
+            return out
         return value
+
+    def expand_targets(self, specific: dict) -> dict:
+        """Pack shorthand inside applications.<segment>.specific:
+        catalogApps: [catalog app names] -> applicationIds (predefined App-ID apps, so reporting shows the real app)
+        sites: [host names]              -> urls patterns (test sites that are not real applications)"""
+        out: dict = {}
+        ids = list(self.resolve_refs(specific.get("applicationIds") or []))
+        fallback_urls, used_url, missing = [], [], []
+        for entry in _as_list(specific.get("catalogApps")):
+            name, hosts = parse_app_entry(entry)
+            key = "catalog:" + name.lower()
+            if key not in self.refs:
+                found = self.pab.find_catalog_app(name)
+                self.refs[key] = found["id"] if found else None
+                self.refs[key + ":urls"] = (found or {}).get("urls") or []
+            if self.refs[key]:
+                ids.append(self.refs[key])
+                extra = [h for h in hosts if not host_covered(h, self.refs[key + ":urls"])]
+                if extra:   # the catalog app exists but doesn't list this demo site -> match the site by URL too
+                    fallback_urls += site_patterns(extra)
+                    used_url.append(f"{name} (app) + {', '.join(extra)} (not in the app's URL list)")
+            elif hosts:
+                fallback_urls += site_patterns(hosts)
+                used_url.append(f"{name} -> {', '.join(hosts)}")
+            else:
+                missing.append(name)
+        if used_url:
+            print(f"        note: matched by URL: {'; '.join(used_url)}")
+        if missing:
+            print(f"        note: not in this tenant's app catalog and no site given, skipped: {', '.join(missing)}")
+        if ids:
+            out["applicationIds"] = list(dict.fromkeys(ids))
+        urls = list(specific.get("urls") or []) + site_patterns(_as_list(specific.get("sites"))) + fallback_urls
+        if urls:
+            out["urls"] = list(dict.fromkeys(urls))
+        if specific.get("catalogApps") and not ids and not urls and not specific.get("webClassifications"):
+            raise ApiError(0, f"none of the catalog apps were found: {', '.join(missing)}")
+        return out
 
     def _apply_pab_app(self, p: Planned):
         existing = self.pab.find_app(p.name)
@@ -836,6 +966,25 @@ class Runner:
                         self._log(Result(p.usecase, p.kind, name, "deleted" if existing else "absent"))
                 except ApiError as e:
                     self._log(Result(p.usecase, p.kind, name, "failed", str(e)))
+
+    def cleanup_legacy_apps(self, prefix: str):
+        """Custom apps earlier toolkit versions created (PAB-...-<prefix> / <prefix>-PAB-...). Rules now target
+        predefined catalog apps or URLs, so the packs no longer list these; delete them by name pattern."""
+        if not (self.pab and prefix):
+            return
+        pat = re.compile(rf"^(PAB-.+-{re.escape(prefix)}|{re.escape(prefix)}-PAB-.+)$")
+        try:
+            apps = [a for a in self.pab.list_custom_apps() if pat.match(a.get("name") or "")]
+        except ApiError as e:
+            print(f"  could not list custom apps: {e}")
+            return
+        self.total += len(apps)
+        for a in apps:
+            try:
+                self.pab.delete_app(a["id"])
+                self._log(Result("apps", PAB_APP_KIND, a["name"], "deleted", detail="old POV custom app (now a predefined app or URL)"))
+            except ApiError as e:
+                self._log(Result("apps", PAB_APP_KIND, a["name"], "failed", str(e)))
 
     def summary_table(self) -> str:
         acts = ["created", "updated", "exists", "deleted", "absent", "failed", "skipped"]

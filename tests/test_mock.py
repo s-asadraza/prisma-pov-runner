@@ -45,6 +45,7 @@ class FakeTenant(requests.Session):
     def request(self, method, url, params=None, json=None, headers=None, timeout=None):
         path = urlparse(url).path
         params = params or {}
+        self.last_params = dict(params)
         self.calls.append((method, path, dict(params)))
         if path == "/seb-api/v1/user-groups":
             return FakeResp(200, {"data": [{"id": "0UG01ALLCO", "name": "All Company", "provider": "sso"},
@@ -122,6 +123,11 @@ class FakeTenant(requests.Session):
                     objs[oid].update(json)
                     return FakeResp(200, objs[oid])
             return FakeResp(404, {"_errors": [{"message": "not found"}]})
+        if path == "/config/objects/v1/applications" and method == "GET":   # predefined App-IDs
+            name = params.get("name")
+            if name in getattr(self, "missing_appids", ()):
+                return FakeResp(404, {"_errors": [{"message": "Object Not Present"}]})
+            return FakeResp(200, {"data": [{"name": name}], "total": 1})
         key = (path, params.get("folder"))
         if method == "GET":
             objs = self.store.get(key, {}).values()
@@ -144,7 +150,19 @@ class FakeTenant(requests.Session):
             return FakeResp(201, body)
         return FakeResp(405, {})
 
+    CATALOG = ["OpenAI ChatGPT", "Claude AI", "Perplexity AI", "DeepSeek Chat", "Facebook", "X formerly Twitter",
+               "Twitter", "LinkedIn", "Reddit", "Instagram", "Dropbox", "Mega", "Box", "WeTransfer", "Filemail"]
+
     def _pab(self, method, path, body):
+        if path == "/applications" and method == "GET":   # catalog search (substring match, like the real API)
+            q = (self.last_params.get("name") or "").lower()
+            urls = {"OpenAI ChatGPT": ["*://chatgpt.com/*", "*://chat.openai.com/*"], "Claude AI": ["*://*.claude.ai/*"],
+                    "Perplexity AI": ["*://perplexity.ai/*"], "DeepSeek Chat": ["*://chat.deepseek.com/*"],
+                    "Mega": ["*://help.mega.io/*"]}
+            return FakeResp(200, {"data": [{"type": "catalog", "id": "0APCAT" + n.upper().replace(" ", "")[:20], "name": n,
+                                            "catalog_name": n.lower().replace(" ", "-"),
+                                            "urls": urls.get(n, [f"*://*.{n.split()[0].lower()}.com/*"])}
+                                           for n in self.CATALOG if q in n.lower() and n not in getattr(self, "no_catalog", ())]})
         if path.startswith("/applications/type/custom"):
             apps = self.pab.setdefault("_apps", {})
             parts = path.split("/")
@@ -189,6 +207,10 @@ class FakeTenant(requests.Session):
         if method == "POST":
             refs = json.dumps(body)
             assert "@app:" not in refs, "unresolved app reference sent to API"
+            assert '"catalogApps"' not in refs and '"sites"' not in refs, "pack shorthand sent to API"
+            for seg in (body.get("applications") or {}).values():
+                for u in (seg.get("specific") or {}).get("urls") or []:
+                    assert u.startswith("*://") and u.endswith("/*"), u
             for k in ("name", "mode"):
                 if k not in body:
                     return FakeResp(400, {"message": f"{k} required"})
@@ -238,7 +260,16 @@ def test_end_to_end(tmp_path=None):
     assert rc in (0, None), rc
     n_scm = sum(len(v) for v in fake.store.values())
     n_pab = sum(len(v) for v in fake.pab.values())
-    assert n_scm == 32 and n_pab == 0, (n_scm, n_pab)
+    assert n_scm == 31 and n_pab == 0, (n_scm, n_pab)   # sanctioned AI is now matched by App-ID (no custom URL category)
+    gen = [o for (p, f), v in fake.store.items() if p.endswith("security-rules") for o in v.values()
+           if o["name"].startswith("GenAI-Sanctioned-Allow-")][0]
+    assert gen["application"] == ["ms-office365-copilot", "bing-copilot-search", "google-gemini"] and gen["category"] == ["any"], gen
+    # an App-ID this tenant doesn't have is left out with a note; the rule is still created
+    f2 = FakeTenant(); f2.missing_appids = {"no-such-app"}
+    assert run(f2, ["apply", "-u", "genai", "--var", "sanctioned_ai_apps=['google-gemini','no-such-app']"] + common, None) in (0, None)
+    g2 = [o for (p, f), v in f2.store.items() if p.endswith("security-rules") for o in v.values()
+          if o["name"].startswith("GenAI-Sanctioned-Allow-")][0]
+    assert g2["application"] == ["google-gemini"], g2["application"]
     # default folder is Prisma Access: objects there, push to both deployments
     assert fake.pushed == [{"folders": ["Mobile Users", "Remote Networks"], "description": fake.pushed[0]["description"]}]
     assert {f for (p, f), v in fake.store.items() if v} == {"Prisma Access"}
@@ -258,7 +289,10 @@ def test_end_to_end(tmp_path=None):
     rc = run(fake, ["apply", "-u", "all"] + common, None)
     assert sum(len(v) for v in fake.store.values()) == before
 
-    # cleanup removes everything
+    # cleanup removes everything, including the custom URL category older versions made for sanctioned AI
+    cat_path = next(p for (p, f) in fake.store if p.endswith("url-categories"))
+    oid = "00000000-0000-4000-8000-000000000001"
+    fake.store[(cat_path, "Prisma Access")][oid] = {"id": oid, "name": "Sanctioned-AI-POV890", "folder": "Prisma Access"}
     rc = run(fake, ["cleanup", "-u", "all", "-y", "--push"], None)
     assert sum(len(v) for v in fake.store.values()) == 0
     assert sum(len(v) for v in fake.pab.values()) == 0
@@ -276,7 +310,7 @@ def test_browser():
     assert rc in (0, None), rc
     counts = {k: len(v) for k, v in fake.pab.items()}
     # masking + typing guard need a DLP profile (pab_dlp) -> 14 of 16 access rules (scanning is inside every allow rule; one contrast rule without it)
-    assert counts == {"_apps": 9, "sign-in": 1, "access-and-data": 14, "security": 9, "customization": 5}, counts
+    assert counts == {"sign-in": 1, "access-and-data": 14, "security": 9, "customization": 5}, counts
     assert fake.published == 1
     # controls the tenant isn't licensed for are left out, the rule is still created
     dev = [r for r in fake.pab["security"].values() if r["name"].startswith("PAB-Sec-Device-APIs")][0]
@@ -284,15 +318,31 @@ def test_browser():
     dl = [r for r in fake.pab["access-and-data"].values() if r["name"].startswith("PAB-Sensitive-DevTools-Downloads")][0]
     assert "developerToolsOnWebPages" not in dl["dataControls"] and "fileProtection" in dl["dataControls"]
     assert not any(p.startswith("/config") for _, p, _ in fake.calls), "browser tool must not call SCM"
-    # rule targets resolved to app IDs
-    ad = list(fake.pab["access-and-data"].values())
-    ids = ad[0]["applications"]["saas"]["specific"]["applicationIds"]
-    assert ids[0] in fake.pab["_apps"], ids
+    # real services -> predefined catalog app IDs; test-only sites -> URL patterns; no custom apps created
+    ad = {r["name"]: r["applications"]["saas"]["specific"] for r in fake.pab["access-and-data"].values()
+          if r["applications"]["saas"].get("accessMode") == "specific"}
+    assert ad["PAB-GenAI-Justify-POV"] == {"applicationIds": ["0APCATOPENAICHATGPT", "0APCATCLAUDEAI", "0APCATPERPLEXITYAI",
+                                                              "0APCATDEEPSEEKCHAT"]}, ad["PAB-GenAI-Justify-POV"]
+    assert ad["PAB-Block-Site-POV"] == {"urls": ["*://example.org/*", "*://*.example.org/*"]}
+    # catalog app that doesn't list the demo site (Mega: help.mega.io only) -> app ID + the site as URL
+    st = ad["PAB-Storage-Upload-Block-POV"]
+    assert "0APCATMEGA" in st["applicationIds"] and "*://mega.nz/*" in st["urls"] and "*://*.dropbox.com/*" not in st["urls"], st
+    # app missing from the tenant's catalog -> matched by its URL, still no custom app
+    fake2 = FakeTenant(); fake2.no_catalog = {"Claude AI"}
+    assert run(fake2, ["apply", "-u", "access-data"] + common, None, product="browser") in (0, None)
+    g = [r for r in fake2.pab["access-and-data"].values() if r["name"] == "PAB-GenAI-Justify-POV"][0]["applications"]["saas"]["specific"]
+    assert "0APCATCLAUDEAI" not in g["applicationIds"] and g["urls"] == ["*://claude.ai/*", "*://*.claude.ai/*"], g
+    assert "_apps" not in fake2.pab
+    assert "_apps" not in fake.pab
     # monitor mode + optional rules via variables
     rc = run(fake, ["apply", "-u", "access-data", "--mode", "monitor", "--var", "pab_corp_email_domains=['@acme.com']"]
              + common, None, product="browser")
     assert len(fake.pab["access-and-data"]) == 15
+    # custom apps left by older versions are swept by cleanup; the customer's own apps stay
+    fake.pab["_apps"] = {i: {"id": i, "name": n, "type": "custom"} for i, n in
+                         (("0APA", "PAB-Social-Media-POV"), ("0APB", "POV-PAB-Blocked-Site"), ("0APC", "Customer-CRM"))}
     rc = run(fake, ["cleanup", "-u", "all", "-y"], None, product="browser")
+    assert [a["name"] for a in fake.pab.pop("_apps").values()] == ["Customer-CRM"]
     assert all(len(v) == 0 for v in fake.pab.values()), {k: len(v) for k, v in fake.pab.items()}
     assert fake.published == 3
     print("OK - Prisma Browser apply/refs/publish/cleanup")
@@ -331,12 +381,11 @@ def test_only_selection():
     run(fake, ["cleanup", "-u", "all", "--only", "Block-QUIC-POV", "-y"], None)
     assert "Block-QUIC-POV" not in objs(fake, "security-rules") and len(objs(fake, "security-rules")) == 9
     assert sorted(objs(fake, "/tags")) == ["Allow-POV", "Block-POV", "Demo-POV"]
-    # 5. Prisma Browser: one access rule + one security rule -> only the demo app it targets is created
+    # 5. Prisma Browser: one access rule + one security rule -> just those two (targets are predefined apps, no objects)
     fb = FakeTenant()
     rc = run(fb, ["apply", "-u", "all", "--only", "*GenAI-No-Paste*,PAB-Sec-Network-POV"] + common, None, product="browser")
     counts = {k: len(v) for k, v in fb.pab.items() if v}
-    assert counts == {"_apps": 1, "access-and-data": 1, "security": 1}, counts
-    assert list(fb.pab["_apps"].values())[0]["name"] == "PAB-GenAI-Unsanctioned-POV"
+    assert counts == {"access-and-data": 1, "security": 1}, counts
     assert fb.published == 1
     # 6. a pattern that matches nothing fails cleanly
     assert run(FakeTenant(), ["apply", "-u", "all", "--only", "nope"] + common, None) not in (0, None)
@@ -574,7 +623,7 @@ def test_enhanced_logging_and_split_rules():
     assert "dlp" not in r["PAB-Sensitive-Clipboard-POV"] and r["PAB-Clipboard-DLP-POV"]["dlp"] == {"profileId": "11995052"}
     assert "dlp" not in r["PAB-Storage-Upload-Block-POV"] and r["PAB-Transfer-Upload-DLP-POV"]["dlp"]
     assert r["PAB-Storage-Upload-Block-POV"]["dataControls"]["fileProtection"]["fileUpload"]["fileTypeFilter"]
-    apps = lambda n: r[n]["applications"]["saas"]["specific"]["applicationIds"]
+    apps = lambda n: r[n]["applications"]["saas"]["specific"]
     assert apps("PAB-Sensitive-Clipboard-POV") != apps("PAB-Clipboard-DLP-POV")
     assert apps("PAB-Storage-Upload-Block-POV") != apps("PAB-Transfer-Upload-DLP-POV")
     fake = FakeTenant()

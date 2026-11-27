@@ -579,6 +579,8 @@ def cmd_cleanup(args, product):
                     edlp=EdlpClient(tokens, verbose=args.verbose) if product.backend == "edlp" else None)
     print(f"\n[{_ts()}] Deleting {len(plan)} item(s) - rules first, then the objects they used")
     runner.cleanup(plan, prefix=str(variables.get("prefix") or "") or None)
+    if is_pab and not getattr(args, "only", None):
+        runner.cleanup_legacy_apps(str(variables.get("prefix") or ""))
     if is_access and args.push:
         push_folders = split_list(args.push_folders) or cfg.get("push_folders") or push_targets(folder)
         _do_push(scm, push_folders, "POV cleanup", wait=not args.no_wait)

@@ -93,7 +93,7 @@ Prisma Browser (`packs/prisma-browser/`):
 
 | Pack | Rulebase | Rules |
 |---|---|---|
-| apps | Applications | 7 demo custom apps (sensitive app, personal storage, social, unsanctioned GenAI, blocked site, header test, malware-scan contrast site) |
+| apps | (no objects) | Demo targets: which predefined catalog apps (`*_apps`) and test sites (`*_urls`) each rule targets |
 | signin | Sign-in | allow POV users; optional location block, BYOD prompt |
 | access-data | Access & Data Control | granular rules: watermark, clipboard (one app fully blocked, another inspected by DLP), print, screenshot, data masking, DevTools+download containment, upload control (personal storage blocked by file type; file-transfer sites inspected by DLP), read-only social, camera/mic, GenAI justify / no-paste / typing guard, site block, custom header + UA, social-login restriction; Advanced WildFire file scanning and live-page scanning on every rule that allows traffic (no separate scanning rule), plus one contrast rule with scanning off for the EICAR site (`pab_scan_contrast`) so the demo shows the difference; enhanced logging with screenshot evidence on every rule that blocks or warns (`pab_evidence_type`, default `screenshots`; DLP rules also keep the matched data snippet); optional corp-only login, element hiding, DLP |
 | security | Browser Security | 9 themed rules: extensions, web protection, device APIs, exploit mitigation, session trust, browser lock + PIN, credentials/privacy, network, printing/external apps |
@@ -127,7 +127,20 @@ shows the rules and peripherals already on the tenant as raw JSON; if a first ru
 with a rule created by hand in SCM and adjust that function. Pushing Endpoint DLP rules to the agents
 has no API: use Endpoint DLP Policy > Push Policies in SCM.
 
-Rules target the demo apps as `@app:<name>`; the tool resolves the IDs at apply time.
+**Predefined applications and categories, not custom apps.** So events and reports show the real application,
+rules target what the tenant already knows:
+
+- Prisma Browser rules list catalog (App-ID) apps as `Name (site, site)` in `catalogApps` (for example
+  `Mega (mega.nz, mega.io)`). At apply time the toolkit looks up the app's ID. If the tenant's catalog doesn't have
+  the app, or the app's URL list doesn't cover a site in brackets, the rule matches that site by URL instead. No
+  custom application is created; the run log notes every URL fallback.
+  URL categories go in `webClassifications` (for example `ArtificialIntelligence`). Only test sites that are not
+  real applications (dlptest.com, example.org, httpbin.org, eicar.org) are matched by URL (`sites`).
+- Prisma Access GenAI rules use App-IDs (`sanctioned_ai_apps`) and the predefined `artificial-intelligence` URL
+  category. An App-ID the tenant doesn't have is left out of the rule with a note. The only custom URL categories left are the customer's own block and allow lists.
+- Cleanup also removes the custom apps and the `Sanctioned-AI-<suffix>` URL category that earlier versions created
+  (packs list such objects under `retired`).
+
 Override any value with `--var key=value`, the GUI Variables tab, or `variables` / `access_variables` /
 `browser_variables` in `tenants.yaml`. Add a pack by dropping a YAML file into the product's pack folder.
 

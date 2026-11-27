@@ -186,8 +186,8 @@ def _apps_label(b, appnames):
     parts = []
     for seg, v in apps.items():
         if v.get("accessMode") == "specific":
-            ids = v.get("specific", {}).get("applicationIds") or v.get("specific", {}).get("applicationGroupIds") or []
-            parts.append(", ".join(str(i).replace("@app:", "") for i in ids))
+            from .engine import target_labels
+            parts.append(", ".join(target_labels(v.get("specific") or {})))
         else:
             parts.append(f"{seg}: {v.get('accessMode')}")
     return "\n".join(parts) or "-"
