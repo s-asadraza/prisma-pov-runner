@@ -9,7 +9,7 @@ description: >
 depends_on: [apps]
 
 prerequisites:
-  - "A Windows test laptop with Prisma Browser. To show the posture block, turn its firewall off from an administrator Command Prompt: netsh advfirewall set allprofiles state off (back on: netsh advfirewall set allprofiles state on)"
+  - "A Windows test laptop with Prisma Browser. To show the posture block, turn its firewall off from an administrator Command Prompt: `netsh advfirewall set allprofiles state off` (back on: `netsh advfirewall set allprofiles state on`)"
   - For the extension handoff, the Prisma Browser Extension installed and signed in on Chrome or Edge, and Prisma Browser installed on the same device
   - For just-in-time access, an administrator signed in to Strata Cloud Manager to approve the request
 
@@ -145,9 +145,9 @@ objects:
 demo:
   - section: "Zero Trust Access"
     show: "Device posture at sign-in"
-    how: "In an administrator Command Prompt run: netsh advfirewall set allprofiles state off, then quit and reopen Prisma Browser (or sign out and in again). Afterwards: netsh advfirewall set allprofiles state on"
-    expect: "Sign-in is refused and the Posture Remediation Wizard shows what to fix (turn the firewall on); after netsh ... state on the user signs in again (rule PAB-SignIn-Posture-Fail-${prefix}). With posture_signin_action prompt the user only sees a warning"
-    expect_ext: "No sign-in check - the extension signs in from the user's IdP login; the sensitive app is handed off to Prisma Browser, which checks the device"
+    how: "1. Open an administrator Command Prompt and run:\n`netsh advfirewall set allprofiles state off`\n2. Quit and reopen Prisma Browser (or sign out and in again)\n3. Turn the firewall back on:\n`netsh advfirewall set allprofiles state on`"
+    expect: "Sign-in is refused and the Posture Remediation Wizard shows what to fix (turn the firewall on) (rule PAB-SignIn-Posture-Fail-${prefix})\nAfter step 3 the user signs in again\nWith posture_signin_action prompt the user only sees a warning"
+    expect_ext: "Checks the browser only - not covered in this POV"
   # section = the policy group it tests; expect = in Prisma Browser; expect_ext = in the Prisma Browser Extension
   # ("same" = shown as "Same as Prisma Browser"; anything else is the different behaviour, highlighted)
   - section: "Zero Trust Access"
@@ -162,7 +162,7 @@ demo:
     expect_ext: "The user is sent to Prisma Browser, where the app opens"
   - section: "Zero Trust Access"
     show: "Device posture - firewall off"
-    how: "In an administrator Command Prompt run: netsh advfirewall set allprofiles state off - wait a minute, reload ${sensitive_app_urls}. Afterwards turn it back on: netsh advfirewall set allprofiles state on"
+    how: "1. Open an administrator Command Prompt and run:\n`netsh advfirewall set allprofiles state off`\n2. Wait a minute, then reload ${sensitive_app_urls}\n3. Turn the firewall back on:\n`netsh advfirewall set allprofiles state on`"
     expect: "Block page \"Device not compliant\"; turning the firewall back on restores access (rule PAB-Posture-Block-Sensitive-${prefix})"
     expect_ext: "The user is sent to Prisma Browser, where the block page is shown"
   - section: "Zero Trust Access"

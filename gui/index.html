@@ -83,6 +83,7 @@
   .demo h3 { margin: 16px 0 6px; font-size: 15px; } .demo ol { margin: 0; padding-left: 20px; } .demo li { margin: 6px 0; }
   .demo .k { color: var(--muted); font-size: 12px; }
   .vars .vdesc { font-family: var(--sans, system-ui, sans-serif); font-size: 12px; color: var(--ink); opacity: .8; margin: 3px 0 2px; line-height: 1.35; font-weight: 400; }
+  .demo-t code.cmd, .small code.cmd { font-family: var(--mono, Consolas, monospace); font-size: 12px; background: #eef1f5; border: 1px solid #d0d5dd; border-radius: 3px; padding: 1px 5px; color: #1d2433; white-space: nowrap; }
   .demo-t td.ext-diff { color: #b93815; font-weight: 600; } .demo-t td.ext-same { color: var(--muted); }
   .demo-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
   .demo-t { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 8px; }
@@ -911,13 +912,13 @@ function renderDemo() {
       ${(c.settings || []).length ? `<ul>${c.settings.map(x => `<li>${esc(fill(x))}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ol></div>`;
   }
   const pre = sel.filter(p => p.prerequisites.length && p.demo.length);
-  if (pre.length) html += `<h3>Before the demo</h3><div class="small"><ul>${pre.map(p => `<li><b>${esc(p.title)}</b><ul>${p.prerequisites.map(x => `<li>${esc(fill(x))}</li>`).join("")}</ul></li>`).join("")}</ul></div>`;
+  if (pre.length) html += `<h3>Before the demo</h3><div class="small"><ul>${pre.map(p => `<li><b>${esc(p.title)}</b><ul>${p.prerequisites.map(x => `<li>${rich(fill(x))}</li>`).join("")}</ul></li>`).join("")}</ul></div>`;
   const grouped = {}, order = [];
   for (const it of (S.plan.items || [])) { const s = secLabel(it.section); if (s && !order.includes(s)) order.push(s); }
   for (const p of sel) for (const d of p.demo) if (d.section) {
     const s = secLabel(d.section); (grouped[s] = grouped[s] || []).push(d); if (!order.includes(s)) order.push(s);
   }
-  const td = x => `<td>${esc(fill(x || ""))}</td>`;
+  const td = x => `<td>${rich(fill(x || ""))}</td>`;
   const secs = order.filter(s => grouped[s]);
   S.demoTables = [];
   if (secs.length) S.demoTables.push({ title: "Prisma Browser tests",
@@ -933,7 +934,7 @@ function renderDemo() {
       <span class="muted small" id="demoMsg"></span></div>` : "";
   if (secs.length) html += `<h3>Prisma Browser tests</h3><table class="demo-t"><thead><tr><th>What</th><th>How</th><th>Behavior (Prisma Browser)</th><th>Behavior (Prisma Extension)</th></tr></thead><tbody>${
     secs.map(s => `<tr class="sec-h"><td colspan="4">${esc(s)}</td></tr>` + grouped[s].map(d => { const e = extText(d);
-      return `<tr><td><b>${esc(fill(d.show))}</b></td>${td(d.how)}${td(d.expect)}<td class="${e === SAME_PB ? "ext-same" : "ext-diff"}">${esc(fill(e))}</td></tr>`; }).join("")).join("")}</tbody></table>`;
+      return `<tr><td><b>${esc(fill(d.show))}</b></td>${td(d.how)}${td(d.expect)}<td class="${e === SAME_PB ? "ext-same" : "ext-diff"}">${rich(fill(e))}</td></tr>`; }).join("")).join("")}</tbody></table>`;
   for (const p of sel) {
     const steps = p.demo.filter(d => !d.section);
     if (!steps.length) continue;
@@ -948,17 +949,23 @@ function demoTitle() {
   const t = ($("#tenant") && $("#tenant").value) || "";
   return "POV demo script" + (S.plan?.variables?.prefix ? " - " + S.plan.variables.prefix : "") + (t ? " - " + t : "");
 }
+// demo text: a new line starts a new line in the cell, `text` is a command (shown highlighted)
+const CODE_INLINE = "font-family:Consolas,Menlo,monospace;background:#eef1f5;border:1px solid #d0d5dd;border-radius:3px;padding:0 4px;color:#1d2433";
+function rich(text, codeStyle) {
+  return esc(String(text ?? "")).replace(/`([^`]+)`/g, (_, c) => codeStyle ? `<code style="${codeStyle}">${c}</code>` : `<code class="cmd">${c}</code>`)
+    .replace(/\n/g, "<br>");
+}
 function demoHtml() {
   const c = "border:1px solid #d0d5dd;padding:6px 8px;vertical-align:top;font:13px Arial,sans-serif;text-align:left";
   return `<h2 style="font:bold 16px Arial,sans-serif">${esc(demoTitle())}</h2>` + S.demoTables.map(t =>
     `<h3 style="font:bold 14px Arial,sans-serif;margin:14px 0 6px">${esc(t.title)}</h3><table style="border-collapse:collapse;width:100%"><thead><tr>${
       t.columns.map(h => `<th style="${c};background:#1d2433;color:#fff">${esc(h)}</th>`).join("")}</tr></thead><tbody>${
       t.rows.map(r => r.section ? `<tr><td colspan="${t.columns.length}" style="${c};background:#fde1d8;color:#b93815;font-weight:bold">${esc(r.section)}</td></tr>`
-        : `<tr>${r.cells.map((x, i) => `<td style="${c}${i ? "" : ";font-weight:bold"}${(r.diff || []).includes(i) ? ";color:#b93815;font-weight:bold" : ""}">${esc(x)}</td>`).join("")}</tr>`).join("")}</tbody></table>`).join("");
+        : `<tr>${r.cells.map((x, i) => `<td style="${c}${i ? "" : ";font-weight:bold"}${(r.diff || []).includes(i) ? ";color:#b93815;font-weight:bold" : ""}">${rich(x, CODE_INLINE)}</td>`).join("")}</tr>`).join("")}</tbody></table>`).join("");
 }
 function demoText() {
   return demoTitle() + "\n\n" + S.demoTables.map(t => t.title + "\n" + t.columns.join("\t") + "\n" +
-    t.rows.map(r => r.section ? r.section : r.cells.map(x => x.replace(/\s+/g, " ")).join("\t")).join("\n")).join("\n\n");
+    t.rows.map(r => r.section ? r.section : r.cells.map(x => x.replace(/`/g, "").replace(/\s+/g, " ")).join("\t")).join("\n")).join("\n\n");
 }
 async function demoCopy(btn) {
   const html = demoHtml(), text = demoText(), msg = $("#demoMsg");

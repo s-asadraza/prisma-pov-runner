@@ -442,8 +442,45 @@ class DlpClient(_Rest):
             dp["description"] = body["description"]
         return {"dataProfile": dp}
 
+    def list_patterns(self) -> list[dict]:
+        """Every data pattern on the tenant (predefined and custom). Pattern IDs differ between tenants, so the
+        profile's patterns are looked up by name on each tenant."""
+        if getattr(self, "_patterns", None) is None:
+            out, page = [], 0
+            while page < 100:
+                d = self.request("GET", "/v2/api/data-patterns", params={"page": page, "size": 100}) or {}
+                items = d.get("content") if isinstance(d, dict) else d
+                out += items or []
+                if not isinstance(d, dict) or d.get("last", True) or not items:
+                    break
+                page += 1
+            self._patterns = out
+        return self._patterns
+
+    def resolve_patterns(self, body: dict) -> dict:
+        """Point each rule item at this tenant's pattern with the same name (id and version)."""
+        import copy
+        body = copy.deepcopy(body)
+        by_name = {str(x.get("name", "")).strip().lower(): x for x in self.list_patterns()}
+        def walk(node):
+            ri = node.get("rule_item")
+            if isinstance(ri, dict) and ri.get("name"):
+                pat = by_name.get(str(ri["name"]).strip().lower())
+                if not pat:
+                    raise ApiError(404, f"data pattern '{ri['name']}' does not exist on this tenant")
+                ri["id"] = pat.get("id", ri.get("id"))
+                if pat.get("version") is not None:
+                    ri["version"] = pat["version"]
+            for sub in node.get("sub_expressions") or []:
+                walk(sub)
+        for r in body.get("detection_rules") or []:
+            if r.get("expression_tree"):
+                walk(r["expression_tree"])
+        return body
+
     def create_profile(self, body: dict) -> dict:
         body = {k: v for k, v in body.items() if k != self.FILTERING_KEY}
+        body = self.resolve_patterns(body)
         try:
             return self.request("POST", "/v1/api/data-profile/create", json=self._v1_body(body),
                                 headers=self.SCM_UI_HEADERS) or {}
@@ -451,7 +488,8 @@ class DlpClient(_Rest):
             try:
                 return self.request("POST", "/v2/api/data-profiles", json=body) or {}
             except ApiError as v2_err:
-                raise ApiError(v2_err.status, f"{v2_err} (v1 create: {v1_err})") from v2_err
+                # the v1 (SCM) error is the meaningful one; the documented v2 call often only says HTTP 500
+                raise ApiError(v1_err.status, f"{v1_err} (fallback v2 create: {str(v2_err)[:120]})") from v1_err
 
     def find_filtering_profile(self, profile_id: str, name: str) -> dict | None:
         """The data filtering profile Enterprise DLP makes for each data profile (what Prisma Access and the

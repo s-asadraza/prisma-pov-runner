@@ -1385,7 +1385,7 @@ class Runner:
 
 # --------------------------------------------------------------------------- run report
 def _cell(text) -> str:
-    return str(text or "").replace("|", "/").replace("\n", " ")
+    return str(text or "").replace("|", "/").replace("\n", "<br>")   # `cmd` stays as Markdown code
 
 
 SAME_AS_BROWSER = "Same as Prisma Browser"

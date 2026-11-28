@@ -71,6 +71,13 @@ class FakeTenant(requests.Session):
         if path == "/config/identity/v1/authentication-profiles":
             return FakeResp(200, {"data": [{"id": "1", "name": "CIE-Azure", "folder": "All",
                                             "method": {"cloud": {"profile_name": "CIE-Azure"}}}]})
+        if path == "/v2/api/data-patterns" and method == "GET":   # pattern IDs are different on every tenant
+            pats = [{"id": "TENANTCCN0001", "name": "Credit Card Number", "version": 2, "type": "predefined"},
+                    {"id": "TENANTSSN0001", "name": "National Id - US Social Security Number - SSN", "version": 3,
+                     "type": "predefined"}] + [{"id": f"P{i}", "name": f"Pattern {i}"} for i in range(150)]
+            pg, size = int(params.get("page", 0)), int(params.get("size", 25))
+            chunk = pats[pg * size:(pg + 1) * size]
+            return FakeResp(200, {"content": chunk, "last": (pg + 1) * size >= len(pats), "number": pg})
         if path == "/v1/api/data-profile/create" and method == "POST":   # how SCM's DLP pages create profiles
             assert (headers or {}).get("client-name") == "dlp-micro-app", headers
             if getattr(self, "dlp_v1_broken", False):
@@ -79,6 +86,7 @@ class FakeTenant(requests.Session):
             assert dp["type"] == "advanced" and dp["schema_version"] == 2 and "inline" not in dp
             et = dp["detection_rules"][0]["expression_tree"]
             assert et["operator_type"] == "OR" and len(et["sub_expressions"]) == 2
+            assert [x["rule_item"]["id"] for x in et["sub_expressions"]] == ["TENANTCCN0001", "TENANTSSN0001"], et
             if getattr(self, "dlp_create_broken", False):
                 return FakeResp(500, {"title": "Internal Server Error"})
             v2 = {"name": dp["name"], "profile_type": "advanced", "detection_rules": [

@@ -303,6 +303,22 @@ def export_xlsx(product_key, product_name, cases, order, variables, plan, path: 
     return path
 
 
+def _rich_cell(text):
+    """Demo text -> cell value: new lines kept, `commands` in a monospace font (rich text)."""
+    text = str(text or "")
+    if "`" not in text:
+        return text
+    from openpyxl.cell.rich_text import CellRichText, TextBlock
+    from openpyxl.cell.text import InlineFont
+    parts, code = [], False
+    for chunk in text.split("`"):
+        if chunk:
+            parts.append(TextBlock(InlineFont(rFont="Consolas", sz=10, color="1D2433"), chunk) if code
+                         else TextBlock(InlineFont(rFont="Arial", sz=10), chunk))
+        code = not code
+    return CellRichText(*parts)
+
+
 def demo_workbook(title: str, tables: list[dict]) -> bytes:
     """Demo script tables -> .xlsx bytes, one sheet per table, policy-group rows shaded.
     tables: [{"title": str, "columns": [str], "rows": [{"section": str} | {"cells": [str]}]}]"""
@@ -334,7 +350,7 @@ def demo_workbook(title: str, tables: list[dict]) -> bytes:
                 cell = ws.cell(row=row, column=1)
                 cell.font, cell.fill = Font(name="Arial", bold=True, color="B93815"), sec_fill
             else:
-                ws.append(list(r.get("cells") or []))
+                ws.append([_rich_cell(x) for x in r.get("cells") or []])
                 diff = set(r.get("diff") or [])
                 for i, c in enumerate(ws[ws.max_row]):
                     c.font = (Font(name="Arial", size=10, bold=True, color="B93815") if i in diff

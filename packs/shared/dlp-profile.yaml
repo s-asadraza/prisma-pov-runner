@@ -13,6 +13,7 @@ objects:
       # data filtering profile settings (applied right after the profile is created, as on the SCM DLP page):
       # block on match, and inspect non-file (inline text) traffic too - needed for inline and Endpoint DLP
       inline: {action: block, non_file_based: true}
+      # patterns are matched by NAME on each tenant (their IDs differ between tenants); the ids here are only defaults
       detection_rules:
         - rule_type: expression_tree
           expression_tree:
