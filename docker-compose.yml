@@ -24,4 +24,12 @@ services:
       # Optional: use packs edited on the host instead of the ones in the image.
       # Only enable if ./packs exists, otherwise the container sees no packs.
       # - ./packs:/app/packs:ro
+    # Hardening: no root, no extra Linux capabilities, read-only image; only the volumes above and /tmp are writable
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped

@@ -386,7 +386,8 @@ def build_argv(req: dict) -> list[str]:
         if backend == "pab" and opts.get("no_publish"):
             argv.append("--no-publish")
     if cmd == "export":
-        name = f"{req.get('tenant') or 'pov'}-{product}-policy.xlsx"
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "-", str(req.get("tenant") or "pov")).strip(".-") or "pov"
+        name = f"{safe}-{product}-policy.xlsx"          # tenant name from the request: no path parts
         argv += ["--file", str(ROOT / "exports" / name)]
     return argv
 
@@ -459,6 +460,20 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):  # quieter console
         pass
 
+    timeout = 60   # seconds a client may take to send a request (slow-client protection)
+
+    def end_headers(self):
+        # security headers on every response (the GUI uses inline script/style, nothing from other origins)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                         "img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+                         "form-action 'self'; object-src 'none'")
+        super().end_headers()
+
     def _send(self, code, body, ctype="application/json"):
         data = body if isinstance(body, bytes) else (json.dumps(body) if ctype == "application/json"
                                                     else body).encode()
@@ -469,12 +484,28 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _same_origin(self) -> bool:
+        """CSRF defence in depth (the session cookie is already SameSite=Strict): a browser request that names
+        another site in Origin / Referer is refused."""
+        src = self.headers.get("Origin") or self.headers.get("Referer") or ""
+        if not src or src == "null":
+            return not self.headers.get("Origin")      # no header: not a cross-site browser request
+        host = urlparse(src).netloc.lower()
+        allowed = {(self.headers.get("Host") or "").lower(), (self.headers.get("X-Forwarded-Host") or "").lower()}
+        return host in allowed - {""}
+
     # ---- authentication
     def _ip(self) -> str:
-        return (self.headers.get("X-Forwarded-For", "").split(",")[0].strip() or self.client_address[0])
+        # X-Forwarded-For is only believed behind a reverse proxy you set up (POV_TRUST_PROXY=1); otherwise a
+        # client could send a new value with every try and step around the sign-in rate limit
+        if os.environ.get("POV_TRUST_PROXY") == "1":
+            fwd = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+            if fwd:
+                return fwd
+        return self.client_address[0]
 
     def _secure(self) -> bool:
-        return self.headers.get("X-Forwarded-Proto", "") == "https"
+        return os.environ.get("POV_TRUST_PROXY") == "1" and self.headers.get("X-Forwarded-Proto", "") == "https"
 
     def _auth_needed(self) -> bool:
         return REQUIRE_AUTH or AUTH.configured()
@@ -600,8 +631,12 @@ class Handler(BaseHTTPRequestHandler):
             return True
         return False
 
+    MAX_BODY = 2 * 1024 * 1024   # bytes; plans, variables and demo tables are far smaller
+
     def _body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
+        if n < 0 or n > self.MAX_BODY:
+            raise ValueError("request too large")
         return json.loads(self.rfile.read(n) or b"{}")
 
     def do_GET(self):
@@ -627,10 +662,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200 if job else 404, job or {"error": "no such job"})
         if u.path == "/api/file":
             p = Path((q.get("path") or [""])[0]).resolve()
-            if not any(str(p).startswith(str(d.resolve())) for d in ALLOWED_DOWNLOAD_DIRS) or not p.is_file():
+            if not any(p.is_relative_to(d.resolve()) for d in ALLOWED_DOWNLOAD_DIRS) or not p.is_file() \
+                    or p.suffix.lower() not in (".md", ".xlsx", ".log"):
                 return self._send(403, {"error": "not allowed"})
-            ctype = ("text/markdown; charset=utf-8" if p.suffix == ".md" else
-                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            ctype = {".md": "text/markdown; charset=utf-8", ".log": "text/plain; charset=utf-8"}.get(
+                p.suffix.lower(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
             data = p.read_bytes()
             self.send_response(200)
             self.send_header("Content-Type", ctype)
@@ -643,12 +679,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        if not self._same_origin():
+            return self._send(403, {"error": "cross-site request refused"})
         if self._auth_routes_post(u.path):
             return
+        if u.path.startswith("/api/") and "application/json" not in (self.headers.get("Content-Type") or ""):
+            return self._send(415, {"error": "send JSON (Content-Type: application/json)"})
         try:
             req = self._body()
-        except ValueError:
-            return self._send(400, {"error": "invalid JSON"})
+        except ValueError as e:
+            return self._send(413 if "too large" in str(e) else 400, {"error": str(e) if "too large" in str(e) else "invalid JSON"})
         if u.path == "/api/plan":
             try:
                 prod = PRODUCTS[req["product"]]
@@ -729,8 +769,13 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/run":
             if req.get("command") not in ("test", "check", "apply", "cleanup", "push", "publish", "export", "inspect"):
                 return self._send(400, {"error": "unknown command"})
+            if req.get("product") not in PRODUCTS:
+                return self._send(400, {"error": "unknown product"})
             if RUN_LOCK.locked():
                 return self._send(409, {"error": "another job is running"})
+            for old in list(JOBS)[:-49]:          # keep the last 50 job logs in memory (all are also on disk)
+                if JOBS[old].get("status") != "running":
+                    JOBS.pop(old, None)
             job_id = uuid.uuid4().hex[:12]
             JOBS[job_id] = {"id": job_id, "status": "running", "log": "", "exit_code": None, "file": None,
                             "command": req["command"], "product": req.get("product")}

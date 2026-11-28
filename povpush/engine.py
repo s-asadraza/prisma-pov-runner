@@ -133,7 +133,24 @@ def _expand_includes(objects: list, pack_path: Path) -> list:
     return out
 
 
+_PACK_CACHE: dict[str, tuple[tuple, dict]] = {}
+
+
 def load_usecases(directory: Path) -> dict[str, UseCase]:
+    """Packs of one product. Parsed YAML is cached and re-read only when a pack file (or a shared include)
+    changes, so the GUI's live preview does not re-parse every pack on each keystroke; callers get a copy."""
+    import copy
+    files = sorted(directory.glob("*.yaml")) + sorted((directory.parent / "shared").glob("*.yaml"))
+    sig = tuple((str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in files)
+    hit = _PACK_CACHE.get(str(directory))
+    if hit and hit[0] == sig:
+        return copy.deepcopy(hit[1])
+    cases = _load_usecases(directory)
+    _PACK_CACHE[str(directory)] = (sig, cases)
+    return copy.deepcopy(cases)
+
+
+def _load_usecases(directory: Path) -> dict[str, UseCase]:
     cases: dict[str, UseCase] = {}
     for p in sorted(directory.glob("*.yaml")):
         raw = yaml.safe_load(p.read_text()) or {}

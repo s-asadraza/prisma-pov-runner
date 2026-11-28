@@ -111,13 +111,24 @@ class _Rest:
                 hdrs.update(headers)
             if self.verbose:
                 print(f"    > {method} {url} {params or ''}")
-            resp = self.session.request(method, url, params=params, json=json, headers=hdrs, timeout=60)
+            try:
+                resp = self.session.request(method, url, params=params, json=json, headers=hdrs, timeout=60)
+            except (requests.ConnectionError, requests.Timeout) as e:
+                # network hiccup: retry reads; a write may already have been applied, so it is not repeated
+                if method == "GET" and attempt <= 3:
+                    time.sleep(min(2 ** attempt, 10))
+                    continue
+                raise ApiError(0, f"{method} {url} failed: {type(e).__name__}: {str(e)[:200]}") from e
             if resp.status_code == 401 and attempt == 1:
                 self.tokens.token(force=True)
                 continue
             if resp.status_code in (429, 502, 503, 504) and attempt <= 5:
-                wait = min(2 ** attempt, 30)
-                time.sleep(float(resp.headers.get("Retry-After", wait)))
+                wait = float(min(2 ** attempt, 30))
+                try:                        # Retry-After is seconds or an HTTP date; cap it either way
+                    wait = min(float(resp.headers.get("Retry-After", wait)), 60.0)
+                except ValueError:
+                    pass
+                time.sleep(wait)
                 continue
             if resp.status_code not in ok:
                 raise ApiError(resp.status_code, _error_text(resp), payload=resp.text)
@@ -211,6 +222,8 @@ class PabClient(_Rest):
 
     def __init__(self, tokens: TokenProvider, base: str = PAB_BASE, **kw):
         super().__init__(tokens, base, **kw)
+        self._rules: dict[str, dict[str, dict]] = {}     # rulebase kind -> {rule name: item}, filled on first find
+        self._dgs: list[dict] | None = None              # device groups, filled on first lookup
 
     @staticmethod
     def _walk_named(obj: Any):
@@ -224,7 +237,16 @@ class PabClient(_Rest):
                 yield from PabClient._walk_named(v)
 
     def find(self, kind: str, name: str) -> dict | None:
+        """A rule by exact name. The rulebase is listed once per run and then kept up to date by this client's
+        own create / delete calls, instead of paging the whole rulebase for every item."""
+        if kind not in self._rules:
+            self._rules[kind] = {i["name"]: i for i in self._list_rules(kind)}
+        return self._rules[kind].get(name)
+
+    def _list_rules(self, kind: str) -> list[dict]:
         ptype = PAB_KINDS[kind]
+        out: list[dict] = []
+        seen: set = set()
         cursor = None
         for _ in range(50):
             params = {"limit": 100}
@@ -232,19 +254,23 @@ class PabClient(_Rest):
                 params["cursor"] = cursor
             data = self.request("GET", f"/policy/{ptype}", params=params)
             for item in self._walk_named(data):
-                if item.get("name") == name and str(item.get("type", "rule")).lower() != "section":
-                    return item
+                if str(item.get("type", "rule")).lower() != "section" and item.get("id") not in seen:
+                    seen.add(item.get("id"))
+                    out.append(item)
             cursor = None
             if isinstance(data, dict):
                 cursor = (data.get("nextCursor") or data.get("next_cursor")
                           or (data.get("pagination") or {}).get("nextCursor")
                           or ((data.get("pageInfo") or {}).get("cursor") if (data.get("pageInfo") or {}).get("hasNextPage") else None))
             if not cursor:
-                return None
-        return None
+                return out
+        return out
 
     def create(self, kind: str, body: dict) -> dict:
-        return self.request("POST", f"/policy/{PAB_KINDS[kind]}/rules", json=body)
+        made = self.request("POST", f"/policy/{PAB_KINDS[kind]}/rules", json=body)
+        if kind in self._rules and (made or {}).get("id"):
+            self._rules[kind][body.get("name", "")] = {"id": made["id"], "name": body.get("name", "")}
+        return made
 
     # ---- sections and positions
     def policy_items(self, kind: str) -> list[dict]:
@@ -298,6 +324,8 @@ class PabClient(_Rest):
 
     def delete(self, kind: str, obj_id: str) -> None:
         self.request("DELETE", f"/policy/{PAB_KINDS[kind]}/rules/{obj_id}")
+        if kind in self._rules:
+            self._rules[kind] = {n: i for n, i in self._rules[kind].items() if i.get("id") != obj_id}
 
     # ---- catalog (predefined App-ID) applications
     def find_catalog_app(self, name: str) -> dict | None:
@@ -344,13 +372,14 @@ class PabClient(_Rest):
         return out
 
     def find_device_group(self, name: str) -> dict | None:
-        for g in self._paged("/device-groups"):
-            if g.get("name") == name:
-                return g
-        return None
+        if self._dgs is None:
+            self._dgs = self._paged("/device-groups")
+        return next((g for g in self._dgs if g.get("name") == name), None)
 
     def create_device_group(self, body: dict) -> dict:
-        return self.request("POST", "/device-groups", json=body) or {}
+        made = self.request("POST", "/device-groups", json=body) or {}
+        self._dgs = None
+        return made
 
     def update_device_group(self, obj_id: str, body: dict) -> dict:
         return self.request("PATCH", f"/device-groups/{obj_id}",
@@ -358,6 +387,7 @@ class PabClient(_Rest):
 
     def delete_device_group(self, obj_id: str) -> None:
         self.request("DELETE", f"/device-groups/{obj_id}")
+        self._dgs = None
 
     def create_app(self, body: dict, typ: str = "custom") -> dict:
         return self.request("POST", f"/applications/type/{typ}", json=self._app_body(body, typ))
@@ -407,10 +437,10 @@ class DlpClient(_Rest):
 
     # ---- data profiles the toolkit creates
     def find_profile(self, name: str) -> dict | None:
-        for p in self.list_data_profiles():
-            if p.get("name") == name:
-                return p
-        return None
+        """A data profile by name. The (often long) profile list is read once and refreshed after writes."""
+        if getattr(self, "_profiles", None) is None:
+            self._profiles = self.list_data_profiles()
+        return next((p for p in self._profiles if p.get("name") == name), None)
 
     # SCM's own DLP pages create profiles through the v1 API with these headers; the documented v2 create returns
     # HTTP 500 on some tenants, so v1 is tried first and v2 is the fallback.
@@ -479,6 +509,7 @@ class DlpClient(_Rest):
         return body
 
     def create_profile(self, body: dict) -> dict:
+        self._profiles = None
         body = {k: v for k, v in body.items() if k != self.FILTERING_KEY}
         body = self.resolve_patterns(body)
         try:
@@ -526,9 +557,11 @@ class DlpClient(_Rest):
         return True
 
     def update_profile(self, profile_id: str, body: dict) -> dict:
+        self._profiles = None
         return self.request("PUT", f"/v2/api/data-profiles/{profile_id}", json=body) or {}
 
     def delete_profile(self, profile_id: str) -> None:
+        self._profiles = None
         self.request("DELETE", f"/v2/api/data-profiles/{profile_id}")
 
 

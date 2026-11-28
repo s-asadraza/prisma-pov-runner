@@ -1073,3 +1073,43 @@ def test_wipe_tenant():
         gui.ROOT, gui.STATE = old_root, old_state
         gui.JOBS.pop("j2", None)
     print("OK - tenant wipe")
+
+
+def test_gui_http_hardening():
+    """Security headers, cross-site POST refused, JSON required, body size limit, download containment."""
+    import threading
+    import urllib.request
+    import urllib.error
+    from http.server import ThreadingHTTPServer
+    import tempfile
+    from pathlib import Path
+    import gui
+    from povpush import webauth
+    old, old_auth = gui.REQUIRE_AUTH, gui.AUTH
+    gui.REQUIRE_AUTH, gui.AUTH = False, webauth.AuthStore(Path(tempfile.mkdtemp()))   # no account: local mode
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), gui.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def call(path, data=None, headers=None):
+        req = urllib.request.Request(base + path, data=data, headers=headers or {}, method="POST" if data is not None else "GET")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, dict(r.headers)
+        except urllib.error.HTTPError as e:
+            return e.code, dict(e.headers)
+    try:
+        code, h = call("/healthz")
+        assert code == 200 and h["X-Frame-Options"] == "DENY" and h["X-Content-Type-Options"] == "nosniff"
+        assert "frame-ancestors 'none'" in h["Content-Security-Policy"]
+        js = {"Content-Type": "application/json"}
+        assert call("/api/overrides", b"{}", js | {"Origin": "https://evil.example"})[0] == 403
+        assert call("/api/overrides", b"{}", {"Content-Type": "text/plain"})[0] == 415
+        assert call("/api/overrides", b"{}", js | {"Origin": base})[0] == 400      # same origin: reaches the handler
+        assert call("/api/overrides", b"{}", js | {"Content-Length": str(10 ** 8)})[0] in (413, 400)
+        assert call("/api/file?path=/etc/passwd")[0] == 403
+        assert call("/api/file?path=" + str(gui.ROOT / "runs") + "2/x.md")[0] == 403
+    finally:
+        srv.shutdown()
+        gui.REQUIRE_AUTH, gui.AUTH = old, old_auth
+    print("OK - GUI HTTP hardening")
