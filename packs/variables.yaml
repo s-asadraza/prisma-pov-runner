@@ -52,6 +52,7 @@ prisma-browser:
     pab_block_categories: >-
       URL categories blocked for every user, following Palo Alto Networks URL Filtering best practice (malware,
       phishing, command-and-control, ransomware and so on). Removing a category lets those sites load.
+    pab_content_block_categories: "URL categories blocked by company policy (acceptable use), for example [Gambling, Adult, Weapons]. Gambling by default. These users see a 'Blocked by company policy' page; empty = no category block."
     pab_login_allowed_domains: >-
       Email domains allowed to sign in on the sites in pab_login_restrict_urls. "cie" means the domains of the users
       synced from Cloud Identity Engine, looked up at push time; add others as "@acme.com". Any other account,

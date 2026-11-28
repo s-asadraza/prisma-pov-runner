@@ -525,7 +525,7 @@ def test_browser():
     assert rc in (0, None), rc
     counts = {k: len(v) for k, v in fake.pab.items()}
     # masking + typing guard need a DLP profile (pab_dlp) -> 14 of 16 access rules (scanning is inside every allow rule; one contrast rule without it)
-    assert counts == {"_apps_private": 1, "_apps_non-web": 2, "_dgs": 2, "sign-in": 3, "access-and-data": 28,
+    assert counts == {"_apps_private": 1, "_apps_non-web": 2, "_dgs": 2, "sign-in": 3, "access-and-data": 29,
                       "security": 9, "customization": 5}, counts
     # zero trust: posture rule scoped to the device group, just-in-time admin approval, extension handoff
     rules = {r["name"]: r for r in fake.pab["access-and-data"].values()}
@@ -560,7 +560,7 @@ def test_browser():
     lay = fake.layouts["access-and-data"]
     secs = fake.sections["access-and-data"]
     names = [secs[e["id"]]["name"] for e in lay if e["type"] == "Section"]
-    assert names == ["Threat Prevention - POV", "Zero Trust Access - POV", "Access & Login Control - POV", "Private Access - POV", "Sensitive App Protection - POV",
+    assert names == ["Threat Prevention - POV", "Zero Trust Access - POV", "Access & Login Control - POV", "Content Filtering - POV", "Private Access - POV", "Sensitive App Protection - POV",
                      "Upload Control - POV", "Social Media - POV", "Generative AI - POV", "Demo & Testing - POV",
                      "Any Site (catch-all) - POV"], names
     rule_sec = {fake.pab["access-and-data"][e["id"]]["name"]: secs[e["sectionId"]]["name"] for e in lay if e["type"] == "Rule"}
@@ -618,7 +618,7 @@ def test_browser():
     # monitor mode + optional rules via variables
     rc = run(fake, ["apply", "-u", "access-data", "--mode", "monitor", "--var", "pab_corp_email_domains=['@acme.com']"]
              + common, None, product="browser")
-    assert len(fake.pab["access-and-data"]) == 29
+    assert len(fake.pab["access-and-data"]) == 30
     # custom apps left by older versions are swept by cleanup; the customer's own apps stay
     fake.pab["_apps"] = {i: {"id": i, "name": n, "type": "custom"} for i, n in
                          (("0APA", "PAB-Social-Media-POV"), ("0APB", "POV-PAB-Blocked-Site"), ("0APC", "Customer-CRM"))}
@@ -795,7 +795,7 @@ def test_dlp_profiles():
                     "--var", 'pab_dlp={"profileId": "11995007"}'], None, product="browser")
     assert rc in (0, None), rc
     rules = list(fake.pab["access-and-data"].values())
-    assert len(rules) == 22, len(rules)   # + clipboard-DLP and transfer-upload-DLP rules (need a profile)
+    assert len(rules) == 23, len(rules)   # + clipboard-DLP and transfer-upload-DLP rules (need a profile)
     masked = [r for r in rules if r["name"].startswith("PAB-Sensitive-Data-Masking")][0]
     assert masked["dlp"] == {"profileId": "11995007"}, masked.get("dlp")
     print("OK - DLP profiles listed (paged) and applied to Prisma Browser rules")
@@ -1035,3 +1035,41 @@ if __name__ == "__main__":
     test_pab_rule_scopes_and_identity()
     test_tsg_from_client_id()
     test_failure_blocks_push()
+
+
+def test_wipe_tenant():
+    """Deleting a saved tenant wipes its credentials, saved values, reports, logs, exports and job logs only."""
+    import tempfile
+    from pathlib import Path
+    import gui
+    tmp = Path(tempfile.mkdtemp())
+    (tmp / "runs").mkdir(); (tmp / "exports").mkdir()
+    old_root, old_state = gui.ROOT, gui.STATE
+    gui.ROOT, gui.STATE = tmp, gui.GuiState(tmp / "data" / "gui-state.json")
+    try:
+        for n, tsg in (("acme-pov", "1111111111"), ("other", "2222222222")):
+            gui.STATE.save_tenant({"name": n, "client_id": f"svc@{tsg}.iam.panserviceaccount.com", "client_secret": "s3cret"})
+            gui.STATE.set_overrides(n, "browser", {"home_url": "x"})
+        (tmp / "runs" / "acme-pov-browser-20261128-1.md").write_text("report")
+        (tmp / "runs" / "gui-20261128-browser-apply.log").write_text("Tenant : acme-pov   TSG 1111111111")
+        (tmp / "runs" / "gui-20261128-access-apply.log").write_text("Tenant : other   TSG 2222222222")
+        (tmp / "exports" / "acme-pov-browser-policy.xlsx").write_bytes(b"PK")
+        (tmp / "exports" / "other-browser-policy.xlsx").write_bytes(b"PK")
+        gui.JOBS.update({"j1": {"log": "TSG 1111111111 ..."}, "j2": {"log": "TSG 2222222222"}})
+        r = gui.wipe_tenant("acme-pov")
+        assert r == {"files": 3, "jobs": 1}, r
+        left = sorted(p.name for p in (tmp / "runs").glob("*")) + sorted(p.name for p in (tmp / "exports").glob("*"))
+        assert left == ["gui-20261128-access-apply.log", "other-browser-policy.xlsx"], left
+        st = gui.STATE.load()
+        assert list(st["tenants"]) == ["other"] and list(st["overrides"]) == ["other"]
+        raw = (tmp / "data" / "gui-state.json").read_text()
+        assert "1111111111" not in raw and "acme-pov" not in raw
+        assert "j1" not in gui.JOBS and "j2" in gui.JOBS
+        try:
+            gui.wipe_tenant("acme-pov"); raise AssertionError("second delete should fail")
+        except ValueError:
+            pass
+    finally:
+        gui.ROOT, gui.STATE = old_root, old_state
+        gui.JOBS.pop("j2", None)
+    print("OK - tenant wipe")

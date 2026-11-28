@@ -114,12 +114,16 @@ class GuiState:
             self._save(d)
         return name
 
-    def delete_tenant(self, name: str) -> None:
+    def delete_tenant(self, name: str) -> dict | None:
+        """Remove the saved tenant (credentials) and its variable edits. Returns the removed entry."""
         with self.lock:
             d = self.load()
-            d["tenants"].pop(name, None)
+            gone = d["tenants"].pop(name, None)
             d["overrides"].pop(name, None)
             self._save(d)
+            for leftover in (self.path.with_suffix(".tmp"),):   # no stale copy of the old file stays behind
+                leftover.unlink(missing_ok=True)
+        return gone
 
     def set_overrides(self, tenant: str, product: str, values: dict) -> None:
         with self.lock:
@@ -129,6 +133,51 @@ class GuiState:
 
 
 STATE = GuiState(DATA_DIR / "gui-state.json")
+
+
+def _shred(path: Path) -> None:
+    """Overwrite a file with zeros before deleting it, so the old bytes are not left on disk."""
+    try:
+        size = path.stat().st_size
+        with open(path, "r+b") as f:
+            f.write(b"\0" * size)
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError:
+        pass
+    path.unlink(missing_ok=True)
+
+
+def wipe_tenant(name: str) -> dict:
+    """Delete everything the POV Runner holds about one saved tenant: its credentials and variable edits
+    (gui-state.json), its run reports and job logs (runs/), its Excel exports (exports/) and the job logs kept in
+    memory. A file belongs to the tenant when its name starts with the tenant name or it mentions the tenant's
+    name with its TSG ID or client ID. Nothing on the tenant itself is changed."""
+    entry = STATE.load()["tenants"].get(name)
+    if entry is None:
+        raise ValueError(f"'{name}' is not a tenant saved in the POV Runner"
+                         + (" (it comes from tenants.yaml - remove it there)" if name in read_tenants() else ""))
+    marks = [m for m in (str(entry.get("tsg_id") or ""), str(entry.get("client_id") or "")) if len(m) >= 6]
+    files = 0
+    for folder in (ROOT / "runs", ROOT / "exports"):
+        for f in folder.glob("*") if folder.is_dir() else []:
+            if not f.is_file():
+                continue
+            mine = f.name.startswith(name + "-") or f.name.startswith(name + ".")
+            if not mine and f.suffix.lower() in (".md", ".log", ".txt", ".json", ".csv") and f.stat().st_size < 20_000_000:
+                try:
+                    text = f.read_text(errors="ignore")
+                except OSError:
+                    text = ""
+                mine = any(m in text for m in marks)
+            if mine:
+                _shred(f)
+                files += 1
+    jobs = [j for j, v in JOBS.items() if any(m and m in str(v.get("log", "")) for m in marks + [name])]
+    for j in jobs:
+        JOBS.pop(j, None)
+    STATE.delete_tenant(name)
+    return {"files": files, "jobs": len(jobs)}
 
 
 def tenant_summary() -> list[dict]:
@@ -665,8 +714,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"error": str(e)})
             return self._send(200, {"ok": True, "name": name, "tenants": tenant_summary()})
         if u.path == "/api/tenants/delete":
-            STATE.delete_tenant(req.get("name", ""))
-            return self._send(200, {"ok": True, "tenants": tenant_summary()})
+            if RUN_LOCK.locked():
+                return self._send(409, {"error": "A job is running - wait for it to finish, then delete the tenant."})
+            try:
+                wiped = wipe_tenant(str(req.get("name", "")))
+            except ValueError as e:
+                return self._send(400, {"error": str(e)})
+            return self._send(200, {"ok": True, "wiped": wiped, "tenants": tenant_summary()})
         if u.path == "/api/overrides":
             if req.get("product") not in PRODUCTS or not isinstance(req.get("vars"), dict):
                 return self._send(400, {"error": "bad request"})

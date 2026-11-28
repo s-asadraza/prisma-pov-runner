@@ -158,7 +158,7 @@
           <label class="f">Client secret</label><input type="password" id="csecret" autocomplete="off" data-tip="Service-account client secret. Saved on the server (data folder, readable only by the toolkit) and never shown again.">
           <div class="row" style="margin-top:10px">
             <button class="btn" id="btnSaveTenant" data-tip="Save these credentials on the server so they survive restarts and updates. Saved tenants appear in the list above.">Save tenant</button>
-            <button class="btn danger" id="btnDelTenant" style="display:none" data-tip="Remove this saved tenant and its saved variable values from the server.">Delete</button>
+            <button class="btn danger" id="btnDelTenant" style="display:none" data-tip="Permanently wipe this tenant from the POV Runner: credentials, saved values, run reports, job logs and exports. The tenant itself is not changed.">Delete tenant</button>
             <button class="btn" id="btnCancelEdit" style="display:none" data-tip="Close the form without changing the saved credentials.">Cancel</button>
           </div>
           <div id="tenantMsg" class="small" style="margin-top:6px"></div>
@@ -584,10 +584,27 @@ async function saveTenant() {
 
 function deleteTenant() {
   const t = tenantObj(); if (!t) return;
-  showDialog(`Delete saved tenant ${esc(t.name)}?`, `<p>Removes its credentials and saved variable values from the POV Runnet. Nothing changes on the tenant itself.</p>`,
-    [["Cancel", null], ["Delete", async () => {
-      const r = await api("/api/tenants/delete", { name: t.name });
-      S.meta.tenants = r.tenants; delete S.ov[t.name]; fillTenants(null); store.set("pov.tenant", $("#tenant").value); onTenant();
+  showDialog(`Delete tenant ${esc(t.name)} and all its data?`,
+    `<p>This permanently wipes from the POV Runner:</p><ul>
+      <li>the service account credentials (client ID and secret)</li>
+      <li>the variable values saved for this tenant</li>
+      <li>its run reports, job logs and Excel exports</li>
+      <li>its remembered selections in this browser</li></ul>
+     <p>It cannot be undone. Nothing changes on the tenant itself - to remove the POV policies there, run <b>Cleanup</b> first.</p>`,
+    [["Cancel", null], ["Delete everything", async () => {
+      let r;
+      try { r = await api("/api/tenants/delete", { name: t.name }); }
+      catch (e) { alert("Delete failed: " + e.message); return; }
+      S.meta.tenants = r.tenants; delete S.ov[t.name];
+      try {                                    // browser-side leftovers for this tenant
+        for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k && k.startsWith("pov.") && k.includes(t.name)) localStorage.removeItem(k); }
+        if (store.get("pov.tenant") === t.name) localStorage.removeItem("pov.tenant");
+      } catch { /* storage unavailable */ }
+      fillTenants(null); store.set("pov.tenant", $("#tenant").value); onTenant();
+      const w = r.wiped || {};
+      setTimeout(() => showDialog(`Tenant ${esc(t.name)} deleted`,
+        `<p>Wiped: credentials, saved variable values, ${w.files || 0} report / log / export file(s) and ${w.jobs || 0} job log(s).</p>`,
+        [["OK", null]]), 50);
     }, "danger"]]);
 }
 function maskId(cid) { const m = cid.match(/^([^@]{0,3})[^@]*(@.*)$/); return m ? m[1] + "…" + m[2] : cid; }

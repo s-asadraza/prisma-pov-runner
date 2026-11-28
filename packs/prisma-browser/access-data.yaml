@@ -22,6 +22,8 @@ variables:
                          CopyrightInfringement, PeerToPeer]
   # Login restriction: "cie" = the email domains of the users synced to Prisma Browser from Cloud Identity Engine
   # (looked up at push time); add more as "@acme.com"
+  # Category-based blocking (acceptable use), separate from the security categories above
+  pab_content_block_categories: [Gambling]
   pab_login_allowed_domains: ["cie"]
   pab_login_restrict_urls: ["accounts.google.com", "login.live.com", "login.microsoftonline.com"]
   # Redirect: these sites (matched by URL, subdomains included) send the user to the sanctioned tool
@@ -265,6 +267,22 @@ objects:
         action: block
         customDialogText: {title: "Blocked: security risk", description: "This site is in a URL category that is blocked for security reasons."}
 
+  # ---------------------------------------------------------------- category-based blocking (acceptable use)
+  - kind: pab_access_rule
+    section: "Content Filtering - ${prefix}"
+    order: 85
+    when: pab_content_block_categories
+    body:
+      name: "PAB-Block-Categories-${prefix}"
+      description: "Acceptable use: block URL categories by company policy (gambling by default)"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {webClassifications: "${pab_content_block_categories}"}}}
+      access:
+        action: block
+        customDialogText: {title: "Blocked by company policy", description: "This category of website is not allowed on company devices."}
+      tracking: {logLevel: "on"}
+
   # ---------------------------------------------------------------- login restriction (corporate accounts only)
   - kind: pab_access_rule
     section: "Access & Login Control - ${prefix}"
@@ -460,6 +478,11 @@ demo:
     show: "Redirect to the sanctioned AI tool"
     how: "Open chat.deepseek.com (or any deepseek.com page)"
     expect: "Notice, then redirect to ${pab_redirect_url} (rule PAB-Redirect-To-Sanctioned-${prefix})"
+    expect_ext: "same"
+  - section: "Content Filtering"
+    show: "Gambling sites blocked by category"
+    how: "Open https://urlfiltering.paloaltonetworks.com/test-gambling, then a betting site such as bet365.com"
+    expect: "Block page \"Blocked by company policy\"; event with rule PAB-Block-Categories-${prefix}"
     expect_ext: "same"
   - section: "Threat Prevention"
     show: "Malicious URL categories blocked"
