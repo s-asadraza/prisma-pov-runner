@@ -12,7 +12,7 @@ from typing import Any
 
 import yaml
 
-from .clients import (ALL_PAB_KINDS, CLEANUP_ORDER, DLP_PROFILE_KIND, EDLP_KINDS, PAB_APP_KIND, PAB_APP_KINDS, PAB_KINDS,
+from .clients import (ALL_PAB_KINDS, CLEANUP_ORDER, DLP_PROFILE_KIND, EDLP_KINDS, PAB_APP_KIND, PAB_APP_KINDS, PAB_DEVICE_GROUP_KIND, PAB_KINDS,
                       SCM_KINDS, ApiError,
                       EdlpClient, PabClient, ScmClient)
 
@@ -29,7 +29,8 @@ def _swap_strings(value, mapping: dict):
     return value
 
 
-DLP_REF = "@dlp:"    # in Prisma Browser rule bodies, "@dlp:<data profile name>" is replaced by the profile's ID
+DLP_REF = "@dlp:"
+DG_REF = "@devicegroup:"      # a Prisma Browser device group by name (rule key device_groups)    # in Prisma Browser rule bodies, "@dlp:<data profile name>" is replaced by the profile's ID
 REF_PREFIX = "@app:"  # in Prisma Browser rule bodies, "@app:<custom app name>" is replaced by its ID
 
 def _as_list(v) -> list:
@@ -278,6 +279,47 @@ DEFAULT_THREAT_CONTROLS = {
 }
 
 
+def _differs(want, have) -> bool:
+    """True when `want` sets a value that `have` holds differently (extra keys on either side are ignored)."""
+    if isinstance(want, dict):
+        # keys the tenant does not echo back (for example firewall.anyVendor) are not counted as a difference
+        return not isinstance(have, dict) or any(_differs(v, have[k]) for k, v in want.items() if k in have)
+    if isinstance(want, list):
+        return not isinstance(have, list) or len(want) != len(have) or any(_differs(a, b) for a, b in zip(want, have))
+    return want != have and not (want in ("", None) and have in ("", None))
+
+
+def posture_text(body: dict) -> str:
+    """'Windows 11 (build 22631+), firewall on' from a device group body."""
+    a = body.get("attributes") or {}
+    parts = []
+    osv = a.get("osVersion") or {}
+    if osv.get("enabled"):
+        if (osv.get("windows") or {}).get("any"):
+            parts.append("any Windows")
+        for v in ((osv.get("windows") or {}).get("versions") or []):
+            parts.append(f"Windows {v.get('major')}" + (f" (build {v['minBuildNumber']}+)" if v.get("minBuildNumber") else ""))
+        if (osv.get("macOS") or {}).get("any"):
+            parts.append("any macOS")
+    if (a.get("firewall") or {}).get("enabled"):
+        parts.append("firewall " + ("off" if a["firewall"].get("negate") else "on"))
+    return ", ".join(parts) or "no attributes"
+
+
+def apply_device_groups(body: dict) -> dict:
+    """Pack key device_groups: ["@devicegroup:<name>", ...] -> scope.deviceGroups (resolved to IDs at push time).
+    The rule then matches only devices in those groups (device posture)."""
+    groups = body.get("device_groups")
+    if groups is None:
+        return body
+    body = {k: v for k, v in body.items() if k != "device_groups"}
+    if groups:
+        scope = dict(body.get("scope") or {})
+        scope["deviceGroups"] = {"isAny": False, "deviceGroups": list(groups)}
+        body["scope"] = scope
+    return body
+
+
 def apply_rule_scope(body: dict, variables: dict) -> dict:
     """Users / user groups picked in the GUI. pab_rule_scopes: {rule name: {userGroups: [{id, name}],
     users: [{id, name}]}} per rule; pab_scope_default: the same shape for every rule without its own pick.
@@ -414,6 +456,7 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
                 raise
             if kind in PAB_KINDS:
                 body = apply_rule_scope(body, variables)
+                body = apply_device_groups(body)
             if kind == "pab_security_rule":
                 body = extension_ids(body)
             if kind == "pab_access_rule":
@@ -439,7 +482,7 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
     objs = [p for p in plan if not p.is_rule and not p.is_pab and not p.is_edlp]
     rules = sorted((p for p in plan if p.is_rule), key=lambda p: p.order)  # stable sort
     dlp = [p for p in plan if p.kind == DLP_PROFILE_KIND]          # first: profile groups / rules use it
-    apps = [p for p in plan if p.kind in PAB_APP_KINDS]
+    apps = [p for p in plan if p.kind in PAB_APP_KINDS or p.kind == PAB_DEVICE_GROUP_KIND]
     ptype_rank = {k: i for i, k in enumerate(PAB_KINDS)}
     pab = sorted((p for p in plan if p.kind in PAB_KINDS), key=lambda p: (ptype_rank[p.kind], p.order))
     edlp = sorted((p for p in plan if p.is_edlp), key=lambda p: p.order)
@@ -449,7 +492,8 @@ def build_plan(order: list[str], cases: dict[str, UseCase], variables: dict,
 def _referenced_strings(value: Any, out: set[str]) -> set[str]:
     if isinstance(value, str):
         out.add(value[len(REF_PREFIX):] if value.startswith(REF_PREFIX)
-                else value[len(DLP_REF):] if value.startswith(DLP_REF) else value)
+                else value[len(DLP_REF):] if value.startswith(DLP_REF)
+                else value[len(DG_REF):] if value.startswith(DG_REF) else value)
     elif isinstance(value, list):
         for v in value:
             _referenced_strings(v, out)
@@ -503,6 +547,7 @@ KIND_LABEL = {
     "data_filtering_profile": "Data filtering profile", "profile_group": "Profile group",
     "security_rule": "Security rule", "decryption_rule": "Decryption rule",
     "pab_custom_app": "Demo app", "pab_private_app": "Private app", "pab_nonweb_app": "Remote (RDP/SSH) app",
+    "pab_device_group": "Device group (posture)",
     "dlp_data_profile": "DLP data profile", "pab_signin_rule": "Sign-in rule", "pab_access_rule": "Access & Data rule",
     "pab_security_rule": "Browser Security rule", "pab_customization_rule": "Customization rule",
 }
@@ -587,6 +632,8 @@ def describe(p: "Planned") -> str:
         return f"members {_l(b.get('static', []))}"
     if k == "tag":
         return f"colour {b.get('color', '-')}"
+    if k == "pab_device_group":
+        return f"{b.get('platform', '')}: {posture_text(b)}"
     if k == "pab_private_app":
         return f"URLs {_l(b.get('urls', []))}" + (f", CIDRs {_l(b['cidrs'])}" if b.get("cidrs") else "")
     if k == "pab_nonweb_app":
@@ -874,6 +921,15 @@ class Runner:
                     raise ApiError(0, f"referenced application '{name}' does not exist")
                 self.refs[name] = found["id"]
             return self.refs[name]
+        if isinstance(value, str) and value.startswith(DG_REF):
+            name = value[len(DG_REF):]
+            key = "dg:" + name
+            if not self.refs.get(key):
+                found = self.pab.find_device_group(name)
+                if not found:
+                    raise ApiError(0, f"device group '{name}' does not exist")
+                self.refs[key] = found.get("id") or found.get("deviceGroupId")
+            return self.refs[key]
         if isinstance(value, str) and value.startswith(DLP_REF):
             name = value[len(DLP_REF):]
             key = "dlp:" + name
@@ -974,6 +1030,25 @@ class Runner:
                              detail=f"Prisma Browser > Applications ({typ}), id {oid}"), p)
         self.refs[p.name] = oid
 
+    def _apply_device_group(self, p: Planned):
+        """Device group (posture attributes) that rules scope to with device_groups. An existing group whose
+        attributes differ from the pack is updated, so the posture check always matches the Variables."""
+        existing = self.pab.find_device_group(p.name)
+        if existing:
+            oid = existing.get("id") or existing.get("deviceGroupId", "")
+            if self.update or _differs(p.body.get("attributes") or {}, existing.get("attributes") or {}):
+                self.pab.update_device_group(oid, p.body)
+                self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid,
+                                 detail=f"posture: {posture_text(p.body)}"), p)
+            else:
+                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), p)
+        else:
+            made = self.pab.create_device_group(p.body)
+            oid = made.get("id") or made.get("deviceGroupId", "")
+            self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=oid,
+                             detail=f"Prisma Browser > Device Groups, id {oid}; posture: {posture_text(p.body)}"), p)
+        self.refs["dg:" + p.name] = oid
+
     def _apply_dlp_profile(self, p: Planned):
         """Enterprise DLP data profile the Prisma Browser DLP rules use (rules reference it as @dlp:<name>)."""
         if not self.dlp:
@@ -1054,6 +1129,8 @@ class Runner:
             return self._apply_pab_app(p)
         if p.kind == DLP_PROFILE_KIND:
             return self._apply_dlp_profile(p)
+        if p.kind == PAB_DEVICE_GROUP_KIND:
+            return self._apply_device_group(p)
         orig = p  # keep app names (not IDs) for the run log
         p = Planned(p.usecase, p.kind, p.name, self.resolve_login_domains(self.resolve_refs(p.body)), p.optional, p.order)
         existing = self.pab.find(p.kind, p.name)
@@ -1166,6 +1243,10 @@ class Runner:
                 existing = self.pab.find_app(name, PAB_APP_KINDS[p.kind])
                 if existing:
                     self.pab.delete_app(existing["id"], PAB_APP_KINDS[p.kind])
+            elif p.kind == PAB_DEVICE_GROUP_KIND:
+                existing = self.pab.find_device_group(name)
+                if existing:
+                    self.pab.delete_device_group(existing.get("id") or existing.get("deviceGroupId"))
             else:
                 existing = self.pab.find(p.kind, name)
                 if existing:
@@ -1355,7 +1436,7 @@ def demo_script_lines(order: list[str], cases: dict[str, UseCase], variables: di
         secs = [x for x in demo_sections(order, cases, variables) if x in grouped] + \
                [x for x in grouped if x not in demo_sections(order, cases, variables)]
         lines += ["### Prisma Browser tests", "",
-                  "| What | How | Expect (Prisma Browser) | Expect (Prisma Extension) |", "|---|---|---|---|"]
+                  "| What | How | Behavior (Prisma Browser) | Behavior (Prisma Extension) |", "|---|---|---|---|"]
         for sec in secs:
             lines.append(f"| **{_cell(sec)}** | | | |")
             for st in grouped[sec]:
@@ -1368,7 +1449,7 @@ def demo_script_lines(order: list[str], cases: dict[str, UseCase], variables: di
         steps = [st for st in cases[key].demo or [] if not st.get("section")]
         if not steps:
             continue
-        lines += [f"### {cases[key].title}", "", "| What | How | Expect | Where to look |", "|---|---|---|---|"]
+        lines += [f"### {cases[key].title}", "", "| What | How | Behavior | Where to look |", "|---|---|---|---|"]
         for st in steps:
             lines.append("| " + " | ".join(_cell(render(st.get(k, ""), variables))
                                             for k in ("show", "how", "expect", "where")) + " |")

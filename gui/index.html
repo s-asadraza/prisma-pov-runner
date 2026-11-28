@@ -246,13 +246,13 @@ const KIND_LABEL = {
   url_access_profile: "URL filtering profile", url_category: "Custom URL category", tag: "Tag", address: "Address",
   address_group: "Address group", application_filter: "Application filter", hip_object: "HIP object",
   hip_profile: "HIP profile", pab_custom_app: "Demo application", pab_private_app: "Private application",
-  pab_nonweb_app: "Remote (RDP/SSH) application", dlp_data_profile: "DLP data profile", pab_signin_rule: "Sign-in rule",
+  pab_nonweb_app: "Remote (RDP/SSH) application", pab_device_group: "Device group (posture)", dlp_data_profile: "DLP data profile", pab_signin_rule: "Sign-in rule",
   pab_access_rule: "Access & Data rule", pab_security_rule: "Browser Security rule",
   pab_customization_rule: "Customization rule", edlp_policy: "Endpoint DLP rule"
 };
 function backend(p) { return (S.meta?.products[p || S.product] || {}).backend || "scm"; }
 function isScm(p) { return backend(p) === "scm"; }
-const GROUP_ORDER = ["edlp_policy","dlp_data_profile","pab_custom_app","pab_private_app","pab_nonweb_app","pab_signin_rule","pab_access_rule","pab_security_rule","pab_customization_rule",
+const GROUP_ORDER = ["edlp_policy","dlp_data_profile","pab_custom_app","pab_private_app","pab_nonweb_app","pab_device_group","pab_signin_rule","pab_access_rule","pab_security_rule","pab_customization_rule",
   "security_rule","decryption_rule","profile_group","url_access_profile","url_category","application_filter",
   "address","address_group","hip_object","hip_profile","tag"];
 
@@ -741,6 +741,8 @@ function summaryOf(it) {
     case "pab_custom_app": return esc(list(b.urls));
     case "pab_private_app": return esc(list(b.urls)) + (b.routeToPrisma ? " · via Prisma Access" : "");
     case "pab_nonweb_app": return esc(`${String(b.protocol || "").toUpperCase()} to ${b.address}:${b.port}`);
+    case "pab_device_group": { const a = b.attributes || {}, w = ((a.osVersion || {}).windows || {}).versions || [];
+      return esc([((a.osVersion || {}).windows || {}).any ? "any Windows" : "", ...w.map(v => `Windows ${v.major}${v.minBuildNumber ? " build " + v.minBuildNumber + "+" : ""}`), (a.firewall || {}).enabled ? "firewall on" : ""].filter(Boolean).join(", ")); }
     case "dlp_data_profile": return "credit card OR US SSN (low confidence, any count)";
     case "pab_access_rule": {
       const apps = Object.entries(b.applications || {}).map(([s, v]) => v.accessMode === "specific"
@@ -912,23 +914,23 @@ function renderDemo() {
   const secs = order.filter(s => grouped[s]);
   S.demoTables = [];
   if (secs.length) S.demoTables.push({ title: "Prisma Browser tests",
-    columns: ["What", "How", "Expect (Prisma Browser)", "Expect (Prisma Extension)"],
+    columns: ["What", "How", "Behavior (Prisma Browser)", "Behavior (Prisma Extension)"],
     rows: secs.flatMap(s => [{ section: s }, ...grouped[s].map(d => { const e = extText(d);
       return { cells: [d.show, d.how, d.expect, e].map(x => fill(x || "")), diff: e === SAME_PB ? [] : [3] }; })]) });
   for (const p of sel) { const st = p.demo.filter(d => !d.section); if (st.length) S.demoTables.push({ title: p.title,
-    columns: ["What", "How", "Expect", "Where to look"], rows: st.map(d => ({ cells: [d.show, d.how, d.expect, d.where].map(x => fill(x || "")) })) }); }
+    columns: ["What", "How", "Behavior", "Where to look"], rows: st.map(d => ({ cells: [d.show, d.how, d.expect, d.where].map(x => fill(x || "")) })) }); }
   const bar = S.demoTables.length ? `<div class="demo-bar">
       <button class="btn" onclick="demoCopy(this)" data-tip="Copies the tables with formatting: paste into an email, Word, Teams or Excel.">Copy table</button>
       <button class="btn" onclick="demoExcel(this)" data-tip="Downloads the tables as an Excel file to send to the customer.">Download Excel</button>
       <button class="btn" onclick="demoPrint()" data-tip="Opens a clean printable page; choose Save as PDF in the print dialog.">Print / PDF</button>
       <span class="muted small" id="demoMsg"></span></div>` : "";
-  if (secs.length) html += `<h3>Prisma Browser tests</h3><table class="demo-t"><thead><tr><th>What</th><th>How</th><th>Expect (Prisma Browser)</th><th>Expect (Prisma Extension)</th></tr></thead><tbody>${
+  if (secs.length) html += `<h3>Prisma Browser tests</h3><table class="demo-t"><thead><tr><th>What</th><th>How</th><th>Behavior (Prisma Browser)</th><th>Behavior (Prisma Extension)</th></tr></thead><tbody>${
     secs.map(s => `<tr class="sec-h"><td colspan="4">${esc(s)}</td></tr>` + grouped[s].map(d => { const e = extText(d);
       return `<tr><td><b>${esc(fill(d.show))}</b></td>${td(d.how)}${td(d.expect)}<td class="${e === SAME_PB ? "ext-same" : "ext-diff"}">${esc(fill(e))}</td></tr>`; }).join("")).join("")}</tbody></table>`;
   for (const p of sel) {
     const steps = p.demo.filter(d => !d.section);
     if (!steps.length) continue;
-    html += `<h3>${esc(p.title)}</h3><table class="demo-t"><thead><tr><th>What</th><th>How</th><th>Expect</th><th>Where to look</th></tr></thead><tbody>${
+    html += `<h3>${esc(p.title)}</h3><table class="demo-t"><thead><tr><th>What</th><th>How</th><th>Behavior</th><th>Where to look</th></tr></thead><tbody>${
       steps.map(d => `<tr><td><b>${esc(fill(d.show))}</b></td>${td(d.how)}${td(d.expect)}${td(d.where)}</tr>`).join("")}</tbody></table>`;
   }
   $("#pane-demo").innerHTML = html ? bar + html : `<div class="empty">No demo steps for these packs.</div>`;

@@ -299,6 +299,8 @@ def cmd_plan(args, product):
                     ex = pab.find_app(p.name, PAB_APP_KINDS[p.kind])
                 elif p.kind == "dlp_data_profile":
                     ex = dlp_client(cfg, args.verbose).find_profile(p.name)
+                elif p.kind == "pab_device_group":
+                    ex = pab.find_device_group(p.name)
                 elif p.is_pab:
                     ex = pab.find(p.kind, p.name)
                 else:

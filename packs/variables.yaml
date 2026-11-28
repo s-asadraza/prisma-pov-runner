@@ -103,6 +103,15 @@ prisma-browser:
     private_ssh_host: "Internal server for the in-browser SSH session."
     private_ssh_port: "SSH port on that server (22 by default)."
     private_route_to_prisma: "Send private-app traffic through Prisma Access. Needs a connector or IPsec tunnel to that network."
+  Zero trust access:
+    posture_windows_major: "Windows release a device must run to open the sensitive app (10 or 11). Devices on other releases get the 'Device not compliant' block page."
+    posture_windows_min_build: "Optional minimum Windows build, for example 22631 for Windows 11 23H2. Empty = any build of that release. Raising it blocks devices that are not updated."
+    posture_allow_macos: "true = Mac devices pass the version check (only Windows is checked); false = only Windows devices can open the sensitive app."
+    pab_jit_urls: "Sites that need an administrator's approval (just-in-time access). The user requests access from the block page; approve it in SCM under Prisma Browser > User Requests."
+    pab_jit_minutes: "How long an approved request lasts, in minutes, before the user must ask again."
+    pab_handoff_urls: "Apps that Prisma Browser Extension users (Chrome / Edge) must open in Prisma Browser. The sensitive app and the just-in-time sites are always handed off as well."
+    posture_signin_action: "What happens at sign-in on a Windows device that fails the posture check (Windows version, firewall). block (default) = sign-in refused and the Posture Remediation Wizard shows how to fix the device; prompt = only a warning, the user can continue. Keep the firewall on (netsh advfirewall set allprofiles state on) on laptops that must keep working."
+    pab_handoff_auto: "true = the extension opens Prisma Browser at once; false = the user first sees a dialog explaining why."
   Browser security:
     extension_risk_level: >-
       Extensions at or above this risk are blocked: malicious, medium or high. Lower means stricter and blocks more

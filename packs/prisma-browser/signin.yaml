@@ -50,7 +50,7 @@ demo:
     show: "Users in scope can sign in"
     how: "Install Prisma Browser on a test laptop and sign in with a POV user"
     expect: "Sign-in succeeds; event in Prisma Browser > Events"
-    expect_ext: "The extension signs in automatically with the user's last IdP login; users out of scope get no policy"
+    expect_ext: "No impact - Extension signs in automatically"
   - section: "Sign-in Access"
     show: "Location / device based sign-in control (if IDs supplied)"
     how: "Sign in from a blocked location (VPN exit) or from a BYOD device group"

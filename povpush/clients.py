@@ -48,12 +48,14 @@ PAB_APP_KIND = "pab_custom_app"
 PAB_APP_KINDS: dict[str, str] = {"pab_custom_app": "custom", "pab_private_app": "private", "pab_nonweb_app": "non-web"}
 # Enterprise DLP data profile used by the Prisma Browser DLP rules (rules reference it as "@dlp:<name>")
 DLP_PROFILE_KIND = "dlp_data_profile"
-ALL_PAB_KINDS = set(PAB_KINDS) | set(PAB_APP_KINDS) | {DLP_PROFILE_KIND}
+# Prisma Browser device group (device posture); rules reference it as "@devicegroup:<name>" in device_groups
+PAB_DEVICE_GROUP_KIND = "pab_device_group"
+ALL_PAB_KINDS = set(PAB_KINDS) | set(PAB_APP_KINDS) | {DLP_PROFILE_KIND, PAB_DEVICE_GROUP_KIND}
 
 # Deletion order for cleanup (rules first, tags last)
 CLEANUP_ORDER = [
     "edlp_policy", "pab_signin_rule", "pab_access_rule", "pab_security_rule", "pab_customization_rule", "pab_custom_app",
-    "pab_private_app", "pab_nonweb_app",
+    "pab_private_app", "pab_nonweb_app", "pab_device_group",
     "security_rule", "decryption_rule",
     "profile_group",
     "url_access_profile", "anti_spyware_profile", "vulnerability_profile", "wildfire_av_profile",
@@ -340,6 +342,22 @@ class PabClient(_Rest):
             out.pop("urls", None)
             out["port"] = str(out.get("port", ""))
         return out
+
+    def find_device_group(self, name: str) -> dict | None:
+        for g in self._paged("/device-groups"):
+            if g.get("name") == name:
+                return g
+        return None
+
+    def create_device_group(self, body: dict) -> dict:
+        return self.request("POST", "/device-groups", json=body) or {}
+
+    def update_device_group(self, obj_id: str, body: dict) -> dict:
+        return self.request("PATCH", f"/device-groups/{obj_id}",
+                            json={k: v for k, v in body.items() if k in ("name", "attributes")}) or {}
+
+    def delete_device_group(self, obj_id: str) -> None:
+        self.request("DELETE", f"/device-groups/{obj_id}")
 
     def create_app(self, body: dict, typ: str = "custom") -> dict:
         return self.request("POST", f"/applications/type/{typ}", json=self._app_body(body, typ))

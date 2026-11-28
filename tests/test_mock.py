@@ -232,6 +232,27 @@ class FakeTenant(requests.Session):
                                             "catalog_name": n.lower().replace(" ", "-"),
                                             "urls": urls.get(n, [f"*://*.{n.split()[0].lower()}.com/*"])}
                                            for n in self.CATALOG if q in n.lower() and n not in getattr(self, "no_catalog", ())]})
+        md = re.match(r"/device-groups(?:/(.+))?$", path)
+        if md:   # device groups (posture)
+            dgs = self.pab.setdefault("_dgs", {})
+            gid = md.group(1)
+            if method == "GET":
+                return FakeResp(200, {"data": list(dgs.values()), "pageInfo": {"hasNextPage": False}})
+            if method == "POST":
+                assert body["platform"] in ("Desktop Browser", "Mobile Browser", "Browser Extension", "Chromebook")
+                w = body["attributes"]["osVersion"]["windows"]
+                if w["any"] is not True:   # the posture group; the other one is "every Windows device"
+                    assert w["versions"][0]["major"] in ("10", "11"), w
+                    assert body["attributes"]["firewall"] == {"enabled": True, "negate": False, "anyVendor": True}
+                nid = "0DG" + uuid.uuid4().hex[:24]
+                dgs[nid] = {"id": nid, **body}
+                return FakeResp(201, {"id": nid, "deviceGroupId": nid})
+            if method == "PATCH":
+                dgs[gid].update(body)
+                return FakeResp(200, {"id": gid})
+            if method == "DELETE":
+                dgs.pop(gid, None)
+                return FakeResp(204)
         mt = re.match(r"/applications/type/(private|non-web)(?:/(.+))?$", path)
         if mt:   # private (internal web) and non-web (RDP / SSH) applications
             typ, aid = mt.groups()
@@ -496,8 +517,24 @@ def test_browser():
     assert rc in (0, None), rc
     counts = {k: len(v) for k, v in fake.pab.items()}
     # masking + typing guard need a DLP profile (pab_dlp) -> 14 of 16 access rules (scanning is inside every allow rule; one contrast rule without it)
-    assert counts == {"_apps_private": 1, "_apps_non-web": 2, "sign-in": 1, "access-and-data": 24, "security": 9,
-                      "customization": 5}, counts
+    assert counts == {"_apps_private": 1, "_apps_non-web": 2, "_dgs": 2, "sign-in": 3, "access-and-data": 28,
+                      "security": 9, "customization": 5}, counts
+    # zero trust: posture rule scoped to the device group, just-in-time admin approval, extension handoff
+    rules = {r["name"]: r for r in fake.pab["access-and-data"].values()}
+    dgs = {g["name"]: i for i, g in fake.pab["_dgs"].items()}
+    dg_id = dgs["PAB-Posture-Windows-POV"]
+    signin = {r["name"]: r for r in fake.pab["sign-in"].values()}
+    assert signin["PAB-SignIn-Posture-OK-POV"]["scope"]["deviceGroups"]["deviceGroups"] == [dg_id]
+    fail = signin["PAB-SignIn-Posture-Fail-POV"]
+    assert fail["action"] == "block" and fail["scope"]["deviceGroups"]["deviceGroups"] == [dgs["PAB-Windows-Devices-POV"]]
+    allow = rules["PAB-Posture-Allow-Sensitive-POV"]
+    assert allow["scope"]["deviceGroups"] == {"isAny": False, "deviceGroups": [dg_id]}, allow["scope"]
+    assert "deviceGroups" not in rules["PAB-Posture-Block-Sensitive-POV"]["scope"]
+    assert rules["PAB-Posture-Block-Sensitive-POV"]["access"]["action"] == "block"
+    jit = rules["PAB-JIT-Admin-Approval-POV"]["access"]
+    assert jit["userPrompt"] == {"mode": "adminApproval", "durationMinutes": "60"}, jit
+    assert all(rules[n]["access"]["openInPrismaBrowser"] == {"redirectToPrismaBrowser": True, "autoRedirectToPrismaBrowser": False}
+               for n in ("PAB-JIT-Admin-Approval-POV", "PAB-Posture-Allow-Sensitive-POV", "PAB-Extension-Handoff-POV"))
     # the DLP data profile is created (credit card OR SSN) and every DLP rule uses it
     made = list(fake.dlp_made.values())
     assert [m["name"] for m in made] == ["POV-profile"]
@@ -515,7 +552,7 @@ def test_browser():
     lay = fake.layouts["access-and-data"]
     secs = fake.sections["access-and-data"]
     names = [secs[e["id"]]["name"] for e in lay if e["type"] == "Section"]
-    assert names == ["Threat Prevention - POV", "Access & Login Control - POV", "Private Access - POV", "Sensitive App Protection - POV",
+    assert names == ["Threat Prevention - POV", "Zero Trust Access - POV", "Access & Login Control - POV", "Private Access - POV", "Sensitive App Protection - POV",
                      "Upload Control - POV", "Social Media - POV", "Generative AI - POV", "Demo & Testing - POV",
                      "Any Site (catch-all) - POV"], names
     rule_sec = {fake.pab["access-and-data"][e["id"]]["name"]: secs[e["sectionId"]]["name"] for e in lay if e["type"] == "Rule"}
@@ -573,7 +610,7 @@ def test_browser():
     # monitor mode + optional rules via variables
     rc = run(fake, ["apply", "-u", "access-data", "--mode", "monitor", "--var", "pab_corp_email_domains=['@acme.com']"]
              + common, None, product="browser")
-    assert len(fake.pab["access-and-data"]) == 25
+    assert len(fake.pab["access-and-data"]) == 29
     # custom apps left by older versions are swept by cleanup; the customer's own apps stay
     fake.pab["_apps"] = {i: {"id": i, "name": n, "type": "custom"} for i, n in
                          (("0APA", "PAB-Social-Media-POV"), ("0APB", "POV-PAB-Blocked-Site"), ("0APC", "Customer-CRM"))}

@@ -1,0 +1,172 @@
+title: Zero Trust Access (device posture, just-in-time, extension handoff)
+description: >
+  Three zero-trust controls. Device posture: at sign-in, Windows devices without the required Windows version and
+  firewall are blocked from signing in, and the sensitive app opens only on compliant devices; any other device gets a
+  block page. Just-in-time access: risky sites need an
+  administrator's approval, requested by the user from the block page and approved in Strata Cloud Manager.
+  Extension handoff: users of the Prisma Browser Extension (Chrome / Edge) who open the sensitive or handoff apps are
+  sent to Prisma Browser, where the full set of controls applies.
+depends_on: [apps]
+
+prerequisites:
+  - "A Windows test laptop with Prisma Browser. To show the posture block, turn its firewall off from an administrator Command Prompt: netsh advfirewall set allprofiles state off (back on: netsh advfirewall set allprofiles state on)"
+  - For the extension handoff, the Prisma Browser Extension installed and signed in on Chrome or Edge, and Prisma Browser installed on the same device
+  - For just-in-time access, an administrator signed in to Strata Cloud Manager to approve the request
+
+variables:
+  # Device posture: Windows version (major release and optional minimum build) and firewall on
+  posture_windows_major: "11"          # "10" or "11"
+  posture_windows_min_build: ""        # e.g. "22631" (Windows 11 23H2); empty = any build of that release
+  posture_allow_macos: true            # true = Mac devices pass the version check (only Windows is checked)
+  # Just-in-time access: sites that need an administrator's approval, and how long an approval lasts
+  pab_jit_urls: ["pastebin.com", "transfer.sh"]
+  pab_jit_minutes: "60"                # sent as text, like the other prompt durations
+  # Extension handoff: apps that must be opened in Prisma Browser (the sensitive app always is)
+  pab_handoff_urls: ["salesforce.com", "force.com"]
+  pab_handoff_auto: false              # true = redirect at once, without the dialog
+  # Sign-in posture: what happens when a Windows device fails the posture check at sign-in
+  posture_signin_action: block         # block = no sign-in, the Remediation Wizard shows the fix; prompt = warning only
+
+objects:
+  - kind: pab_device_group
+    body:
+      name: "PAB-Posture-Windows-${prefix}"
+      platform: "Desktop Browser"
+      attributes:
+        osVersion:
+          enabled: true
+          negate: false
+          windows: {any: false, versions: [{enabled: true, major: "${posture_windows_major}", minBuildNumber: "${posture_windows_min_build}", editions: []}]}
+          macOS: {any: "${posture_allow_macos}", versions: []}
+          linux: {any: false}
+        firewall: {enabled: true, negate: false, anyVendor: true}
+
+  # every Windows desktop (no other check): the sign-in posture rule applies only to these devices, so Macs and the
+  # Prisma Browser Extension are not affected
+  - kind: pab_device_group
+    body:
+      name: "PAB-Windows-Devices-${prefix}"
+      platform: "Desktop Browser"
+      attributes:
+        osVersion:
+          enabled: true
+          negate: false
+          windows: {any: true, versions: []}
+          macOS: {any: false, versions: []}
+          linux: {any: false}
+
+  # ---------------------------------------------------------------- device posture at sign-in
+  # 1) compliant Windows devices sign in normally ...
+  - kind: pab_signin_rule
+    section: "Zero Trust Access - ${prefix}"
+    order: 300
+    body:
+      name: "PAB-SignIn-Posture-OK-${prefix}"
+      description: "Sign-in: compliant devices (Windows version and firewall on) sign in normally"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      device_groups: ["@devicegroup:PAB-Posture-Windows-${prefix}"]
+      action: allow
+  # 2) ... other Windows devices are blocked (or only warned with posture_signin_action: prompt)
+  - kind: pab_signin_rule
+    section: "Zero Trust Access - ${prefix}"
+    order: 310
+    body:
+      name: "PAB-SignIn-Posture-Fail-${prefix}"
+      description: "Sign-in: Windows devices that fail the posture check (Windows version, firewall) are blocked"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      device_groups: ["@devicegroup:PAB-Windows-Devices-${prefix}"]
+      action: "${posture_signin_action}"
+
+  # ---------------------------------------------------------------- just-in-time access (admin approval)
+  - kind: pab_access_rule
+    section: "Zero Trust Access - ${prefix}"
+    order: 52
+    body:
+      name: "PAB-JIT-Admin-Approval-${prefix}"
+      description: "Just-in-time access: the user requests access, an administrator approves it for a limited time"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {sites: "${pab_jit_urls}"}}}
+      access:
+        action: prompt
+        userPrompt: {mode: adminApproval, durationMinutes: "${pab_jit_minutes}"}
+        openInPrismaBrowser: {redirectToPrismaBrowser: true, autoRedirectToPrismaBrowser: "${pab_handoff_auto}"}
+      tracking: {logLevel: enhanced}
+
+  # ---------------------------------------------------------------- device posture on the sensitive app
+  # 1) devices in the posture group (Windows version + firewall on) are allowed ...
+  - kind: pab_access_rule
+    section: "Zero Trust Access - ${prefix}"
+    order: 54
+    body:
+      name: "PAB-Posture-Allow-Sensitive-${prefix}"
+      description: "Sensitive app: allowed only on compliant devices (Windows version and firewall on)"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      device_groups: ["@devicegroup:PAB-Posture-Windows-${prefix}"]
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${sensitive_app_apps}", sites: "${sensitive_app_urls}"}}}
+      access:
+        action: allow
+        openInPrismaBrowser: {redirectToPrismaBrowser: true, autoRedirectToPrismaBrowser: "${pab_handoff_auto}"}
+      tracking: {logLevel: "on"}
+  # 2) ... every other device is blocked (lower in the section, so it only catches the non-compliant ones)
+  - kind: pab_access_rule
+    section: "Zero Trust Access - ${prefix}"
+    order: 56
+    body:
+      name: "PAB-Posture-Block-Sensitive-${prefix}"
+      description: "Sensitive app: blocked on devices that fail the posture check"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {catalogApps: "${sensitive_app_apps}", sites: "${sensitive_app_urls}"}}}
+      access:
+        action: block
+        customDialogText: {title: "Device not compliant", description: "This app needs Windows ${posture_windows_major} with the firewall turned on. Update the device or contact IT."}
+        openInPrismaBrowser: {redirectToPrismaBrowser: true, autoRedirectToPrismaBrowser: "${pab_handoff_auto}"}
+      tracking: {logLevel: "on"}
+
+  # ---------------------------------------------------------------- extension -> Prisma Browser handoff
+  - kind: pab_access_rule
+    section: "Zero Trust Access - ${prefix}"
+    order: 58
+    body:
+      name: "PAB-Extension-Handoff-${prefix}"
+      description: "Prisma Browser Extension users are sent to Prisma Browser for these apps"
+      mode: "${pab_mode}"
+      scope: "${pab_scope}"
+      applications: {saas: {accessMode: specific, specific: {sites: "${pab_handoff_urls}"}}}
+      access:
+        action: allow
+        openInPrismaBrowser: {redirectToPrismaBrowser: true, autoRedirectToPrismaBrowser: "${pab_handoff_auto}"}
+      tracking: {logLevel: "on"}
+
+demo:
+  - section: "Zero Trust Access"
+    show: "Device posture at sign-in"
+    how: "In an administrator Command Prompt run: netsh advfirewall set allprofiles state off, then quit and reopen Prisma Browser (or sign out and in again). Afterwards: netsh advfirewall set allprofiles state on"
+    expect: "Sign-in is refused and the Posture Remediation Wizard shows what to fix (turn the firewall on); after netsh ... state on the user signs in again (rule PAB-SignIn-Posture-Fail-${prefix}). With posture_signin_action prompt the user only sees a warning"
+    expect_ext: "No sign-in check - the extension signs in from the user's IdP login; the sensitive app is handed off to Prisma Browser, which checks the device"
+  # section = the policy group it tests; expect = in Prisma Browser; expect_ext = in the Prisma Browser Extension
+  # ("same" = shown as "Same as Prisma Browser"; anything else is the different behaviour, highlighted)
+  - section: "Zero Trust Access"
+    show: "Just-in-time access with admin approval"
+    how: "Open ${pab_jit_urls} and request access; in SCM open Prisma Browser > User Requests and approve it"
+    expect: "Access-request page; after approval the site opens for ${pab_jit_minutes} minutes, then a new request is needed (rule PAB-JIT-Admin-Approval-${prefix})"
+    expect_ext: "The user is first sent to Prisma Browser, where the access request is made"
+  - section: "Zero Trust Access"
+    show: "Device posture - compliant Windows device"
+    how: "On a Windows ${posture_windows_major} laptop with the firewall on, open ${sensitive_app_urls}"
+    expect: "The sensitive app opens with all its protections (rule PAB-Posture-Allow-Sensitive-${prefix})"
+    expect_ext: "The user is sent to Prisma Browser, where the app opens"
+  - section: "Zero Trust Access"
+    show: "Device posture - firewall off"
+    how: "In an administrator Command Prompt run: netsh advfirewall set allprofiles state off - wait a minute, reload ${sensitive_app_urls}. Afterwards turn it back on: netsh advfirewall set allprofiles state on"
+    expect: "Block page \"Device not compliant\"; turning the firewall back on restores access (rule PAB-Posture-Block-Sensitive-${prefix})"
+    expect_ext: "The user is sent to Prisma Browser, where the block page is shown"
+  - section: "Zero Trust Access"
+    show: "Extension handoff to Prisma Browser"
+    how: "In Chrome or Edge with the Prisma Browser Extension, open ${pab_handoff_urls}"
+    expect: "Opens normally in Prisma Browser (rule PAB-Extension-Handoff-${prefix})"
+    expect_ext: "Dialog asking to continue in Prisma Browser; the site opens there instead of in Chrome / Edge"
