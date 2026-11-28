@@ -1307,6 +1307,15 @@ def _cell(text) -> str:
     return str(text or "").replace("|", "/").replace("\n", " ")
 
 
+SAME_AS_BROWSER = "Same as Prisma Browser"
+
+
+def ext_expect(step: dict) -> str:
+    """Extension column text: "same" in a pack -> "Same as Prisma Browser"; otherwise the different behaviour."""
+    v = str(step.get("expect_ext") or "").strip()
+    return SAME_AS_BROWSER if not v or v.lower() == "same" else v
+
+
 def demo_sections(order: list[str], cases: dict[str, UseCase], variables: dict) -> list[str]:
     """Policy-group names in the order their rules appear in the packs (prefix suffix removed)."""
     seen: list[str] = []
@@ -1346,12 +1355,14 @@ def demo_script_lines(order: list[str], cases: dict[str, UseCase], variables: di
         secs = [x for x in demo_sections(order, cases, variables) if x in grouped] + \
                [x for x in grouped if x not in demo_sections(order, cases, variables)]
         lines += ["### Prisma Browser tests", "",
-                  "| What | How | Expect (Prisma Extension) | Expect (Prisma Browser) |", "|---|---|---|---|"]
+                  "| What | How | Expect (Prisma Browser) | Expect (Prisma Extension) |", "|---|---|---|---|"]
         for sec in secs:
             lines.append(f"| **{_cell(sec)}** | | | |")
             for st in grouped[sec]:
-                lines.append("| " + " | ".join(_cell(render(st.get(k, ""), variables))
-                                                for k in ("show", "how", "expect_ext", "expect")) + " |")
+                ext = ext_expect(st)
+                ext = ext if ext == SAME_AS_BROWSER else f"**{ext}**"   # different behaviour stands out
+                lines.append("| " + " | ".join([_cell(render(st.get(k, ""), variables)) for k in ("show", "how", "expect")]
+                                                + [_cell(render(ext, variables))]) + " |")
         lines.append("")
     for key in order:
         steps = [st for st in cases[key].demo or [] if not st.get("section")]

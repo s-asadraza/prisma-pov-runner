@@ -82,6 +82,8 @@
   pre.log { background: var(--code); color: #d7dceb; font: 12px/1.5 var(--mono); padding: 14px; border-radius: 8px; min-height: 360px; max-height: 62vh; overflow: auto; white-space: pre-wrap; margin: 0; }
   .demo h3 { margin: 16px 0 6px; font-size: 15px; } .demo ol { margin: 0; padding-left: 20px; } .demo li { margin: 6px 0; }
   .demo .k { color: var(--muted); font-size: 12px; }
+  .vars .vdesc { font-family: var(--sans, system-ui, sans-serif); font-size: 12px; color: var(--ink); opacity: .8; margin: 3px 0 2px; line-height: 1.35; font-weight: 400; }
+  .demo-t td.ext-diff { color: #b93815; font-weight: 600; } .demo-t td.ext-same { color: var(--muted); }
   .demo-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
   .demo-t { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 8px; }
   .demo-t th, .demo-t td { border-bottom: 1px solid var(--line, #e3e6ea); padding: 6px 8px; text-align: left; vertical-align: top; }
@@ -841,16 +843,30 @@ function renderVars() {
   const defined = {}; packs().filter(p => sel.has(p.key)).forEach(p => Object.keys(p.variables).forEach(v => (defined[v] ||= []).push(p.key)));
   const ov = curOv(); const tv = S.plan.tenant_variables || {};
   defined.prefix = ["POV + last 3 of the TSG ID"];
-  const keys = ["prefix", ...Object.keys(defined).filter(k => k !== "prefix").sort()];
+  // group by the categories in packs/variables.yaml (in its order); anything not listed goes under "Other"
+  const info = S.meta.products[S.product].varinfo || { categories: [], common: {} };
+  const groups = [["General", ["prefix"]]], placed = new Set(["prefix"]), desc = { ...info.common };
+  for (const [cat, vars] of info.categories) {
+    Object.assign(desc, vars);
+    const ks = Object.keys(vars).filter(k => k in defined && !placed.has(k));
+    ks.forEach(k => placed.add(k));
+    const g = groups.find(x => x[0] === cat);
+    if (g) g[1].push(...ks); else if (ks.length) groups.push([cat, ks]);
+  }
+  const rest = Object.keys(defined).filter(k => !placed.has(k)).sort();
+  if (rest.length) groups.push(["Other", rest]);
   $("#cntVars").textContent = Object.keys(ov).length ? `${Object.keys(ov).length} changed` : "";
   let html = `<div class="small muted" style="margin-bottom:10px">Values are YAML/JSON (lists like <code>["a","b"]</code>, objects like <code>{users: {isAny: true}}</code>). Changes are saved for this tenant and kept across restarts and updates.</div>
-    <table class="vars"><thead><tr><th>Variable</th><th>Value</th><th style="width:120px"></th></tr></thead><tbody>`;
-  for (const k of keys) {
-    const v = S.plan.variables[k]; const txt = typeof v === "string" ? v : JSON.stringify(v);
-    const src = k in ov ? "changed here" : (k in tv ? "from tenants.yaml" : defined[k].join(", "));
-    html += `<tr class="${k in ov ? "changed" : ""}"><td>${esc(k)}<div class="src">${esc(src)}</div></td>
-      <td><textarea rows="${txt.length > 70 ? 3 : 1}" data-k="${esc(k)}" data-tip="YAML/JSON value. Lists: [&quot;a&quot;,&quot;b&quot;]. Objects: {key: value}. Applied when you leave the field.">${esc(txt)}</textarea></td>
-      <td>${k in ov ? `<button class="btn small" data-reset="${esc(k)}" data-tip="Go back to the value from the pack or tenants.yaml.">Reset</button>` : ""}</td></tr>`;
+    <table class="vars"><thead><tr><th style="width:34%">Variable</th><th>Value</th><th style="width:90px"></th></tr></thead><tbody>`;
+  for (const [cat, ks] of groups) {
+    html += `<tr class="sec-h"><td colspan="3">${esc(cat)}</td></tr>`;
+    for (const k of ks) {
+      const v = S.plan.variables[k]; const txt = typeof v === "string" ? v : JSON.stringify(v);
+      const src = k in ov ? "changed here" : (k in tv ? "from tenants.yaml" : defined[k].join(", "));
+      html += `<tr class="${k in ov ? "changed" : ""}"><td><b>${esc(k)}</b>${desc[k] ? `<div class="vdesc">${esc(desc[k])}</div>` : ""}<div class="src">${esc(src)}</div></td>
+        <td><textarea rows="${txt.length > 70 ? 3 : 1}" data-k="${esc(k)}" data-tip="YAML/JSON value. Lists: [&quot;a&quot;,&quot;b&quot;]. Objects: {key: value}. Applied when you leave the field.">${esc(txt)}</textarea></td>
+        <td>${k in ov ? `<button class="btn small" data-reset="${esc(k)}" data-tip="Go back to the value from the pack or tenants.yaml.">Reset</button>` : ""}</td></tr>`;
+    }
   }
   $("#pane-vars").innerHTML = html + "</tbody></table>";
   document.querySelectorAll("#pane-vars textarea").forEach(ta => ta.onchange = () => {
@@ -862,6 +878,9 @@ function renderVars() {
 }
 
 function fill(s) { return String(s ?? "").replace(/\$\{(\w+)\}/g, (_, k) => { const v = S.plan.variables[k]; return v === undefined ? _ : (Array.isArray(v) ? v.join(", ") : v); }); }
+
+const SAME_PB = "Same as Prisma Browser";
+function extText(d) { const v = String(d.expect_ext || "").trim(); return !v || v.toLowerCase() === "same" ? SAME_PB : v; }
 
 function secLabel(sec) {
   // "Generative AI - ${prefix}" / "Generative AI - POV137" -> "Generative AI"
@@ -893,8 +912,9 @@ function renderDemo() {
   const secs = order.filter(s => grouped[s]);
   S.demoTables = [];
   if (secs.length) S.demoTables.push({ title: "Prisma Browser tests",
-    columns: ["What", "How", "Expect (Prisma Extension)", "Expect (Prisma Browser)"],
-    rows: secs.flatMap(s => [{ section: s }, ...grouped[s].map(d => ({ cells: [d.show, d.how, d.expect_ext, d.expect].map(x => fill(x || "")) }))]) });
+    columns: ["What", "How", "Expect (Prisma Browser)", "Expect (Prisma Extension)"],
+    rows: secs.flatMap(s => [{ section: s }, ...grouped[s].map(d => { const e = extText(d);
+      return { cells: [d.show, d.how, d.expect, e].map(x => fill(x || "")), diff: e === SAME_PB ? [] : [3] }; })]) });
   for (const p of sel) { const st = p.demo.filter(d => !d.section); if (st.length) S.demoTables.push({ title: p.title,
     columns: ["What", "How", "Expect", "Where to look"], rows: st.map(d => ({ cells: [d.show, d.how, d.expect, d.where].map(x => fill(x || "")) })) }); }
   const bar = S.demoTables.length ? `<div class="demo-bar">
@@ -902,9 +922,9 @@ function renderDemo() {
       <button class="btn" onclick="demoExcel(this)" data-tip="Downloads the tables as an Excel file to send to the customer.">Download Excel</button>
       <button class="btn" onclick="demoPrint()" data-tip="Opens a clean printable page; choose Save as PDF in the print dialog.">Print / PDF</button>
       <span class="muted small" id="demoMsg"></span></div>` : "";
-  if (secs.length) html += `<h3>Prisma Browser tests</h3><table class="demo-t"><thead><tr><th>What</th><th>How</th><th>Expect (Prisma Extension)</th><th>Expect (Prisma Browser)</th></tr></thead><tbody>${
-    secs.map(s => `<tr class="sec-h"><td colspan="4">${esc(s)}</td></tr>` + grouped[s].map(d =>
-      `<tr><td><b>${esc(fill(d.show))}</b></td>${td(d.how)}${td(d.expect_ext)}${td(d.expect)}</tr>`).join("")).join("")}</tbody></table>`;
+  if (secs.length) html += `<h3>Prisma Browser tests</h3><table class="demo-t"><thead><tr><th>What</th><th>How</th><th>Expect (Prisma Browser)</th><th>Expect (Prisma Extension)</th></tr></thead><tbody>${
+    secs.map(s => `<tr class="sec-h"><td colspan="4">${esc(s)}</td></tr>` + grouped[s].map(d => { const e = extText(d);
+      return `<tr><td><b>${esc(fill(d.show))}</b></td>${td(d.how)}${td(d.expect)}<td class="${e === SAME_PB ? "ext-same" : "ext-diff"}">${esc(fill(e))}</td></tr>`; }).join("")).join("")}</tbody></table>`;
   for (const p of sel) {
     const steps = p.demo.filter(d => !d.section);
     if (!steps.length) continue;
@@ -925,7 +945,7 @@ function demoHtml() {
     `<h3 style="font:bold 14px Arial,sans-serif;margin:14px 0 6px">${esc(t.title)}</h3><table style="border-collapse:collapse;width:100%"><thead><tr>${
       t.columns.map(h => `<th style="${c};background:#1d2433;color:#fff">${esc(h)}</th>`).join("")}</tr></thead><tbody>${
       t.rows.map(r => r.section ? `<tr><td colspan="${t.columns.length}" style="${c};background:#fde1d8;color:#b93815;font-weight:bold">${esc(r.section)}</td></tr>`
-        : `<tr>${r.cells.map((x, i) => `<td style="${c}${i ? "" : ";font-weight:bold"}">${esc(x)}</td>`).join("")}</tr>`).join("")}</tbody></table>`).join("");
+        : `<tr>${r.cells.map((x, i) => `<td style="${c}${i ? "" : ";font-weight:bold"}${(r.diff || []).includes(i) ? ";color:#b93815;font-weight:bold" : ""}">${esc(x)}</td>`).join("")}</tr>`).join("")}</tbody></table>`).join("");
 }
 function demoText() {
   return demoTitle() + "\n\n" + S.demoTables.map(t => t.title + "\n" + t.columns.join("\t") + "\n" +

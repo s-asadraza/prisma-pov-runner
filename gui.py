@@ -392,6 +392,18 @@ def run_job(job_id: str, req: dict):
 
 
 # --------------------------------------------------------------------------- HTTP
+def variable_catalog(packs_dir: Path) -> dict:
+    """packs/variables.yaml for one product: {"categories": [[name, {var: desc}]...], "common": {var: desc}}."""
+    try:
+        cat = yaml.safe_load((packs_dir.parent / "variables.yaml").read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return {"categories": [], "common": {}}
+    prod = cat.get(packs_dir.name) or {}
+    return {"categories": [[name, {k: " ".join(str(v).split()) for k, v in (vs or {}).items()}]
+                           for name, vs in prod.items()],
+            "common": {k: " ".join(str(v).split()) for k, v in (cat.get("common") or {}).items()}}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "POVRunner/" + __version__
 
@@ -557,7 +569,8 @@ class Handler(BaseHTTPRequestHandler):
                          "can_change": (DATA_DIR / "auth.json").exists()},
                 "tenants_file": str(DEFAULT_CONFIG), "tenants": tenant_summary(),
                 "overrides": STATE.load()["overrides"],
-                "products": {k: {"name": p.name, "backend": p.backend, "packs": packs_meta(k)}
+                "products": {k: {"name": p.name, "backend": p.backend, "packs": packs_meta(k),
+                                 "varinfo": variable_catalog(p.packs_dir)}
                              for k, p in PRODUCTS.items()},
             })
         if u.path == "/api/job":

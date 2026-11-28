@@ -1,0 +1,201 @@
+# Variable catalog for the GUI's Variables tab: which category each variable is shown under, and what it does.
+# Keys under each product are categories, in display order. A variable not listed here is shown under "Other".
+# desc: what the variable is and what changing it does on the tenant.
+
+common:
+  prefix: >-
+    Suffix added to every object, rule and section name (for example PAB-Block-Site-POV137). Defaults to POV plus the
+    last 3 digits of the TSG ID. Changing it creates a new, separate set of objects; cleanup only removes names with
+    the current prefix.
+
+prisma-browser:
+  General:
+    pab_mode: >-
+      State of every rule the Runner creates: active (enforced), monitor (logged but not enforced - Access & Data rules
+      only) or disabled. Use monitor for a first look on real users without blocking anything.
+    pab_scope: >-
+      Users the rules apply to when no picker is used, as Prisma Browser JSON. The Users dropdown on the Policies tab
+      sets this for you; {users: {isAny: true}} means everyone who signs in to Prisma Browser.
+  Applications and sites under test:
+    sensitive_app_apps: >-
+      Catalog apps treated as the "sensitive app" (watermark, no copy, no print, no screenshot, masking, DevTools
+      block). Each entry is "App name (host, host)"; when the app is not in the catalog the hosts are used as URLs.
+    sensitive_app_urls: >-
+      Sites treated as the sensitive app, matched by URL including subdomains. Default dlptest.com has sample card
+      numbers and SSNs, which makes the DLP and masking tests visible. Every Sensitive App Protection rule targets these.
+    personal_storage_apps: >-
+      Personal cloud storage where document and archive uploads are blocked by file type (no DLP needed).
+      Add the customer's unsanctioned storage apps here.
+    personal_storage_urls: "Extra storage sites (by URL) for the same upload block."
+    file_transfer_apps: >-
+      File-transfer sites where uploads are inspected by the DLP profile: only files with sensitive data are blocked.
+    file_transfer_urls: "Extra file-transfer sites (by URL) for the same DLP upload check."
+    clipboard_dlp_apps: >-
+      Apps where copying text out is inspected by DLP: copied card numbers / SSNs are blocked, normal text is allowed.
+    clipboard_dlp_urls: >-
+      Sites for the DLP clipboard test. Default stripe.com because its test-card page shows unmasked card numbers.
+    social_media_apps: >-
+      Social media apps made read-only (no posting, login still works) with camera and microphone blocked.
+    social_media_urls: "Extra social media sites (by URL) for the same read-only rule."
+    genai_unsanctioned_apps: >-
+      GenAI apps that get the justification prompt, paste block and typing guard. Keep the customer's sanctioned AI
+      tool out of this list.
+    genai_unsanctioned_urls: "Extra GenAI sites (by URL) for the same controls."
+    blocked_site_urls: "Sites blocked outright with a custom block page - the simplest access-control demo."
+    header_test_urls: >-
+      Sites that get the custom HTTP header and user-agent tag. httpbin.org/headers echoes them back, so the change is
+      visible in the demo.
+    noscan_test_urls: >-
+      Sites in the one rule with malware scanning switched off (the contrast demo). Default is the EICAR site, so the
+      test file downloads there while it is stopped everywhere else.
+  Access and login control:
+    pab_block_categories: >-
+      URL categories blocked for every user, following Palo Alto Networks URL Filtering best practice (malware,
+      phishing, command-and-control, ransomware and so on). Removing a category lets those sites load.
+    pab_login_allowed_domains: >-
+      Email domains allowed to sign in on the sites in pab_login_restrict_urls. "cie" means the domains of the users
+      synced from Cloud Identity Engine, looked up at push time; add others as "@acme.com". Any other account,
+      for example a personal Gmail, is blocked.
+    pab_login_restrict_urls: "Sign-in pages where only those corporate domains may log in (Google and Microsoft by default)."
+    pab_redirect_urls: "Sites (matched by URL, subdomains included) that send the user to the sanctioned tool instead."
+    pab_redirect_url: "Where those sites redirect to - the customer's sanctioned AI tool, for example Copilot."
+    pab_corp_email_domains: >-
+      Corporate email domains, for example ["@acme.com"]. When set, only these accounts may log in to the sensitive app.
+      Empty = any account.
+    pab_block_location_ids: "Prisma Browser location IDs that cannot sign in (for example a country). Empty = no location block."
+    pab_prompt_device_group_ids: "Device group IDs (for example BYOD) that see a warning at sign-in instead of signing in silently."
+  Generative AI:
+    pab_genai_prompt_logging: >-
+      Collect the text of prompts sent to GenAI apps and show it on the Prisma Browser events. Turn off if the customer
+      does not want prompt content stored.
+    genai_prompt_minutes: >-
+      After a user gives a justification on a GenAI app, how many minutes until they are asked again.
+  Data protection (DLP):
+    pab_dlp: >-
+      DLP profile used by the content-inspecting rules (clipboard DLP, upload DLP, masking, typing guard).
+      Default is the <prefix>-profile the Runner creates (credit card or US SSN).
+    dlp_profile_create: >-
+      Create the <prefix>-profile DLP data profile (credit card or US SSN, block, non-file inspection on). It is shared
+      with Prisma Access and Endpoint DLP. If the DLP service refuses, the predefined Sensitive Content profile is used.
+    pab_dlp_data_snippet: "Store the matched data snippet on DLP events, so the event shows what was detected."
+    watermark_opacity: "Opacity of the watermark on the sensitive app, in percent. Higher is easier to see in a screen share."
+    pab_ui_selectors: >-
+      Page elements on the sensitive app to disable or hide, for example [{name: Export button, selector: "#export",
+      action: disable}]. Empty = none.
+    pab_contain_all_downloads: >-
+      true = files downloaded from ANY SaaS app open only inside Prisma Browser (not just from the sensitive app).
+      Stronger, but users notice it on every download.
+  Threat prevention and logging:
+    pab_threat_scanning: >-
+      Advanced WildFire file scanning and live-page scanning on every allow and prompt rule. Turning it off removes the
+      malware and phishing protection from all rules.
+    pab_scan_contrast: >-
+      Add the one rule with scanning off for the EICAR site, to show the difference in the demo. Turn off for a
+      production-like policy.
+    pab_evidence_type: >-
+      Evidence stored on every rule that blocks or warns: screenshots (default) or none. Screenshots make the events
+      easy to show, but they store page images.
+  Private access:
+    private_web_app_url: "Internal web app opened through Prisma Access without a VPN (host name or URL)."
+    private_web_app_cidrs: "Optional internal IP ranges of that app, for example [\"10.10.0.0/16\"]."
+    private_rdp_host: "Internal server for the in-browser RDP session."
+    private_rdp_port: "RDP port on that server (3389 by default)."
+    private_ssh_host: "Internal server for the in-browser SSH session."
+    private_ssh_port: "SSH port on that server (22 by default)."
+    private_route_to_prisma: "Send private-app traffic through Prisma Access. Needs a connector or IPsec tunnel to that network."
+  Browser security:
+    extension_risk_level: >-
+      Extensions at or above this risk are blocked: malicious, medium or high. Lower means stricter and blocks more
+      extensions.
+    extension_list: >-
+      Extension IDs always allowed, whatever their risk score (by default the Claude extension, so the Runner's
+      browser tests keep working).
+    max_devices_per_user: "How many devices one user can be signed in on at the same time; the next device is refused."
+    browser_lock_idle_minutes: "Minutes of inactivity before the browser locks and asks for the PIN."
+    session_max_duration: "Longest session before the user must sign in again (1hour to 30days, for example 12hours)."
+    session_inactivity_timeout: "Inactivity before the session ends and the user re-authenticates (for example 30min)."
+    webrtc_allowed_domains: "Sites that may still use WebRTC (calls) while it is blocked everywhere else. Keep the customer's meeting tools here."
+  Branding and experience:
+    customer_name: "Company name shown in the browser and on notices."
+    brand_color: "Brand colour of the browser frame (hex, for example #FA582D)."
+    home_url: "Home page and start page of the browser."
+    shortcuts: "Managed shortcuts on the new-tab page, for example [{name, url, pinned}]."
+    sidebar_apps: "Apps in the sidebar, for example Teams and Outlook opening in a side view."
+    welcome_title: "Title of the one-time welcome notice."
+    welcome_text: "Text of the welcome notice - say that work apps are monitored."
+
+prisma-access:
+  General:
+    internet_users: "Users or groups the internet security rules apply to. [\"any\"] = all mobile users."
+    zone_from: "Source zone of the rules. Prisma Access mobile users are usually in \"trust\"."
+    zone_to: "Destination zone of the rules."
+  Best-practice security profiles:
+    bp_spyware: >-
+      Anti-Spyware profile attached to the rules. "best-practice" is the predefined one; set another name to use the
+      customer's profile.
+    bp_vulnerability: "Vulnerability Protection profile attached to the rules (predefined best-practice by default)."
+    bp_wildfire_av: "WildFire and antivirus profile attached to the rules."
+    bp_file_blocking: "File Blocking profile attached to the rules."
+    bp_dns_security: "DNS Security profile attached to the rules."
+    bp_decryption: "Decryption profile used by the decryption rules."
+  URL filtering demo:
+    demo_blocked_urls: "Sites in the custom block list - the quick block-page demo."
+    demo_allowed_urls: "Sites in the custom allow list, always allowed."
+  Decryption:
+    decrypt_users: "Users whose traffic is decrypted. Start with a test group so production users are not affected."
+    no_decrypt_categories: "URL categories never decrypted (privacy: banking and health by default)."
+  Data protection (DLP):
+    dlp_profile_create: >-
+      Create the <prefix>-profile DLP data profile (credit card or US SSN, block, non-file inspection on), shared with
+      Prisma Browser and Endpoint DLP.
+    dlp_data_profiles: "DLP data profiles in the DLP profile group (<prefix>-profile by default)."
+    dlp_users: "Users the DLP rules apply to."
+    dlp_categories: "URL categories whose uploads are inspected by DLP (storage, web mail, blogs, AI and so on)."
+  Generative AI:
+    sanctioned_ai_apps: >-
+      App-IDs of the AI tools the customer allows (Copilot, Gemini and so on). Other GenAI apps are blocked; App-IDs
+      missing on the tenant are left out with a note.
+    genai_users: "Users the GenAI rules apply to."
+    genai_dlp: "Inspect what is sent to the sanctioned AI apps with DLP."
+    genai_data_profiles: "DLP data profiles used for the GenAI inspection."
+  Zero trust (private apps):
+    private_web_app_ip: "IP of the internal web app (CIDR, for example 10.10.10.10/32)."
+    private_ssh_app_ip: "IP of the internal SSH server (CIDR)."
+    ztna_web_users: "Users allowed to reach the internal web app."
+    ztna_admin_users: "Users allowed SSH to the internal server (admins)."
+    use_hip: "true = access also needs a HIP (device posture) match. GlobalProtect must collect HIP data."
+
+adem:
+  General:
+    adem_users: "Users or groups that get the ADEM rules."
+    adem_service_fqdns: "ADEM service addresses allowed through Prisma Access - leave as is unless Palo Alto changes them."
+  Tests:
+    adem_test_group: "User group the application tests are assigned to."
+    adem_test_targets: "SaaS apps the synthetic tests measure (Outlook, Teams, Salesforce and so on)."
+    adem_private_app_url: "Internal app the private-app test measures."
+  Best-practice security profiles:
+    bp_spyware: "Anti-Spyware profile on the ADEM rules."
+    bp_vulnerability: "Vulnerability Protection profile on the ADEM rules."
+    bp_wildfire_av: "WildFire and antivirus profile on the ADEM rules."
+    bp_dns_security: "DNS Security profile on the ADEM rules."
+  End-user notifications:
+    company_name: "Company name on the ADEM self-serve notifications."
+    helpdesk_contact: "Support contact shown on every ADEM and DLP notification."
+
+endpoint-dlp:
+  General:
+    edlp_users: "Users or groups the Endpoint DLP rules apply to."
+    edlp_platforms: "Operating systems the rules apply to (windows, macos)."
+  Data protection (DLP):
+    edlp_data_profile: "DLP profile the data-in-motion rules (USB, print, network share) use."
+    dlp_profile_create: >-
+      Create the <prefix>-profile DLP data profile (credit card or US SSN, block, non-file inspection on), shared with
+      Prisma Browser and Prisma Access.
+  USB control:
+    edlp_block_all_usb: "true = block every USB storage device, not only files with sensitive data."
+    edlp_usb_approved_groups: "Groups allowed to use any USB storage, for example [\"IT-Admins\"]."
+  End-user notifications:
+    company_name: "Company name on the coaching and block notifications."
+    helpdesk_contact: "Support contact shown on the notifications."
+    edlp_block_template: "Name of the block notification template."
+    edlp_alert_template: "Name of the coaching (alert) notification template."

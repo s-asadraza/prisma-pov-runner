@@ -335,11 +335,14 @@ def demo_workbook(title: str, tables: list[dict]) -> bytes:
                 cell.font, cell.fill = Font(name="Arial", bold=True, color="B93815"), sec_fill
             else:
                 ws.append(list(r.get("cells") or []))
-                for c in ws[ws.max_row]:
-                    c.font = Font(name="Arial", size=10)
+                diff = set(r.get("diff") or [])
+                for i, c in enumerate(ws[ws.max_row]):
+                    c.font = (Font(name="Arial", size=10, bold=True, color="B93815") if i in diff
+                              else Font(name="Arial", size=10))
                     c.alignment = Alignment(vertical="top", wrap_text=True)
                     c.border = Border(bottom=thin)
-                ws.cell(row=ws.max_row, column=1).font = Font(name="Arial", size=10, bold=True)
+                if 0 not in diff:
+                    ws.cell(row=ws.max_row, column=1).font = Font(name="Arial", size=10, bold=True)
         for i, w in enumerate(widths[:len(cols)], 1):
             ws.column_dimensions[chr(64 + i)].width = w
         ws.freeze_panes = "A4"
