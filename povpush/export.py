@@ -304,18 +304,23 @@ def export_xlsx(product_key, product_name, cases, order, variables, plan, path: 
 
 
 def _rich_cell(text):
-    """Demo text -> cell value: new lines kept, `commands` in a monospace font (rich text)."""
+    """Demo text -> cell value: new lines kept, `commands` in a monospace font, **notes** bold and amber."""
+    import re
     text = str(text or "")
-    if "`" not in text:
+    if "`" not in text and "**" not in text:
         return text
     from openpyxl.cell.rich_text import CellRichText, TextBlock
     from openpyxl.cell.text import InlineFont
-    parts, code = [], False
-    for chunk in text.split("`"):
-        if chunk:
-            parts.append(TextBlock(InlineFont(rFont="Consolas", sz=10, color="1D2433"), chunk) if code
-                         else TextBlock(InlineFont(rFont="Arial", sz=10), chunk))
-        code = not code
+    parts = []
+    for chunk in re.split(r"(`[^`]+`|\*\*[^*]+\*\*)", text):
+        if not chunk:
+            continue
+        if chunk.startswith("`"):
+            parts.append(TextBlock(InlineFont(rFont="Consolas", sz=10, color="1D2433"), chunk[1:-1]))
+        elif chunk.startswith("**"):
+            parts.append(TextBlock(InlineFont(rFont="Arial", sz=10, b=True, color="9A5B00"), chunk[2:-2]))
+        else:
+            parts.append(TextBlock(InlineFont(rFont="Arial", sz=10), chunk))
     return CellRichText(*parts)
 
 

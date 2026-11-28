@@ -83,6 +83,7 @@
   .demo h3 { margin: 16px 0 6px; font-size: 15px; } .demo ol { margin: 0; padding-left: 20px; } .demo li { margin: 6px 0; }
   .demo .k { color: var(--muted); font-size: 12px; }
   .vars .vdesc { font-family: var(--sans, system-ui, sans-serif); font-size: 12px; color: var(--ink); opacity: .8; margin: 3px 0 2px; line-height: 1.35; font-weight: 400; }
+  .demo-t span.note, .small span.note { background: #fff4d6; color: #7a4b00; border: 1px solid #f0c36d; border-radius: 3px; padding: 0 5px; font-weight: 600; }
   .demo-t code.cmd, .small code.cmd { font-family: var(--mono, Consolas, monospace); font-size: 12px; background: #eef1f5; border: 1px solid #d0d5dd; border-radius: 3px; padding: 1px 5px; color: #1d2433; white-space: nowrap; }
   .demo-t td.ext-diff { color: #b93815; font-weight: 600; } .demo-t td.ext-same { color: var(--muted); }
   .demo-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
@@ -968,8 +969,11 @@ function demoTitle() {
 }
 // demo text: a new line starts a new line in the cell, `text` is a command (shown highlighted)
 const CODE_INLINE = "font-family:Consolas,Menlo,monospace;background:#eef1f5;border:1px solid #d0d5dd;border-radius:3px;padding:0 4px;color:#1d2433";
+const NOTE_INLINE = "background:#fff4d6;color:#7a4b00;border:1px solid #f0c36d;border-radius:3px;padding:0 4px;font-weight:bold";
 function rich(text, codeStyle) {
+  // `command` -> highlighted command, **text** -> highlighted note (for example a wait time), new line -> new line
   return esc(String(text ?? "")).replace(/`([^`]+)`/g, (_, c) => codeStyle ? `<code style="${codeStyle}">${c}</code>` : `<code class="cmd">${c}</code>`)
+    .replace(/\*\*([^*]+)\*\*/g, (_, t) => codeStyle ? `<span style="${NOTE_INLINE}">${t}</span>` : `<span class="note">${t}</span>`)
     .replace(/\n/g, "<br>");
 }
 function demoHtml() {
@@ -982,7 +986,7 @@ function demoHtml() {
 }
 function demoText() {
   return demoTitle() + "\n\n" + S.demoTables.map(t => t.title + "\n" + t.columns.join("\t") + "\n" +
-    t.rows.map(r => r.section ? r.section : r.cells.map(x => x.replace(/`/g, "").replace(/\s+/g, " ")).join("\t")).join("\n")).join("\n\n");
+    t.rows.map(r => r.section ? r.section : r.cells.map(x => x.replace(/`|\*\*/g, "").replace(/\s+/g, " ")).join("\t")).join("\n")).join("\n\n");
 }
 async function demoCopy(btn) {
   const html = demoHtml(), text = demoText(), msg = $("#demoMsg");
