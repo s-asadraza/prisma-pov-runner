@@ -143,6 +143,11 @@
         <label class="f" for="tenant">POV tenant</label>
         <select id="tenant" data-tip="The POV tenant to work on. Saved tenants and tenants.yaml entries are listed; choose + Add a tenant to enter a new service account."></select>
         <div id="manual" style="display:none">
+          <div class="row" style="margin:2px 0 6px">
+            <button class="btn small" id="btnCsv" type="button" data-tip="Fill the client ID, secret and TSG from the CSV that Strata Cloud Manager offers when you create a service account (Identity &amp; Access → Service Accounts). The file is read in your browser; the secret is only stored when you click Save tenant.">Load service account CSV</button>
+            <input type="file" id="csvFile" accept=".csv,text/csv,.txt" style="display:none">
+            <span class="small muted" id="csvMsg"></span>
+          </div>
           <label class="f">Tenant name</label><input type="text" id="tname" autocomplete="off" placeholder="e.g. acme-pov" data-tip="A short name for this POV tenant. Needed to save it; letters, digits, dot, dash, underscore.">
           <label class="f">Client ID (service account)</label><input type="text" id="cid" autocomplete="off" placeholder="name@1234567890.iam.panserviceaccount.com" data-tip="Service-account client ID. The TSG ID is read from it (the number after @), so you don't need to enter it.">
           <div id="tsgNote" class="small muted" style="margin-top:4px"></div>
@@ -288,6 +293,8 @@ async function init() {
   $("#btnSaveTenant").onclick = saveTenant;
   $("#btnFolders").onclick = loadFolders;
   $("#optFolder").onchange = showPushTo;
+  $("#btnCsv").onclick = () => $("#csvFile").click();
+  $("#csvFile").onchange = e => { const f = e.target.files[0]; if (f) loadCsvFile(f); e.target.value = ""; };
   ["#cid", "#csecret"].forEach(id => $(id).addEventListener("change", () => { if (creds() && creds().client_secret && creds().tsg_id) { loadFolders(); if (SHOW_DLP_PICKER) loadDlp(); } refresh(); }));
   $("#btnDelTenant").onclick = deleteTenant;
   $("#cid").addEventListener("input", onClientId);
@@ -999,6 +1006,56 @@ function onClientId() {
   const cid = $("#cid").value.trim(); const tsg = tsgFromClientId(cid);
   $("#tsgBox").style.display = cid && !tsg ? "" : "none";
   $("#tsgNote").innerHTML = tsg ? `TSG <b>${esc(tsg)}</b> (from the client ID)` : (cid ? "This client ID has no TSG in it; enter the TSG ID below." : "");
+}
+
+// ---- service account CSV (as downloaded from SCM): header row + values, or "key,value" rows
+function parseCsv(text) {
+  const rows = [], re = /("([^"]|"")*"|[^,\r\n]*)(,|\r?\n|$)/g; let row = [], m;
+  text = text.replace(/^\uFEFF/, "");
+  while ((m = re.exec(text)) && m[0] !== "") {
+    let v = m[1]; if (v.startsWith('"')) v = v.slice(1, -1).replace(/""/g, '"');
+    row.push(v.trim());
+    if (m[3] !== ",") { if (row.some(x => x)) rows.push(row); row = []; }
+  }
+  if (row.some(x => x)) rows.push(row);
+  return rows;
+}
+function credsFromCsv(text) {
+  const rows = parseCsv(text), norm = x => String(x || "").toLowerCase().replace(/[^a-z]/g, "");
+  const pick = {};
+  const want = { client_id: ["clientid", "serviceaccountid", "clientidentifier"], client_secret: ["clientsecret", "secret", "password"],
+                 tsg_id: ["tsgid", "tsg", "tenantservicegroupid", "tenantservicegroup"], name: ["name", "serviceaccountname", "accountname"] };
+  const keyOf = h => Object.keys(want).find(k => want[k].includes(norm(h)));
+  const kv = rows.filter(r => keyOf(r[0])).length >= 2 && rows.every(r => r.filter(Boolean).length <= 2);
+  if (!kv && rows.length >= 2 && rows[0].some(keyOf)) {     // header row, then values
+    rows[0].forEach((h, i) => { const k = keyOf(h); if (k && rows[1][i] && !pick[k]) pick[k] = rows[1][i]; });
+  } else {                                                  // "Client ID,value" rows
+    rows.forEach(r => { const k = keyOf(r[0]); if (k && r[1] && !pick[k]) pick[k] = r[1]; });
+  }
+  if (!pick.client_id) {                                    // last resort: find the values by their shape
+    const cells = rows.flat();
+    pick.client_id = cells.find(c => /@\d+\.iam\.panserviceaccount\.com$/i.test(c)) || "";
+  }
+  return pick;
+}
+function loadCsvFile(file) {
+  const msg = $("#csvMsg"), r = new FileReader();
+  r.onload = () => {
+    const c = credsFromCsv(String(r.result || ""));
+    if (!c.client_id || !c.client_secret) { msg.textContent = "No client ID and secret found in that file."; return; }
+    $("#cid").value = c.client_id; $("#csecret").value = c.client_secret;
+    const tsg = tsgFromClientId(c.client_id) || String(c.tsg_id || "").replace(/\D/g, "");
+    if (!tsgFromClientId(c.client_id) && tsg) $("#tsg").value = tsg;
+    if (!$("#tname").value.trim()) {
+      const n = String(c.name || c.client_id.split("@")[0]).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
+      if (n) $("#tname").value = n;
+    }
+    onClientId();
+    ["#cid", "#csecret"].forEach(id => $(id).dispatchEvent(new Event("change")));
+    msg.textContent = `Loaded ${c.client_id}${tsg ? " (TSG " + tsg + ")" : ""} - click Save tenant to keep it.`;
+  };
+  r.onerror = () => { msg.textContent = "Could not read the file."; };
+  r.readAsText(file);
 }
 
 function creds() {

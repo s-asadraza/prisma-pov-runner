@@ -63,6 +63,9 @@ Under **Tenant**, choose **+ Add a tenant...**, enter a name, the service accoun
 then **Save tenant** and **Test connection**. The TSG ID is read from the Client ID. You can save several tenants and
 switch between them; each keeps its own settings.
 
+Instead of typing them, click **Load service account CSV** and pick the CSV that Strata Cloud Manager lets you download
+when you create the service account. It fills in the Client ID, Client Secret and TSG ID.
+
 ### 2. Pick the product
 
 Use the tabs at the top: **Prisma Access**, **Prisma Browser**, **ADEM**, **Endpoint DLP**.
