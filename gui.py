@@ -610,6 +610,20 @@ class Handler(BaseHTTPRequestHandler):
                                                    "body": p.body, "sel": sel[p.name]} for p in plan]})
             except (SystemExit, KeyError, ValueError) as e:
                 return self._send(400, {"error": str(e)})
+        if u.path == "/api/demo-xlsx":      # demo script tables -> Excel, to share with the customer
+            from povpush.export import demo_workbook
+            try:
+                data = demo_workbook(str(req.get("title") or "POV demo script"), req.get("tables") or [])
+            except Exception as e:  # noqa: BLE001
+                return self._send(400, {"error": f"Could not build the Excel file: {e}"})
+            fname = re.sub(r"[^A-Za-z0-9._-]+", "-", str(req.get("filename") or "pov-demo-script")) + ".xlsx"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if u.path == "/api/pab-identity":
             try:
                 return self._send(200, pab_identity(req))

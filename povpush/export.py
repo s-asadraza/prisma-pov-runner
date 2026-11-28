@@ -301,3 +301,48 @@ def export_xlsx(product_key, product_name, cases, order, variables, plan, path: 
     path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
     return path
+
+
+def demo_workbook(title: str, tables: list[dict]) -> bytes:
+    """Demo script tables -> .xlsx bytes, one sheet per table, policy-group rows shaded.
+    tables: [{"title": str, "columns": [str], "rows": [{"section": str} | {"cells": [str]}]}]"""
+    import io
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    thin = Side(style="thin", color="D0D5DD")
+    head_fill, sec_fill = PatternFill("solid", fgColor="1D2433"), PatternFill("solid", fgColor="FDE1D8")
+    widths = [30, 55, 50, 50]
+    for t in tables:
+        name = "".join(ch for ch in (t.get("title") or "Demo") if ch not in '[]:*?/\\')[:31] or "Demo"
+        ws = wb.create_sheet(name)
+        ws.append([title])
+        ws["A1"].font = Font(name="Arial", bold=True, size=13)
+        ws.append([])
+        cols = t.get("columns") or []
+        ws.append(cols)
+        for c in ws[3]:
+            c.font, c.fill = Font(name="Arial", bold=True, color="FFFFFF"), head_fill
+            c.alignment = Alignment(vertical="center", wrap_text=True)
+        for r in t.get("rows") or []:
+            if "section" in r:
+                ws.append([r["section"]])
+                row = ws.max_row
+                ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=max(1, len(cols)))
+                cell = ws.cell(row=row, column=1)
+                cell.font, cell.fill = Font(name="Arial", bold=True, color="B93815"), sec_fill
+            else:
+                ws.append(list(r.get("cells") or []))
+                for c in ws[ws.max_row]:
+                    c.font = Font(name="Arial", size=10)
+                    c.alignment = Alignment(vertical="top", wrap_text=True)
+                    c.border = Border(bottom=thin)
+                ws.cell(row=ws.max_row, column=1).font = Font(name="Arial", size=10, bold=True)
+        for i, w in enumerate(widths[:len(cols)], 1):
+            ws.column_dimensions[chr(64 + i)].width = w
+        ws.freeze_panes = "A4"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

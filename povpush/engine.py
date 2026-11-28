@@ -1303,6 +1303,68 @@ class Runner:
 
 
 # --------------------------------------------------------------------------- run report
+def _cell(text) -> str:
+    return str(text or "").replace("|", "/").replace("\n", " ")
+
+
+def demo_sections(order: list[str], cases: dict[str, UseCase], variables: dict) -> list[str]:
+    """Policy-group names in the order their rules appear in the packs (prefix suffix removed)."""
+    seen: list[str] = []
+    for key in order:
+        for o in cases[key].objects or []:
+            sec = section_label(o.get("section"), variables)
+            if sec and sec not in seen:
+                seen.append(sec)
+    return seen
+
+
+def section_label(sec, variables: dict) -> str:
+    """'Generative AI - ${prefix}' -> 'Generative AI'."""
+    if not sec:
+        return ""
+    txt = render(str(sec), variables)
+    suffix = " - " + str(variables.get("prefix", ""))
+    return txt[: -len(suffix)] if variables.get("prefix") and txt.endswith(suffix) else txt.split(" - ${")[0]
+
+
+def demo_script_lines(order: list[str], cases: dict[str, UseCase], variables: dict) -> list[str]:
+    """Demo script as tables. Steps with a section (Prisma Browser) go in one table grouped by policy group,
+    with what to expect in Prisma Browser and in the Prisma Browser Extension; other packs get a table each."""
+    lines: list[str] = []
+    prereq = [(cases[k].title, cases[k].prerequisites) for k in order if cases[k].prerequisites and cases[k].demo]
+    if prereq:
+        lines += ["### Before the demo", ""]
+        for title, items in prereq:
+            lines += [f"- **{title}**"] + [f"  - {render(x, variables)}" for x in items]
+        lines.append("")
+    grouped: dict[str, list[dict]] = {}
+    for key in order:
+        for st in cases[key].demo or []:
+            if st.get("section"):
+                grouped.setdefault(section_label(st["section"], variables), []).append(st)
+    if grouped:
+        secs = [x for x in demo_sections(order, cases, variables) if x in grouped] + \
+               [x for x in grouped if x not in demo_sections(order, cases, variables)]
+        lines += ["### Prisma Browser tests", "",
+                  "| What | How | Expect (Prisma Extension) | Expect (Prisma Browser) |", "|---|---|---|---|"]
+        for sec in secs:
+            lines.append(f"| **{_cell(sec)}** | | | |")
+            for st in grouped[sec]:
+                lines.append("| " + " | ".join(_cell(render(st.get(k, ""), variables))
+                                                for k in ("show", "how", "expect_ext", "expect")) + " |")
+        lines.append("")
+    for key in order:
+        steps = [st for st in cases[key].demo or [] if not st.get("section")]
+        if not steps:
+            continue
+        lines += [f"### {cases[key].title}", "", "| What | How | Expect | Where to look |", "|---|---|---|---|"]
+        for st in steps:
+            lines.append("| " + " | ".join(_cell(render(st.get(k, ""), variables))
+                                            for k in ("show", "how", "expect", "where")) + " |")
+        lines.append("")
+    return lines
+
+
 def write_report(path: Path, tenant: str, folder: str, order: list[str], cases: dict[str, UseCase],
                  variables: dict, results: list[Result], warnings: list[str], push_info: str) -> Path:
     ts = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -1313,23 +1375,7 @@ def write_report(path: Path, tenant: str, folder: str, order: list[str], cases: 
     lines += ["## Objects", "", "| Use case | Kind | Name | Result | Detail |", "|---|---|---|---|---|"]
     for r in results:
         lines.append(f"| {r.usecase} | {r.kind} | {r.name} | {r.action} | {r.detail.replace('|', '/')} |")
-    lines += ["", "## Demo script", ""]
-    for key in order:
-        uc = cases[key]
-        if not uc.demo:
-            continue
-        lines += [f"### {uc.title}", ""]
-        if uc.prerequisites:
-            lines += ["Prerequisites:", ""] + [f"- {render(x, variables)}" for x in uc.prerequisites] + [""]
-        for i, step in enumerate(uc.demo, 1):
-            lines.append(f"{i}. **{render(step.get('show', ''), variables)}**")
-            if step.get("how"):
-                lines.append(f"   - How: {render(step['how'], variables)}")
-            if step.get("expect"):
-                lines.append(f"   - Expect: {render(step['expect'], variables)}")
-            if step.get("where"):
-                lines.append(f"   - Where to look: {render(step['where'], variables)}")
-        lines.append("")
+    lines += ["", "## Demo script", ""] + demo_script_lines(order, cases, variables)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines))
     path.with_suffix(".json").write_text(json.dumps([r.__dict__ for r in results], indent=2))

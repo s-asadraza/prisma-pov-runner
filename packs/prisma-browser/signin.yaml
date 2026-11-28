@@ -44,9 +44,14 @@ objects:
       action: allow
 
 demo:
-  - show: Users in scope can sign in to Prisma Browser
-    how: Install Prisma Browser on a test laptop and sign in with a POV user
-    expect: Sign-in succeeds; event in Prisma Browser > Events
-  - show: Location / device based sign-in control (if IDs supplied)
-    how: Sign in from a blocked location (VPN exit) or from a BYOD device group
-    expect: Sign-in blocked or the user sees a warning prompt
+  # section = the policy group it tests; expect = in Prisma Browser; expect_ext = in the Prisma Browser Extension
+  - section: "Sign-in Access"
+    show: "Users in scope can sign in"
+    how: "Install Prisma Browser on a test laptop and sign in with a POV user"
+    expect: "Sign-in succeeds; event in Prisma Browser > Events"
+    expect_ext: "The extension signs in from the user's last IdP login; this rule controls who may sign in"
+  - section: "Sign-in Access"
+    show: "Location / device based sign-in control (if IDs supplied)"
+    how: "Sign in from a blocked location (VPN exit) or from a BYOD device group"
+    expect: "Sign-in blocked or the user sees a warning prompt"
+    expect_ext: "Expected the same (not confirmed in the docs)"

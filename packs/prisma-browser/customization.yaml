@@ -85,18 +85,29 @@ objects:
         searchEngineContentFiltering: {action: enable, engines: [{name: Google}, {name: Bing}, {name: YouTube}]}
 
 demo:
-  - show: Branded browser
-    how: Launch Prisma Browser
-    expect: Company name and brand colour; welcome notice shown once
-  - show: Managed start experience
-    how: Restart the browser; open a new tab
-    expect: Home page ${home_url} opens; managed shortcuts appear (pinned ones first)
-  - show: Sidebar work apps
-    how: Open the sidebar
-    expect: Teams and Outlook open in a side view
-  - show: Safe search enforced
-    how: Search Google/Bing for an explicit term; open YouTube
-    expect: SafeSearch locked on; YouTube restricted mode
-  - show: Admin messages
-    how: Open the browser's message centre
-    expect: The POV admin message is listed
+  # section = the policy group it tests; expect = in Prisma Browser; expect_ext = in the Prisma Browser Extension
+  - section: "Branding & Experience"
+    show: "Branded browser"
+    how: "Launch Prisma Browser"
+    expect: "Company name and brand colour; welcome notice shown once"
+    expect_ext: "Not applicable - the extension cannot change the browser itself (Prisma Browser only)"
+  - section: "Branding & Experience"
+    show: "Managed start experience"
+    how: "Restart the browser; open a new tab"
+    expect: "Home page ${home_url} opens; managed shortcuts appear (pinned ones first)"
+    expect_ext: "Not applicable - the extension cannot change the browser itself (Prisma Browser only)"
+  - section: "Branding & Experience"
+    show: "Sidebar work apps"
+    how: "Open the sidebar"
+    expect: "Teams and Outlook open in a side view"
+    expect_ext: "Not applicable - the extension cannot change the browser itself (Prisma Browser only)"
+  - section: "Branding & Experience"
+    show: "Admin messages"
+    how: "Open the browser's message centre"
+    expect: "The POV admin message is listed"
+    expect_ext: "Not applicable - the extension cannot change the browser itself (Prisma Browser only)"
+  - section: "Content Filtering"
+    show: "Safe search enforced"
+    how: "Search Google / Bing for an explicit term; open YouTube"
+    expect: "SafeSearch locked on; YouTube restricted mode"
+    expect_ext: "No support - Prisma Browser only (not confirmed in the docs)"

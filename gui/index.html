@@ -82,6 +82,11 @@
   pre.log { background: var(--code); color: #d7dceb; font: 12px/1.5 var(--mono); padding: 14px; border-radius: 8px; min-height: 360px; max-height: 62vh; overflow: auto; white-space: pre-wrap; margin: 0; }
   .demo h3 { margin: 16px 0 6px; font-size: 15px; } .demo ol { margin: 0; padding-left: 20px; } .demo li { margin: 6px 0; }
   .demo .k { color: var(--muted); font-size: 12px; }
+  .demo-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .demo-t { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 8px; }
+  .demo-t th, .demo-t td { border-bottom: 1px solid var(--line, #e3e6ea); padding: 6px 8px; text-align: left; vertical-align: top; }
+  .demo-t th { position: sticky; top: 0; background: var(--panel, #fff); font-size: 12px; color: var(--muted); }
+  .demo-t th:nth-child(1) { width: 18%; } .demo-t th:nth-child(2) { width: 30%; }
 
   .actionbar { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid var(--line); display: flex; gap: 10px; align-items: center; padding: 12px 20px; z-index: 4; box-shadow: 0 -4px 16px rgba(20,26,38,.05); }
   .actionbar .opts { display: flex; gap: 14px; align-items: center; margin-left: 8px; font-size: 13px; }
@@ -858,23 +863,111 @@ function renderVars() {
 
 function fill(s) { return String(s ?? "").replace(/\$\{(\w+)\}/g, (_, k) => { const v = S.plan.variables[k]; return v === undefined ? _ : (Array.isArray(v) ? v.join(", ") : v); }); }
 
+function secLabel(sec) {
+  // "Generative AI - ${prefix}" / "Generative AI - POV137" -> "Generative AI"
+  const t = fill(sec || ""), pre = S.plan.variables.prefix;
+  return pre && t.endsWith(" - " + pre) ? t.slice(0, -(" - " + pre).length) : t.split(" - ${")[0];
+}
+
 function renderDemo() {
+  // Prisma Browser steps carry a section (policy group): one table grouped like the policies, with what to
+  // expect in Prisma Browser and in the Prisma Browser Extension. Other packs keep a table each.
   const byKey = Object.fromEntries(packs().map(p => [p.key, p]));
+  const sel = S.plan.order.map(k => byKey[k]).filter(Boolean);
   let html = "";
-  for (const k of S.plan.order) {
-    const p = byKey[k]; const cl = p.checklist || [];
-    if (!p.demo.length && !p.prerequisites.length && !cl.length) continue;
-    html += `<h3>${esc(p.title)}</h3>`;
-    if (cl.length) html += `<div class="small" style="margin-bottom:6px"><b>Configure in SCM</b> <span class="muted">(no public API - enter these by hand, in order)</span><ol>${cl.map(c => `<li><b>${esc(fill(c.title))}</b>
+  for (const p of sel) {
+    const cl = p.checklist || [];
+    if (!cl.length) continue;
+    html += `<h3>${esc(p.title)}</h3><div class="small" style="margin-bottom:6px"><b>Configure in SCM</b> <span class="muted">(no public API - enter these by hand, in order)</span><ol>${cl.map(c => `<li><b>${esc(fill(c.title))}</b>
       ${c.where ? `<div><span class="k">Where:</span> ${esc(fill(c.where))}</div>` : ""}
       ${(c.settings || []).length ? `<ul>${c.settings.map(x => `<li>${esc(fill(x))}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ol></div>`;
-    if (p.prerequisites.length) html += `<div class="small" style="margin-bottom:6px"><b>Before the demo:</b><ul>${p.prerequisites.map(x => `<li>${esc(fill(x))}</li>`).join("")}</ul></div>`;
-    if (p.demo.length) html += `<ol>${p.demo.map(d => `<li><b>${esc(fill(d.show))}</b>
-      ${d.how ? `<div><span class="k">How:</span> ${esc(fill(d.how))}</div>` : ""}
-      ${d.expect ? `<div><span class="k">Expect:</span> ${esc(fill(d.expect))}</div>` : ""}
-      ${d.where ? `<div><span class="k">Where:</span> ${esc(fill(d.where))}</div>` : ""}</li>`).join("")}</ol>`;
   }
-  $("#pane-demo").innerHTML = html || `<div class="empty">No demo steps for these packs.</div>`;
+  const pre = sel.filter(p => p.prerequisites.length && p.demo.length);
+  if (pre.length) html += `<h3>Before the demo</h3><div class="small"><ul>${pre.map(p => `<li><b>${esc(p.title)}</b><ul>${p.prerequisites.map(x => `<li>${esc(fill(x))}</li>`).join("")}</ul></li>`).join("")}</ul></div>`;
+  const grouped = {}, order = [];
+  for (const it of (S.plan.items || [])) { const s = secLabel(it.section); if (s && !order.includes(s)) order.push(s); }
+  for (const p of sel) for (const d of p.demo) if (d.section) {
+    const s = secLabel(d.section); (grouped[s] = grouped[s] || []).push(d); if (!order.includes(s)) order.push(s);
+  }
+  const td = x => `<td>${esc(fill(x || ""))}</td>`;
+  const secs = order.filter(s => grouped[s]);
+  S.demoTables = [];
+  if (secs.length) S.demoTables.push({ title: "Prisma Browser tests",
+    columns: ["What", "How", "Expect (Prisma Extension)", "Expect (Prisma Browser)"],
+    rows: secs.flatMap(s => [{ section: s }, ...grouped[s].map(d => ({ cells: [d.show, d.how, d.expect_ext, d.expect].map(x => fill(x || "")) }))]) });
+  for (const p of sel) { const st = p.demo.filter(d => !d.section); if (st.length) S.demoTables.push({ title: p.title,
+    columns: ["What", "How", "Expect", "Where to look"], rows: st.map(d => ({ cells: [d.show, d.how, d.expect, d.where].map(x => fill(x || "")) })) }); }
+  const bar = S.demoTables.length ? `<div class="demo-bar">
+      <button class="btn" onclick="demoCopy(this)" data-tip="Copies the tables with formatting: paste into an email, Word, Teams or Excel.">Copy table</button>
+      <button class="btn" onclick="demoExcel(this)" data-tip="Downloads the tables as an Excel file to send to the customer.">Download Excel</button>
+      <button class="btn" onclick="demoPrint()" data-tip="Opens a clean printable page; choose Save as PDF in the print dialog.">Print / PDF</button>
+      <span class="muted small" id="demoMsg"></span></div>` : "";
+  if (secs.length) html += `<h3>Prisma Browser tests</h3><table class="demo-t"><thead><tr><th>What</th><th>How</th><th>Expect (Prisma Extension)</th><th>Expect (Prisma Browser)</th></tr></thead><tbody>${
+    secs.map(s => `<tr class="sec-h"><td colspan="4">${esc(s)}</td></tr>` + grouped[s].map(d =>
+      `<tr><td><b>${esc(fill(d.show))}</b></td>${td(d.how)}${td(d.expect_ext)}${td(d.expect)}</tr>`).join("")).join("")}</tbody></table>`;
+  for (const p of sel) {
+    const steps = p.demo.filter(d => !d.section);
+    if (!steps.length) continue;
+    html += `<h3>${esc(p.title)}</h3><table class="demo-t"><thead><tr><th>What</th><th>How</th><th>Expect</th><th>Where to look</th></tr></thead><tbody>${
+      steps.map(d => `<tr><td><b>${esc(fill(d.show))}</b></td>${td(d.how)}${td(d.expect)}${td(d.where)}</tr>`).join("")}</tbody></table>`;
+  }
+  $("#pane-demo").innerHTML = html ? bar + html : `<div class="empty">No demo steps for these packs.</div>`;
+}
+
+// ---- share the demo script: copy (rich HTML + plain text), Excel, print / PDF
+function demoTitle() {
+  const t = ($("#tenant") && $("#tenant").value) || "";
+  return "POV demo script" + (S.plan?.variables?.prefix ? " - " + S.plan.variables.prefix : "") + (t ? " - " + t : "");
+}
+function demoHtml() {
+  const c = "border:1px solid #d0d5dd;padding:6px 8px;vertical-align:top;font:13px Arial,sans-serif;text-align:left";
+  return `<h2 style="font:bold 16px Arial,sans-serif">${esc(demoTitle())}</h2>` + S.demoTables.map(t =>
+    `<h3 style="font:bold 14px Arial,sans-serif;margin:14px 0 6px">${esc(t.title)}</h3><table style="border-collapse:collapse;width:100%"><thead><tr>${
+      t.columns.map(h => `<th style="${c};background:#1d2433;color:#fff">${esc(h)}</th>`).join("")}</tr></thead><tbody>${
+      t.rows.map(r => r.section ? `<tr><td colspan="${t.columns.length}" style="${c};background:#fde1d8;color:#b93815;font-weight:bold">${esc(r.section)}</td></tr>`
+        : `<tr>${r.cells.map((x, i) => `<td style="${c}${i ? "" : ";font-weight:bold"}">${esc(x)}</td>`).join("")}</tr>`).join("")}</tbody></table>`).join("");
+}
+function demoText() {
+  return demoTitle() + "\n\n" + S.demoTables.map(t => t.title + "\n" + t.columns.join("\t") + "\n" +
+    t.rows.map(r => r.section ? r.section : r.cells.map(x => x.replace(/\s+/g, " ")).join("\t")).join("\n")).join("\n\n");
+}
+async function demoCopy(btn) {
+  const html = demoHtml(), text = demoText(), msg = $("#demoMsg");
+  try {
+    if (navigator.clipboard && window.ClipboardItem && window.isSecureContext) {
+      await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }),
+                                                            "text/plain": new Blob([text], { type: "text/plain" }) })]);
+    } else {          // plain http: copy a hidden rendered copy so the formatting comes along
+      const d = document.createElement("div");
+      d.contentEditable = "true"; d.style.cssText = "position:fixed;left:-9999px;top:0"; d.innerHTML = html;
+      document.body.appendChild(d);
+      const r = document.createRange(); r.selectNodeContents(d);
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      const ok = document.execCommand("copy"); sel.removeAllRanges(); d.remove();
+      if (!ok) throw new Error("copy refused");
+    }
+    msg.textContent = "Copied - paste into an email, Word, Teams or Excel.";
+  } catch (e) { msg.textContent = "Copy failed (" + e.message + ") - use Download Excel instead."; }
+  setTimeout(() => { if (msg.textContent.startsWith("Copied")) msg.textContent = ""; }, 4000);
+}
+async function demoExcel(btn) {
+  const msg = $("#demoMsg"); btn.disabled = true; msg.textContent = "Building the Excel file...";
+  try {
+    const name = demoTitle().replace(/[^A-Za-z0-9._-]+/g, "-");
+    const r = await fetch("/api/demo-xlsx", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: demoTitle(), filename: name, tables: S.demoTables }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = name + ".xlsx";
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    msg.textContent = "";
+  } catch (e) { msg.textContent = "Excel export failed: " + e.message; }
+  btn.disabled = false;
+}
+function demoPrint() {
+  const w = window.open("", "_blank");
+  if (!w) { $("#demoMsg").textContent = "Allow pop-ups for this page to print."; return; }
+  w.document.write(`<!DOCTYPE html><html><head><title>${esc(demoTitle())}</title><style>@page{size:landscape;margin:12mm} tr{page-break-inside:avoid}</style></head><body>${demoHtml()}</body></html>`);
+  w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
 }
 
 // ------------------------------------------------------------------ run
