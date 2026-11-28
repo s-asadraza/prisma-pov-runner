@@ -182,7 +182,7 @@ font:14px/1.45 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#1d2433}
 .card{width:min(380px,92vw);background:#fff;border:1px solid #e3e6ec;border-radius:12px;padding:28px 28px 24px;
 box-shadow:0 8px 30px rgba(20,26,38,.06)}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px}
-.dot{width:12px;height:12px;border-radius:50%;background:#fa582d}
+.logo{width:34px;height:34px;display:block}
 .tag{color:#667085;margin:4px 0 18px}
 label{display:block;font-size:12px;color:#667085;margin:12px 0 4px}
 input{width:100%;padding:10px 11px;border:1px solid #d6dae1;border-radius:8px;font:inherit}
@@ -206,9 +206,9 @@ MESSAGES = {
 
 def _page(title: str, body: str) -> bytes:
     return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='robots' content='noindex'>"
-            f"<meta name='viewport' content='width=device-width, initial-scale=1'><link rel='icon' href='data:,'>"
+            f"<meta name='viewport' content='width=device-width, initial-scale=1'><link rel='icon' type='image/svg+xml' href='/logo.svg'>"
             f"<title>{html.escape(title)}</title><style>{_CSS}</style></head><body><div class='card'>"
-            f"<div class='brand'><span class='dot'></span>Prisma SASE POV Runner</div>{body}<p class='muted' style='margin-top:18px;font-size:12px'>Support &amp; feedback: <a href='mailto:asraza@paloaltonetworks.com'>asraza@paloaltonetworks.com</a></p></div></body></html>").encode()
+            f"<div class='brand'><img class='logo' src='/logo.svg' alt=''>Prisma SASE POV Runner</div>{body}<p class='muted' style='margin-top:18px;font-size:12px'>Support &amp; feedback: <a href='mailto:asraza@paloaltonetworks.com'>asraza@paloaltonetworks.com</a></p></div></body></html>").encode()
 
 
 def _msg(code: str | None, extra: str = "") -> str:

@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="apple-touch-icon" href="/logo.svg">
 <title>Prisma SASE POV Runner</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
@@ -16,12 +17,15 @@
   body { margin: 0; font: 14px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); background: var(--bg); }
   header { background: var(--nav); color: #fff; display: flex; align-items: center; gap: 24px; padding: 0 20px; height: 56px; position: sticky; top: 0; z-index: 5; }
   header .brand { font-weight: 700; letter-spacing: .2px; display: flex; align-items: center; gap: 10px; }
-  header .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+  header .brand .logo { width: 28px; height: 28px; display: block; }
   .seg { display: flex; background: #232b3b; border-radius: 8px; padding: 3px; }
   .seg button { background: none; border: 0; color: #b9c0cf; padding: 7px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; }
   .seg button.on { background: var(--accent); color: #fff; }
   header .spacer { flex: 1; }
   header .ver { color: #8a93a6; font-size: 12px; }
+  header .upd { background: #fa582d; color: #fff; border: 0; border-radius: 12px; padding: 3px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .chg h4 { margin: 10px 0 4px; font-size: 13px; } .chg ul { margin: 0 0 6px 18px; padding: 0; } .chg li { margin: 2px 0; }
+  .chg ol li { margin: 4px 0; }
 
   main { display: grid; grid-template-columns: 380px 1fr; gap: 16px; padding: 16px 20px 96px; max-width: 1600px; margin: 0 auto; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -121,7 +125,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><span class="dot"></span>Prisma SASE POV Runner</div>
+  <div class="brand"><img class="logo" src="/logo.svg" alt="">Prisma SASE POV Runner</div>
   <div class="seg" id="productSeg">
     <button data-p="browser" class="on" data-tip="Work with Prisma Browser policy: sign-in, access &amp; data, browser security and customization rulebases.">Prisma Browser</button>
     <button data-p="access" data-tip="Work with Prisma Access policy in Strata Cloud Manager: security, decryption, DLP, GenAI and ZTNA rules.">Prisma Access</button>
@@ -134,7 +138,8 @@
     <a href="/logout" style="color:#b9c0cf" data-tip="End this session. A running job keeps running on the server.">Sign out</a>
   </span>
   <span class="ver" data-tip="Questions, problems or ideas for the POV Runner? Email the author.">Support &amp; feedback: <a href="mailto:asraza@paloaltonetworks.com?subject=Prisma%20SASE%20POV%20Runner" style="color:#e8ebf2">asraza@paloaltonetworks.com</a></span>
-  <span class="ver" id="ver"></span>
+  <span class="ver" id="ver" style="cursor:pointer" data-tip="Click to check for a newer version of the POV Runner."></span>
+  <button class="upd" id="updBadge" style="display:none" data-tip="A newer version is available. Click to see what changed and how to update.">Update available</button>
 </header>
 
 <main>
@@ -283,6 +288,9 @@ async function init() {
     S.excl[p] = new Set(store.get("pov.excl." + p, []));
   }
   $("#ver").textContent = "v" + S.meta.version;
+  $("#ver").onclick = () => checkUpdates(true, true);
+  $("#updBadge").onclick = () => showUpdates(S.update);
+  checkUpdates(false, false);
   if (S.meta.auth && S.meta.auth.enabled && S.meta.auth.user) {
     $("#who").textContent = S.meta.auth.user; $("#userbox").style.display = "";
     if (!S.meta.auth.can_change) $("#chpw").style.display = "none";
@@ -1173,6 +1181,31 @@ async function poll() {
   if (S.job.cmd === "test") { const p = $("#connPill"); p.className = "pill " + (j.status === "done" ? "ok" : "bad"); p.textContent = j.status === "done" ? "connected" : "failed"; }
   if (j.file) { const a = $("#jobFile"); a.href = "/api/file?path=" + encodeURIComponent(j.file); a.textContent = j.file.endsWith(".xlsx") ? "Download Excel" : "Download report + demo script"; a.style.display = ""; }
   updateButtons();
+}
+
+// ---- update check: GET /api/update compares this version with CHANGELOG.md on GitHub
+async function checkUpdates(force, show) {
+  try {
+    S.update = await api("/api/update" + (force ? "?force=1" : ""));
+    const u = S.update;
+    $("#updBadge").style.display = u.newer ? "" : "none";
+    if (u.newer) $("#updBadge").textContent = `Update available: v${u.latest}`;
+    if (show) showUpdates(u);
+  } catch (e) { if (show) showDialog("Update check", `<p>${esc(e.message)}</p>`, [["OK", null]]); }
+}
+function showUpdates(u) {
+  if (!u) return;
+  if (u.disabled) return showDialog("Update check", "<p>The update check is turned off on this server (POV_UPDATE_CHECK=0).</p>", [["OK", null]]);
+  if (u.error) return showDialog("Update check", `<p>You are on <b>v${esc(u.current)}</b>. ${esc(u.error)}</p>`, [["OK", null]]);
+  if (!u.newer) return showDialog("You are up to date", `<p>v${esc(u.current)} is the latest version (checked ${esc(u.checked_at || "")}).</p>`, [["OK", null]]);
+  const steps = k => `<ol>${(u.how_to[k] || []).map(s => `<li>${rich(s)}</li>`).join("")}</ol>`;
+  showDialog(`Update available: v${esc(u.latest)}`,
+    `<div class="chg"><p>You are on <b>v${esc(u.current)}</b>. What changed since then:</p>
+      ${u.changes.map(v => `<h4>v${esc(v.version)}${v.date ? ` <span class="muted small">${esc(v.date)}</span>` : ""}</h4><ul>${v.changes.map(c => `<li>${esc(c)}</li>`).join("")}</ul>`).join("")}
+      <h4>How to update</h4>
+      <p class="small"><b>If you run the published image</b> (docker-compose.yml only):</p>${steps("image")}
+      <p class="small"><b>If you build from the source code</b> (git checkout):</p>${steps("source")}
+     </div>`, [["Close", null]]);
 }
 
 function showDialog(title, body, buttons) {

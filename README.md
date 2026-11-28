@@ -40,9 +40,17 @@ That's it. Tenants, sign-in and settings are kept in the `data` folder, run repo
 
 **Update to the latest version**
 
+The GUI checks for a newer version once an hour. When there is one, an **Update available** button appears at the top
+right; it lists what changed (from [CHANGELOG.md](CHANGELOG.md)) and the steps. Click the version number to check now.
+
 ```bash
-docker compose pull && docker compose up -d
+docker compose pull && docker compose up -d          # published image
+git pull && docker compose up -d --build             # built from the source code
 ```
+
+While the repository is private, the check needs a read-only GitHub token: create a fine-grained token with
+**Contents: Read-only** on this repository only, and add it to `.env` next to `docker-compose.yml`:
+`POV_UPDATE_TOKEN=github_pat_...` (then `docker compose up -d`). `POV_UPDATE_CHECK=0` turns the check off.
 
 **Open it to other machines** (for example a lab server): in `docker-compose.yml` change `"127.0.0.1:8765:8765"` to
 `"8765:8765"`, run `docker compose up -d`, and browse to `http://<server-ip>:8765`. Anyone who signs in can push

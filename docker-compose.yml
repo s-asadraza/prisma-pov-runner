@@ -14,7 +14,8 @@ services:
     ports:
       - "127.0.0.1:8765:8765"
     env_file:
-      - path: .env              # secrets referenced by tenants.yaml (client_secret_env), POV_GUI_PASSWORD
+      - path: .env              # secrets referenced by tenants.yaml (client_secret_env), POV_GUI_PASSWORD,
+                                #   POV_UPDATE_TOKEN (read-only GitHub token for the update check while the repo is private)
         required: false
     volumes:
       - ./config:/app/config:ro   # put tenants.yaml here

@@ -1,0 +1,127 @@
+# Changelog
+
+What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
+
+## 2.22.0 (2026-11-29)
+- New logo, shown in the browser tab and on the main and sign-in pages
+- Update check: the GUI shows when a newer version is available, what changed, and how to update
+
+## 2.21.0 (2026-11-29)
+- Security hardening (headers, CSRF origin check, proxy trust, size limits, path safety, container hardening, pinned deps) and performance (cached rule/device-group/profile lookups, pack cache, network retries)
+
+## 2.20.1 (2026-11-28)
+- Demo guide: 60-second posture wait highlighted, gambling.com example, real-time detection test page for live page scanning
+
+## 2.20.0 (2026-11-28)
+- Delete tenant wipes credentials, saved values, reports, logs, exports and job logs
+- Prisma Browser category blocking (Gambling)
+
+## 2.19.2 (2026-11-28)
+- DLP profile: look up data patterns by name on each tenant, show the v1 error
+- Demo cells: steps on new lines and highlighted commands
+
+## 2.19.1 (2026-11-28)
+- Prisma Browser is the first tab and opens by default
+
+## 2.19.0 (2026-11-28)
+- Load service account credentials from the SCM CSV
+
+## 2.18.0 (2026-11-28)
+- Zero Trust Access pack: device posture (Windows version + firewall) at sign-in and on the sensitive app, just-in-time admin approval, extension handoff to Prisma Browser
+- Demo Behavior columns with updated extension wording
+
+## 2.17.0 (2026-11-28)
+- Variables grouped into categories with descriptions
+- Demo table: Prisma Browser then Extension column, differences highlighted
+
+## 2.16.0 (2026-11-28)
+- Demo script as a table grouped by policy section with Prisma Browser vs Extension expectations
+- Copy, Excel and PDF export
+
+## 2.15.1 (2026-11-28)
+- Create the POV DLP profile the way SCM does (v1 API), set block + non-file inspection, fall back to Sensitive Content
+
+## 2.15.0 (2026-11-28)
+- Rename to Prisma SASE POV Runner
+
+## 2.14.1 (2026-11-28)
+- Cleanup removes empty POV sections also when rules are selected (GUI)
+
+## 2.14.0 (2026-11-28)
+- One shared <suffix>-profile DLP data profile for Prisma Access, Prisma Browser and Endpoint DLP
+- DLP picker hidden (kept for later)
+
+## 2.13.0 (2026-11-28)
+- Private Access pack (internal web, RDP, SSH apps with placeholders)
+- Toolkit-created Any-CCN-SSN DLP profile for the Prisma Browser DLP rules
+- README requirements trimmed
+
+## 2.12.0 (2026-11-27)
+- Prisma Browser rules grouped into sections by control type
+- DeepSeek redirect by URL
+- Extension_list
+- Stripe clipboard DLP on all of stripe.com
+
+## 2.11.1 (2026-11-27)
+- Tracking on every Prisma Browser access rule (redirect rule failed without it)
+
+## 2.11.0 (2026-11-27)
+- GenAI prompt collection
+- Malicious URL category block, corporate-only login (CIE domains), redirect rule
+- Catch-all sets all login controls
+- EICAR contrast turns scanning off
+
+## 2.10.2 (2026-11-27)
+- Retry without wildcard subdomain URLs when a control accepts exact hosts only
+
+## 2.10.1 (2026-11-27)
+- Send Prisma Browser rule URLs as {url} objects
+- Notes under the right rule
+
+## 2.10.0 (2026-11-27)
+- Predefined apps and URL categories instead of custom apps (URL fallback)
+- App-IDs for sanctioned GenAI
+
+## 2.9.2 (2026-11-27)
+- Users for all policies dropdown
+- Page through all Prisma Browser users and groups
+
+## 2.9.1 (2026-11-27)
+- One users/groups value for all Prisma Browser rules
+
+## 2.9.0 (2026-11-27)
+- Prisma Browser sign-in identity and per-rule user/group picker
+
+## 2.8.2 (2026-11-27)
+- Screenshot evidence value 'screenshots'
+- DLP data snippet
+
+## 2.8.1 (2026-11-27)
+- Overwrite gets the same handling as create for Prisma Browser rules
+
+## 2.8.0 (2026-11-27)
+- Enhanced logging with screenshots
+- Split clipboard and upload rules
+
+## 2.7.0 (2026-11-26)
+- Tenant tag as a suffix in names (Block-QUIC-POV137)
+
+## 2.6.1 (2026-11-26)
+- No malware-scanning controls on Prisma Browser rules with a DLP profile
+
+## 2.6.0 (2026-11-26)
+- Prisma Browser rule order, malware scanning on every allow rule
+
+## 2.5.1 (2026-11-26)
+- Rename to Prisma SASE POV Toolkit
+- Support and feedback contact in the header
+
+## 2.5.0 (2026-11-26)
+- ADEM and Endpoint DLP tabs
+
+## 2.4.0 (2026-11-26)
+- Real-tenant fixes, Push / Push and commit, DLP picker, tenant prefix
+
+## 2.3.0 (2026-11-26)
+- Saved tenants, detailed run log, folder dropdown
+

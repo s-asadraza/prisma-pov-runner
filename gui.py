@@ -46,6 +46,7 @@ from povpush.engine import (build_plan, load_usecases, merged_variables, resolve
 from povpush import webauth  # noqa: E402
 
 INDEX = ROOT / "gui" / "index.html"
+LOGO = ROOT / "gui" / "logo.svg"
 ALLOWED_DOWNLOAD_DIRS = [ROOT / "runs", ROOT / "exports"]
 
 DATA_DIR = Path(os.environ.get("POV_DATA") or ROOT / "data")
@@ -537,6 +538,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/healthz":
             self._send(200, b"ok", "text/plain")
             return True
+        if path in ("/logo.svg", "/favicon.ico", "/favicon.svg"):   # public: shown on the sign-in pages too
+            self._send(200, LOGO.read_bytes(), "image/svg+xml")
+            return True
         if not self._auth_needed():
             return False
         if path == "/setup":
@@ -657,6 +661,9 @@ class Handler(BaseHTTPRequestHandler):
                                  "varinfo": variable_catalog(p.packs_dir)}
                              for k, p in PRODUCTS.items()},
             })
+        if u.path == "/api/update":       # newer version on GitHub + what changed (cached for an hour)
+            from povpush import updates
+            return self._send(200, updates.check(__version__, force=bool(q.get("force"))))
         if u.path == "/api/job":
             job = JOBS.get((q.get("id") or [""])[0])
             return self._send(200 if job else 404, job or {"error": "no such job"})

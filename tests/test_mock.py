@@ -1113,3 +1113,27 @@ def test_gui_http_hardening():
         srv.shutdown()
         gui.REQUIRE_AUTH, gui.AUTH = old, old_auth
     print("OK - GUI HTTP hardening")
+
+
+def test_update_check():
+    """Newer version + what changed from CHANGELOG.md; private repo without a token gives a clear message."""
+    from povpush import updates
+
+    class R:
+        def __init__(self, code, text=""):
+            self.status_code, self.text = code, text
+    log = "# Changelog\n\n## 2.3.0 (2026-12-01)\n- New thing\n- Fix\n\n## 2.2.0 (2026-11-30)\n- Older\n\n## 2.1.0\n- Current\n"
+    orig = updates._get
+    try:
+        updates._get = lambda path, repo, token: R(200, log)
+        u = updates.check("2.1.0", force=True)
+        assert u["newer"] and u["latest"] == "2.3.0" and [v["version"] for v in u["changes"]] == ["2.3.0", "2.2.0"]
+        assert u["changes"][0]["changes"] == ["New thing", "Fix"] and "docker compose pull" in " ".join(u["how_to"]["image"])
+        assert not updates.check("2.3.0", force=True)["newer"]
+        updates._get = lambda path, repo, token: R(404)
+        u = updates.check("2.1.0", force=True)
+        assert "POV_UPDATE_TOKEN" in u["error"] and not u.get("newer")
+    finally:
+        updates._get = orig
+        updates._cache.update(at=0.0, data=None)
+    print("OK - update check")
