@@ -121,8 +121,8 @@
 <header>
   <div class="brand"><span class="dot"></span>Prisma SASE POV Runner</div>
   <div class="seg" id="productSeg">
-    <button data-p="access" class="on" data-tip="Work with Prisma Access policy in Strata Cloud Manager: security, decryption, DLP, GenAI and ZTNA rules.">Prisma Access</button>
-    <button data-p="browser" data-tip="Work with Prisma Browser policy: sign-in, access &amp; data, browser security and customization rulebases.">Prisma Browser</button>
+    <button data-p="browser" class="on" data-tip="Work with Prisma Browser policy: sign-in, access &amp; data, browser security and customization rulebases.">Prisma Browser</button>
+    <button data-p="access" data-tip="Work with Prisma Access policy in Strata Cloud Manager: security, decryption, DLP, GenAI and ZTNA rules.">Prisma Access</button>
     <button data-p="adem" data-tip="Autonomous DEM: the security rules ADEM needs (agent service, synthetic test traffic), plus guided app tests and Self-Serve end-user notifications.">ADEM</button>
     <button data-p="edlp" data-tip="Endpoint DLP on the Prisma Access Agent: peripheral control and data-in-motion rules for USB, print and network shares, with End User Coaching notifications.">Endpoint DLP</button>
   </div>
@@ -261,7 +261,7 @@ const GROUP_ORDER = ["edlp_policy","dlp_data_profile","pab_custom_app","pab_priv
   "security_rule","decryption_rule","profile_group","url_access_profile","url_category","application_filter",
   "address","address_group","hip_object","hip_profile","tag"];
 
-const S = { meta: null, product: "access", selected: {},
+const S = { meta: null, product: "browser", selected: {},
             plan: null, ov: {}, excl: {}, dlp: {},
             job: null, timer: null };
 
@@ -314,7 +314,7 @@ async function init() {
   $("#optDlp").onchange = (e) => setDlp(e.target.value);
   $("#btnDlp").onclick = () => loadDlp();
   $("#btnInspect").onclick = () => run("inspect");
-  setProduct("access");
+  setProduct("browser");
 }
 
 function packs() { return S.meta.products[S.product].packs; }

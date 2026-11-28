@@ -68,7 +68,7 @@ when you create the service account. It fills in the Client ID, Client Secret an
 
 ### 2. Pick the product
 
-Use the tabs at the top: **Prisma Access**, **Prisma Browser**, **ADEM**, **Endpoint DLP**.
+Use the tabs at the top: **Prisma Browser** (opens first), **Prisma Access**, **ADEM**, **Endpoint DLP**.
 
 ### 3. Pick the packs
 
