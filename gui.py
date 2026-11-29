@@ -467,7 +467,9 @@ class Handler(BaseHTTPRequestHandler):
         # security headers on every response (the GUI uses inline script/style, nothing from other origins)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
+        # same-origin: the browser still sends its real Origin on our own form posts (with no-referrer a form
+        # post carries "Origin: null", which the cross-site check below would refuse)
+        self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
@@ -488,9 +490,10 @@ class Handler(BaseHTTPRequestHandler):
     def _same_origin(self) -> bool:
         """CSRF defence in depth (the session cookie is already SameSite=Strict): a browser request that names
         another site in Origin / Referer is refused."""
-        src = self.headers.get("Origin") or self.headers.get("Referer") or ""
-        if not src or src == "null":
-            return not self.headers.get("Origin")      # no header: not a cross-site browser request
+        origin = self.headers.get("Origin") or ""
+        src = origin if origin and origin != "null" else (self.headers.get("Referer") or "")
+        if not src:
+            return not origin           # no Origin / Referer at all: not a browser cross-site request
         host = urlparse(src).netloc.lower()
         allowed = {(self.headers.get("Host") or "").lower(), (self.headers.get("X-Forwarded-Host") or "").lower()}
         return host in allowed - {""}

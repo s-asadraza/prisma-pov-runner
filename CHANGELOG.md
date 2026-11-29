@@ -2,6 +2,9 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.22.1 (2026-11-29)
+- Fix: signing in was refused with "cross-site request refused" (the browser sent the login form with Origin: null)
+
 ## 2.22.0 (2026-11-29)
 - New logo, shown in the browser tab and on the main and sign-in pages
 - Update check: the GUI shows when a newer version is available, what changed, and how to update

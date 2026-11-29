@@ -1106,6 +1106,10 @@ def test_gui_http_hardening():
         assert call("/api/overrides", b"{}", js | {"Origin": "https://evil.example"})[0] == 403
         assert call("/api/overrides", b"{}", {"Content-Type": "text/plain"})[0] == 415
         assert call("/api/overrides", b"{}", js | {"Origin": base})[0] == 400      # same origin: reaches the handler
+        # a same-site form post sent as "Origin: null" (older referrer policy) is judged by its Referer
+        assert call("/api/overrides", b"{}", js | {"Origin": "null", "Referer": base + "/login"})[0] == 400
+        assert call("/api/overrides", b"{}", js | {"Origin": "null"})[0] == 403
+        assert call("/login", b"username=a&password=b", {"Origin": base, "Content-Type": "application/x-www-form-urlencoded"})[0] != 403
         assert call("/api/overrides", b"{}", js | {"Content-Length": str(10 ** 8)})[0] in (413, 400)
         assert call("/api/file?path=/etc/passwd")[0] == 403
         assert call("/api/file?path=" + str(gui.ROOT / "runs") + "2/x.md")[0] == 403
