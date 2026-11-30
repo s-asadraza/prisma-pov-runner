@@ -2,6 +2,9 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.24.2 (2026-11-30)
+- Advanced mode: cleaner main page - pack descriptions, prerequisites, rule descriptions, variable descriptions and help paragraphs moved into hover tooltips
+
 ## 2.24.1 (2026-11-30)
 - Basic mode: use cases split into real sub use cases - Prisma Browser by policy section (or by rule when a use case has one section), other products one per policy rule; each with its tests. Supporting objects (tags, profiles, URL lists) go with the use case
 

@@ -756,12 +756,10 @@ function renderPacks() {
   $("#packs").innerHTML = packs().map(p => {
     const on = sel.has(p.key), dep = !on && deps.has(p.key);
     return `<div class="pack ${on ? "on" : ""} ${dep ? "dep" : ""}" data-k="${esc(p.key)}"
-      data-tip="${dep ? "Added automatically: a selected pack needs it." : (on ? "Click to remove this pack." : "Click to add this pack.")} ${esc(p.items.length)} items. Details in Policy preview and Demo script.">
+      data-tip="${esc(p.description)}${dep ? " (added automatically: a selected pack needs it)" : ""}${p.prerequisites.length ? ` Prerequisites: ${p.prerequisites.length}, see Demo script.` : ""}">
       <div class="t"><input type="checkbox" ${on || dep ? "checked" : ""} ${dep ? "disabled" : ""}>
         ${esc(p.title)}<span class="n">${p.items.length} items</span></div>
-      <div class="d">${esc(p.description)}</div>
-      ${dep ? `<div class="req">Included automatically (required by a selected pack)</div>` : ""}
-      ${on && p.prerequisites.length ? `<div class="req">Prerequisites: ${p.prerequisites.length} — see Demo script</div>` : ""}
+      ${dep ? `<div class="req">auto-added</div>` : ""}
     </div>`;
   }).join("");
   document.querySelectorAll(".pack").forEach(el => el.onclick = () => {
@@ -862,12 +860,9 @@ function renderPlan() {
   const groups = {}; items.forEach((it, i) => (groups[it.kind] ||= []).push([it, i]));
   const kinds = Object.keys(groups).sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b));
   const isRule = k => /_rule$/.test(k);
-  let html = `<div class="small muted" style="margin-bottom:8px">Packs: <b>${esc(S.plan.order.join(", "))}</b>. `
-    + ({ scm: "Rules are listed in final top-to-bottom order.", pab: "Rules go to the Prisma Browser rulebases shown and are published from the draft.",
-         edlp: "Endpoint DLP rules in evaluation order (peripheral control before data in motion)." }[backend()])
-    + (items.length ? "" : " <b>Nothing to create yet</b> - " + (S.product === "edlp" ? "pick a DLP profile (data-in-motion rules) or set the peripheral-control variables." : "these packs are guided steps only; see the Demo script tab."))
-    + ` Untick rules to push only some of them. Click a name for the exact API payload.</div>
-    <div class="selbar"><b>${c.push} of ${c.total} will be pushed</b>`
+  let html = (items.length ? "" : `<div class="small muted" style="margin-bottom:8px"><b>Nothing to create</b> - `
+      + (S.product === "edlp" ? "pick a DLP profile or set the peripheral-control variables." : "guided steps only, see Demo script.") + `</div>`)
+    + `<div class="selbar"><b>${c.push} of ${c.total} will be pushed</b>`
     + (c.auto ? `<span class="muted">(${c.on} picked + ${c.auto} required by them)</span>` : "")
     + `<span class="muted">·</span><a data-sel="all" data-tip="Push everything in the selected packs.">Select all</a><a data-sel="none" data-tip="Untick everything, then tick just the rules you want.">None</a><a data-sel="rules" data-tip="Tick all rules; objects they need are still added automatically.">Rules only</a>${backend() === "pab" ? usersDropdown() : ""}</div>
     ${backend() === "pab" ? identityBox() : ""}
@@ -888,8 +883,7 @@ function renderPlan() {
       const auto = it.sel === "auto";
       html += `<tr class="${it.sel === "off" ? "off" : ""}"><td class="ck"><input type="checkbox" data-name="${esc(it.name)}" ${it.sel !== "off" ? "checked" : ""}
           data-tip="${auto ? "Required by a selected rule, so it is pushed automatically." : "Tick to push this item, untick to skip it."}"></td>
-        <td class="muted">${n + 1}</td><td class="click" data-i="${i}" style="cursor:pointer" data-tip="Click to see the exact API payload for this item."><b>${esc(it.name)}</b>${auto ? '<span class="req-b">required</span>' : ""}
-        <div class="small muted">${esc(it.body.description || "")}</div></td>
+        <td class="muted">${n + 1}</td><td class="click" data-i="${i}" style="cursor:pointer" data-tip="${esc(it.body.description ? it.body.description + " · " : "")}Click for the API payload."><b>${esc(it.name)}</b>${auto ? '<span class="req-b">required</span>' : ""}</td>
         <td>${a ? `<span class="tag ${esc(a)}">${esc(a)}</span>` : ""}</td><td class="small">${summaryOf(it)}</td>${backend() === "pab" ? `<td class="small">${scopeCell(it)}</td>` : ""}<td class="small muted">${esc(it.usecase)}</td></tr>`;
     });
   }
@@ -944,14 +938,13 @@ function renderVars() {
   const rest = Object.keys(defined).filter(k => !placed.has(k)).sort();
   if (rest.length) groups.push(["Other", rest]);
   $("#cntVars").textContent = Object.keys(ov).length ? `${Object.keys(ov).length} changed` : "";
-  let html = `<div class="small muted" style="margin-bottom:10px">Values are YAML/JSON (lists like <code>["a","b"]</code>, objects like <code>{users: {isAny: true}}</code>). Changes are saved for this tenant and kept across restarts and updates.</div>
-    <table class="vars"><thead><tr><th style="width:34%">Variable</th><th>Value</th><th style="width:90px"></th></tr></thead><tbody>`;
+  let html = `<table class="vars"><thead><tr><th style="width:34%">Variable</th><th>Value</th><th style="width:90px"></th></tr></thead><tbody>`;
   for (const [cat, ks] of groups) {
     html += `<tr class="sec-h"><td colspan="3">${esc(cat)}</td></tr>`;
     for (const k of ks) {
       const v = S.plan.variables[k]; const txt = typeof v === "string" ? v : JSON.stringify(v);
       const src = k in ov ? "changed here" : (k in tv ? "from tenants.yaml" : defined[k].join(", "));
-      html += `<tr class="${k in ov ? "changed" : ""}"><td><b>${esc(k)}</b>${desc[k] ? `<div class="vdesc">${esc(desc[k])}</div>` : ""}<div class="src">${esc(src)}</div></td>
+      html += `<tr class="${k in ov ? "changed" : ""}"><td data-tip="${esc((desc[k] ? desc[k] + " · " : "") + "Source: " + src)}"><b>${esc(k)}</b>${k in ov ? `<span class="src"> · changed</span>` : ""}</td>
         <td><textarea rows="${txt.length > 70 ? 3 : 1}" data-k="${esc(k)}" data-tip="YAML/JSON value. Lists: [&quot;a&quot;,&quot;b&quot;]. Objects: {key: value}. Applied when you leave the field.">${esc(txt)}</textarea></td>
         <td>${k in ov ? `<button class="btn small" data-reset="${esc(k)}" data-tip="Go back to the value from the pack or tenants.yaml.">Reset</button>` : ""}</td></tr>`;
     }
