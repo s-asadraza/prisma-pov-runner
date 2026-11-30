@@ -65,6 +65,10 @@ the account again.
 
 ## Use it
 
+The POV Runner opens in **Basic** mode: a wizard that walks through tenant → technology → users (one test user or
+many) → use cases (with what the customer will see) → settings → run, then shows the progress in plain words.
+Switch to **Advanced** at the top for every option, rule by rule. The steps below describe Advanced mode.
+
 ### 1. Add the tenant
 
 Under **Tenant**, choose **+ Add a tenant...**, enter a name, the service account **Client ID** and **Client Secret**,

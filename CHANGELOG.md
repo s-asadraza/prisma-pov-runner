@@ -2,6 +2,10 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.23.0 (2026-11-30)
+- Basic mode (opens by default): a step-by-step wizard - tenant, technology, single or multiple users, use cases with what the customer will see, settings in plain inputs, review and run (check only, push, push and commit), and a progress view in plain words
+- Advanced mode keeps every option; both modes share the same choices
+
 ## 2.22.1 (2026-11-29)
 - Fix: signing in was refused with "cross-site request refused" (the browser sent the login form with Origin: null)
 
