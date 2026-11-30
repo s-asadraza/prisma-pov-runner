@@ -1421,41 +1421,60 @@ function wzFillRaw(text, pack) {
     return v === undefined ? m : Array.isArray(v) ? v.join(", ") : typeof v === "object" ? "" : v; });
 }
 function wzPrefix() { return S.plan?.variables?.prefix || "POV" + String(tenantObj()?.tsg_id || "").slice(-3); }
+const WZ_RULE_KINDS = new Set(["security_rule", "decryption_rule", "edlp_policy", "pab_access_rule", "pab_security_rule",
+  "pab_signin_rule", "pab_customization_rule"]);
 function wzGroups(p) {
-  // sub categories of a use case: its policy sections, otherwise the kind of item
-  const KIND_GROUP = { security_rule: "Security rules", decryption_rule: "Decryption rules", url_category: "URL lists",
-    url_access_profile: "URL filtering", profile_group: "Security profiles", tag: "Tags", dlp_data_profile: "DLP profile",
-    edlp_policy: "Endpoint DLP rules", pab_private_app: "Private apps", pab_nonweb_app: "Private apps", pab_device_group: "Device groups" };
-  const g = new Map();
-  for (const it of p.items) {
-    const label = it.section || KIND_GROUP[it.kind] || KIND_LABEL[it.kind] || it.kind;
-    if (!g.has(label)) g.set(label, []);
-    g.get(label).push(String(it.name || "").replace(/\$\{prefix\}/g, wzPrefix()));
-  }
-  return [...g.entries()];
+  // sub use cases: the policy sections (Prisma Browser), otherwise one per policy rule.
+  // Supporting objects (tags, profiles, URL lists, addresses...) are not listed: they go with the use case.
+  const pre = wzPrefix();
+  const nm = it => String(it.name || "").replace(/\$\{prefix\}/g, pre);
+  const build = bySection => {
+    const g = new Map();
+    for (const it of p.items) {
+      const label = bySection ? (it.section || null)
+        : WZ_RULE_KINDS.has(it.kind) ? (it.desc || nm(it).replace(new RegExp("-" + pre + "$"), "").replace(/^PAB-/, "").replace(/-/g, " ")) : null;
+      if (!label) continue;
+      if (!g.has(label)) g.set(label, { names: [], rules: [] });
+      g.get(label).names.push(nm(it)); g.get(label).rules.push(nm(it).replace(new RegExp("-" + pre + "$"), ""));
+    }
+    return [...g.entries()].map(([label, v]) => [label, v.names, v.rules]);
+  };
+  // one section only: split by rule instead
+  const sec = build(true);
+  return sec.length > 1 ? sec : build(false);
+}
+function wzChip(d, p) {
+  return `<span class="wz-chip" data-tip="${esc(wzFillRaw(d.expect, p).replace(/`|\*\*/g, ""))}">${esc(wzFillRaw(d.show, p).replace(/`|\*\*/g, ""))}</span>`;
 }
 function wzCases() {
   const sel = S.selected[S.product], excl = S.excl[S.product];
   const list = wzUsecases().map(p => {
-    const groups = wzGroups(p);
+    const groups = wzGroups(p), on = sel.has(p.key), demo = p.demo || [];
     if (groups.length > 1) {
-      const on = sel.has(p.key);
-      const subs = groups.map(([label, names], gi) => {
+      // a test belongs to a sub use case when it names that section or one of its rules
+      const used = new Set();
+      const testsOf = (label, rules) => demo.filter((d, i) => {
+        const txt = [d.section, d.how, d.expect, d.where].map(x => String(x || "")).join(" ");
+        const hit = (d.section && String(d.section).replace(/\s*-\s*\$\{prefix\}$/, "") === label) ||
+          (!d.section && rules.some(r => r && txt.includes(r)));
+        if (hit && !used.has(i)) { used.add(i); return true; } return false;
+      });
+      const subs = groups.map(([label, names, rules], gi) => {
         const off = names.every(n => excl.has(n)), part = !off && names.some(n => excl.has(n));
-        const tests = (p.demo || []).filter(d => d.section && String(d.section).replace(/\s*-\s*\$\{prefix\}$/, "") === label);
-        const chips = tests.map(d => `<span class="wz-chip" data-tip="${esc(wzFillRaw(d.expect, p).replace(/`|\*\*/g, ""))}">${esc(wzFillRaw(d.show, p).replace(/`|\*\*/g, ""))}</span>`).join("");
+        const chips = testsOf(label, rules).map(d => wzChip(d, p)).join("");
         return `<div class="wz-sub ${on && !off ? "on" : ""}"><label><input type="checkbox" data-g="${esc(p.key)}|${gi}" ${on && !off ? "checked" : ""} ${on ? "" : "disabled"}>
-          <b>${esc(label)}</b> <span class="muted small">${names.length} ${names.length === 1 ? "item" : "items"}${part ? " · some unticked in Advanced" : ""}</span></label>
+          <b>${esc(label)}</b>${names.length > 1 ? ` <span class="muted small">${names.length} rules</span>` : ""}${part ? ` <span class="muted small">· some unticked in Advanced</span>` : ""}</label>
           ${chips ? `<div class="wz-chips">${chips}</div>` : ""}</div>`;
       }).join("");
+      const rest = demo.filter((d, i) => !used.has(i)).map(d => wzChip(d, p)).join("");
       return `<div class="wz-uc ${on ? "on" : ""}"><label><input type="checkbox" data-k="${esc(p.key)}" ${on ? "checked" : ""}>
-        <div><div class="t">${esc(p.title)}</div></div></label><div class="wz-subs">${subs}</div></div>`;
+        <div><div class="t">${esc(p.title)}</div>${rest ? `<div class="wz-chips">${rest}</div>` : ""}</div></label><div class="wz-subs">${subs}</div></div>`;
     }
-    const chips = (p.demo || []).map(d => `<span class="wz-chip" data-tip="${esc(wzFillRaw(d.expect, p).replace(/`|\*\*/g, ""))}">${esc(wzFillRaw(d.show, p).replace(/`|\*\*/g, ""))}</span>`).join("");
-    return `<div class="wz-uc ${sel.has(p.key) ? "on" : ""}"><label><input type="checkbox" data-k="${esc(p.key)}" ${sel.has(p.key) ? "checked" : ""}>
+    const chips = demo.map(d => wzChip(d, p)).join("");
+    return `<div class="wz-uc ${on ? "on" : ""}"><label><input type="checkbox" data-k="${esc(p.key)}" ${on ? "checked" : ""}>
       <div><div class="t">${esc(p.title)}</div>${chips ? `<div class="wz-chips">${chips}</div>` : ""}</div></label></div>`;
   }).join("");
-  return `<h2>Use cases</h2><p class="lead small">Hover a test to see the expected result.</p>
+  return `<h2>Use cases</h2><p class="lead small">Tick the parts to run. Hover a test to see the expected result.</p>
     <div class="row small" style="margin-bottom:10px"><a href="#" id="wzAllUc">Select all</a><span class="muted">·</span><a href="#" id="wzNoUc">Clear</a></div>
     ${list}${wzNav(sel.size > 0)}`;
 }

@@ -240,6 +240,7 @@ def packs_meta(product_key: str) -> list[dict]:
             "prerequisites": uc.prerequisites, "variables": uc.variables, "demo": uc.demo,
             "checklist": uc.checklist,
             "items": [{"kind": o["kind"], "name": o["body"].get("name"), "when": o.get("when"),
+                       "desc": str(o["body"].get("description") or ""),
                        "section": re.sub(r"\s*-\s*\$\{prefix\}$", "", str(o.get("section") or ""))}
                       for o in uc.objects],
         })
