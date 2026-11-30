@@ -2,6 +2,11 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.24.0 (2026-11-30)
+- Basic mode: previous runs of the tenant on the first page (all technologies, with counts, report and log), the last push on each technology card and recent runs on the Run step
+- Mode is a Basic / Advanced drop-down in the header
+- Basic mode: use cases split into sub categories (policy groups) that can be ticked one by one
+
 ## 2.23.0 (2026-11-30)
 - Basic mode (opens by default): a step-by-step wizard - tenant, technology, single or multiple users, use cases with what the customer will see, settings in plain inputs, review and run (check only, push, push and commit), and a progress view in plain words
 - Advanced mode keeps every option; both modes share the same choices

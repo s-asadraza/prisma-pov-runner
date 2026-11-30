@@ -149,6 +149,39 @@ def _shred(path: Path) -> None:
     path.unlink(missing_ok=True)
 
 
+def run_history(tenant: str, product: str, limit: int = 8) -> list[dict]:
+    """Earlier GUI runs for one tenant and product, newest first, from the job logs in runs/: when, what, result
+    counts, where it was deployed and the report file."""
+    entry = STATE.load()["tenants"].get(tenant) or read_tenants().get(tenant) or {}
+    marks = [m for m in (tenant, str(entry.get("tsg_id") or "")) if m]
+    out: list[dict] = []
+    files = sorted((ROOT / "runs").glob(f"gui-*-{product}-*.log"), reverse=True) if (ROOT / "runs").is_dir() else []
+    for f in files[:200]:
+        try:
+            text = f.read_text(errors="ignore")
+        except OSError:
+            continue
+        if not any(m in text for m in marks):
+            continue
+        m = re.match(r"gui-(\d{8})-(\d{6})-[^-]+-(\w+)\.log$", f.name)
+        when = f"{m.group(1)[:4]}-{m.group(1)[4:6]}-{m.group(1)[6:]} {m.group(2)[:2]}:{m.group(2)[2:4]}" if m else ""
+        code = re.search(r"\[exit (-?\d+)\]\s*$", text)
+        counts = {k: len(re.findall(rf"^\s+\[{re.escape(sym)}\] \(", text, re.M))
+                  for k, sym in (("created", "+"), ("updated", "~"), ("kept", "="), ("deleted", "-"),
+                                 ("failed", "!"), ("to create", "?"))}
+        dep = re.search(r"^ Deploy\s*:\s*(.+)$", text, re.M)
+        rep_ = re.findall(r"(?:Report \+ demo script: |Wrote |Report\s*:\s*)(\S+\.(?:md|xlsx))", text)
+        packs = re.search(r"-u (\S+)", text)
+        out.append({"when": when, "command": m.group(3) if m else "", "status":
+                    "done" if code and code.group(1) == "0" else "partial" if code and code.group(1) == "2" else "failed",
+                    "counts": {k: v for k, v in counts.items() if v}, "deploy": dep.group(1).strip() if dep else "",
+                    "packs": packs.group(1).split(",") if packs else [], "log": str(f),
+                    "report": rep_[-1] if rep_ else ""})
+        if len(out) >= limit:
+            break
+    return out
+
+
 def wipe_tenant(name: str) -> dict:
     """Delete everything the POV Runner holds about one saved tenant: its credentials and variable edits
     (gui-state.json), its run reports and job logs (runs/), its Excel exports (exports/) and the job logs kept in
@@ -206,7 +239,8 @@ def packs_meta(product_key: str) -> list[dict]:
             "key": k, "title": uc.title, "description": uc.description, "depends_on": uc.depends_on,
             "prerequisites": uc.prerequisites, "variables": uc.variables, "demo": uc.demo,
             "checklist": uc.checklist,
-            "items": [{"kind": o["kind"], "name": o["body"].get("name"), "when": o.get("when")}
+            "items": [{"kind": o["kind"], "name": o["body"].get("name"), "when": o.get("when"),
+                       "section": re.sub(r"\s*-\s*\$\{prefix\}$", "", str(o.get("section") or ""))}
                       for o in uc.objects],
         })
     return out
@@ -664,6 +698,8 @@ class Handler(BaseHTTPRequestHandler):
                                  "varinfo": variable_catalog(p.packs_dir)}
                              for k, p in PRODUCTS.items()},
             })
+        if u.path == "/api/history":      # earlier runs for a tenant + product (Basic mode)
+            return self._send(200, {"runs": run_history((q.get("tenant") or [""])[0], (q.get("product") or [""])[0])})
         if u.path == "/api/update":       # newer version on GitHub + what changed (cached for an hour)
             from povpush import updates
             return self._send(200, updates.check(__version__, force=bool(q.get("force"))))

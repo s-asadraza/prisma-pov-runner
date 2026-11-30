@@ -27,7 +27,8 @@
   .chg h4 { margin: 10px 0 4px; font-size: 13px; } .chg ul { margin: 0 0 6px 18px; padding: 0; } .chg li { margin: 2px 0; }
   .chg ol li { margin: 4px 0; }
   /* ---------- Basic mode: step-by-step wizard */
-  #modeSeg button { padding: 6px 12px; }
+  .modesel { display: flex; align-items: center; gap: 8px; color: #b9c0cf; font-size: 12px; font-weight: 600; }
+  .modesel select { width: auto; background: #232b3b; color: #fff; border: 1px solid #3a4458; border-radius: 7px; padding: 6px 28px 6px 10px; font-weight: 600; }
   body.basic main, body.basic .actionbar, body.basic #productSeg { display: none !important; }
   #wizard { display: none; max-width: 1100px; margin: 0 auto; padding: 18px 20px 60px; }
   body.basic #wizard { display: block; }
@@ -49,6 +50,11 @@
   .wz-uc .t { font-weight: 700; font-size: 15px; } .wz-uc .d { color: var(--muted); font-size: 13px; margin-top: 2px; }
   .wz-uc .see { margin: 10px 0 0 26px; font-size: 13px; } .wz-uc .see li { margin: 3px 0; }
   .wz-uc .see .x { color: var(--ok); }
+  .wz-subs { margin: 8px 0 0 26px; display: grid; gap: 6px; }
+  .wz-sub { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #fff; opacity: .75; }
+  .wz-sub.on { opacity: 1; border-color: #f7c3b3; }
+  .wz-sub > label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .wz-sub input { accent-color: var(--accent); }
   .wz-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .wz-chip { background: #f2f4f7; border: 1px solid var(--line); border-radius: 99px; padding: 2px 9px; font-size: 12px; color: #344054; cursor: help; }
   .wz-foot { display: flex; gap: 10px; align-items: center; margin-top: 18px; }
@@ -167,9 +173,8 @@
 <body>
 <header>
   <div class="brand"><img class="logo" src="/logo.svg" alt="">Prisma SASE POV Runner</div>
-  <div class="seg" id="modeSeg" data-tip="Basic: a step-by-step wizard. Advanced: every option, rule by rule.">
-    <button data-m="basic" class="on">Basic</button><button data-m="advanced">Advanced</button>
-  </div>
+  <label class="modesel" data-tip="Basic: a step-by-step wizard. Advanced: every option, rule by rule.">Mode
+    <select id="modeSel"><option value="basic">Basic</option><option value="advanced">Advanced</option></select></label>
   <div class="seg" id="productSeg">
     <button data-p="browser" class="on" data-tip="Work with Prisma Browser policy: sign-in, access &amp; data, browser security and customization rulebases.">Prisma Browser</button>
     <button data-p="access" data-tip="Work with Prisma Access policy in Strata Cloud Manager: security, decryption, DLP, GenAI and ZTNA rules.">Prisma Access</button>
@@ -370,7 +375,7 @@ async function init() {
   $("#btnDlp").onclick = () => loadDlp();
   $("#btnInspect").onclick = () => run("inspect");
   setProduct("browser");
-  document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => setMode(b.dataset.m));
+  $("#modeSel").onchange = e => setMode(e.target.value);
   setMode("basic");          // the POV Runner always opens in Basic mode
 }
 
@@ -1249,7 +1254,7 @@ const WZ_HIDE_VARS = new Set(["pab_scope", "pab_scope_default", "pab_rule_scopes
 
 function setMode(m) {
   document.body.classList.toggle("basic", m === "basic");
-  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
+  $("#modeSel").value = m;
   const card = $("#tenantCard");
   if (m === "basic") { wzGo(WZ.step); }
   else { $("#aside").prepend(card); renderPacks(); refresh(); }
@@ -1289,17 +1294,56 @@ function wzRender() {
 // ---- 1. tenant: the same tenant card as Advanced, moved into the wizard
 function wzTenant() {
   return `<h2>Tenant</h2>
-    <div id="wzTenantSlot" style="max-width:460px"></div>${wzNav(wzTenantOk())}`;
+    <div id="wzTenantSlot" style="max-width:460px"></div>${wzAllRuns()}${wzNav(wzTenantOk())}`;
+}
+function wzAllRuns() {
+  // previous runs of the selected tenant, all technologies, newest first
+  if (!wzTenantOk()) return "";
+  const prods = Object.keys(S.meta.products);
+  const missing = prods.filter(k => WZ.hist[tkey() + "|" + k] === undefined);
+  if (missing.length) { Promise.all(missing.map(wzHistory)).then(() => WZ.step === 0 && wzRender()); return `<p class="small muted" style="margin-top:14px">Loading previous runs…</p>`; }
+  const runs = prods.flatMap(k => (WZ.hist[tkey() + "|" + k] || []).map(r => ({ ...r, product: k })))
+    .filter(r => r.command !== "test").sort((a, b) => b.when.localeCompare(a.when)).slice(0, 8);
+  if (!runs.length) return `<p class="small muted" style="margin-top:14px">Previous runs: none</p>`;
+  return `<div style="margin-top:16px"><div class="small" style="font-weight:700;margin-bottom:4px">Previous runs on this tenant</div>
+    <ul class="wz-log">${runs.map(r => `<li class="${r.status === "done" ? "ok" : "bad"}"><span class="ic">${r.status === "done" ? "✓" : "✕"}</span>
+      <div><b>${esc(S.meta.products[r.product].name)}</b> · ${wzRunLine(r)}</div></li>`).join("")}</ul></div>`;
 }
 function wzWatchTenant() {
   if (WZ.watching) return; WZ.watching = true;
-  const upd = () => { if (WZ.step === 0 && $("#wzNext")) $("#wzNext").disabled = !wzTenantOk(); };
+  const upd = () => { if (WZ.step === 0) wzRender(); };
   $("#tenant").addEventListener("change", upd); $("#btnSaveTenant").addEventListener("click", () => setTimeout(upd, 1000));
+}
+
+// ---- previous runs (from the job logs on the server)
+WZ.hist = {};
+async function wzHistory(product) {
+  const key = tkey() + "|" + product;
+  if (WZ.hist[key] === undefined) {
+    WZ.hist[key] = null;
+    try { WZ.hist[key] = (await api(`/api/history?tenant=${encodeURIComponent(tenantName() || "")}&product=${product}`)).runs; }
+    catch { WZ.hist[key] = []; }
+  }
+  return WZ.hist[key];
+}
+function wzRunLine(r) {
+  const c = Object.entries(r.counts || {}).map(([k, v]) => `${v} ${k}`).join(" · ");
+  const cmd = { apply: "push", cleanup: "cleanup", check: "check", export: "export", test: "connection test", inspect: "inspect" }[r.command] || r.command;
+  const st = r.status === "done" ? `<span class="pill ok">ok</span>` : r.status === "partial" ? `<span class="pill warn">partly failed</span>` : `<span class="pill bad">failed</span>`;
+  return `${st} <b>${esc(r.when)}</b> · ${esc(cmd)}${c ? " · " + esc(c) : ""}${r.deploy ? ` · <span class="muted">${esc(r.deploy)}</span>` : ""}
+    ${r.report ? ` · <a target="_blank" href="/api/file?path=${encodeURIComponent(r.report)}">report</a>` : ""}
+    · <a target="_blank" href="/api/file?path=${encodeURIComponent(r.log)}">log</a>`;
 }
 
 // ---- 2. technology
 function wzTech() {
-  const cards = Object.entries(S.meta.products).map(([k, p]) => `<button class="wz-opt ${S.product === k ? "on" : ""}" data-p="${k}"><b>${esc(p.name)}</b><span>${esc(WZ_TECH[k] || "")}</span></button>`).join("");
+  const order = ["browser", "access", "adem", "edlp"].filter(k => S.meta.products[k]);
+  const cards = order.map(k => [k, S.meta.products[k]]).map(([k, p]) => {
+    const h = WZ.hist[tkey() + "|" + k]; const last = h && h.find(r => r.command === "apply" || r.command === "cleanup");
+    return `<button class="wz-opt ${S.product === k ? "on" : ""}" data-p="${k}"><b>${esc(p.name)}</b><span>${esc(WZ_TECH[k] || "")}</span>
+      <div class="small" style="margin-top:8px;color:${last ? (last.status === "done" ? "var(--ok)" : "var(--bad)") : "var(--muted)"}">${last ? `Last push ${esc(last.when)} · ${last.status === "done" ? "ok" : "failed"}` : "No runs yet"}</div></button>`;
+  }).join("");
+  Object.keys(S.meta.products).forEach(k => { if (WZ.hist[tkey() + "|" + k] === undefined) wzHistory(k).then(() => WZ.step === 1 && wzRender()); });
   setTimeout(() => document.querySelectorAll("#wzCard .wz-opt[data-p]").forEach(b => b.onclick = () => { setProduct(b.dataset.p); wzRender(); }), 0);
   return `<h2>Technology</h2>
     <div class="wz-grid" style="margin-top:12px">${cards}</div>${wzNav(true)}`;
@@ -1376,9 +1420,37 @@ function wzFillRaw(text, pack) {
     const v = S.plan?.variables?.[k] ?? pack.variables?.[k] ?? (k === "prefix" ? "POV" + tsg.slice(-3) : undefined);
     return v === undefined ? m : Array.isArray(v) ? v.join(", ") : typeof v === "object" ? "" : v; });
 }
+function wzPrefix() { return S.plan?.variables?.prefix || "POV" + String(tenantObj()?.tsg_id || "").slice(-3); }
+function wzGroups(p) {
+  // sub categories of a use case: its policy sections, otherwise the kind of item
+  const KIND_GROUP = { security_rule: "Security rules", decryption_rule: "Decryption rules", url_category: "URL lists",
+    url_access_profile: "URL filtering", profile_group: "Security profiles", tag: "Tags", dlp_data_profile: "DLP profile",
+    edlp_policy: "Endpoint DLP rules", pab_private_app: "Private apps", pab_nonweb_app: "Private apps", pab_device_group: "Device groups" };
+  const g = new Map();
+  for (const it of p.items) {
+    const label = it.section || KIND_GROUP[it.kind] || KIND_LABEL[it.kind] || it.kind;
+    if (!g.has(label)) g.set(label, []);
+    g.get(label).push(String(it.name || "").replace(/\$\{prefix\}/g, wzPrefix()));
+  }
+  return [...g.entries()];
+}
 function wzCases() {
-  const sel = S.selected[S.product];
+  const sel = S.selected[S.product], excl = S.excl[S.product];
   const list = wzUsecases().map(p => {
+    const groups = wzGroups(p);
+    if (groups.length > 1) {
+      const on = sel.has(p.key);
+      const subs = groups.map(([label, names], gi) => {
+        const off = names.every(n => excl.has(n)), part = !off && names.some(n => excl.has(n));
+        const tests = (p.demo || []).filter(d => d.section && String(d.section).replace(/\s*-\s*\$\{prefix\}$/, "") === label);
+        const chips = tests.map(d => `<span class="wz-chip" data-tip="${esc(wzFillRaw(d.expect, p).replace(/`|\*\*/g, ""))}">${esc(wzFillRaw(d.show, p).replace(/`|\*\*/g, ""))}</span>`).join("");
+        return `<div class="wz-sub ${on && !off ? "on" : ""}"><label><input type="checkbox" data-g="${esc(p.key)}|${gi}" ${on && !off ? "checked" : ""} ${on ? "" : "disabled"}>
+          <b>${esc(label)}</b> <span class="muted small">${names.length} ${names.length === 1 ? "item" : "items"}${part ? " · some unticked in Advanced" : ""}</span></label>
+          ${chips ? `<div class="wz-chips">${chips}</div>` : ""}</div>`;
+      }).join("");
+      return `<div class="wz-uc ${on ? "on" : ""}"><label><input type="checkbox" data-k="${esc(p.key)}" ${on ? "checked" : ""}>
+        <div><div class="t">${esc(p.title)}</div></div></label><div class="wz-subs">${subs}</div></div>`;
+    }
     const chips = (p.demo || []).map(d => `<span class="wz-chip" data-tip="${esc(wzFillRaw(d.expect, p).replace(/`|\*\*/g, ""))}">${esc(wzFillRaw(d.show, p).replace(/`|\*\*/g, ""))}</span>`).join("");
     return `<div class="wz-uc ${sel.has(p.key) ? "on" : ""}"><label><input type="checkbox" data-k="${esc(p.key)}" ${sel.has(p.key) ? "checked" : ""}>
       <div><div class="t">${esc(p.title)}</div>${chips ? `<div class="wz-chips">${chips}</div>` : ""}</div></label></div>`;
@@ -1388,8 +1460,16 @@ function wzCases() {
     ${list}${wzNav(sel.size > 0)}`;
 }
 function wzCasesBind() {
-  const sel = S.selected[S.product];
+  const sel = S.selected[S.product], excl = S.excl[S.product];
   const done = () => { rememberSel(); renderPacks(); wzRender(); };
+  document.querySelectorAll("#wzCard input[data-g]").forEach(c => c.onchange = () => {
+    const [key, gi] = c.dataset.g.split("|"); const p = packs().find(x => x.key === key);
+    const names = wzGroups(p)[+gi][1];
+    names.forEach(n => c.checked ? excl.delete(n) : excl.add(n));
+    // nothing left in this use case: untick it
+    if (wzGroups(p).every(([, ns]) => ns.every(n => excl.has(n)))) { sel.delete(key); names.forEach(n => excl.delete(n)); }
+    done();
+  });
   document.querySelectorAll("#wzCard input[data-k]").forEach(c => c.onchange = () => { c.checked ? sel.add(c.dataset.k) : sel.delete(c.dataset.k); done(); });
   $("#wzAllUc").onclick = e => { e.preventDefault(); wzUsecases().forEach(p => sel.add(p.key)); done(); };
   $("#wzNoUc").onclick = e => { e.preventDefault(); sel.clear(); done(); };
@@ -1437,7 +1517,11 @@ function wzSettingsBind() {
 function wzRun() {
   if (!S.plan) return `<p class="muted">Loading…</p>`;
   const be = backend(); const sc = selCounts(); const t = tenantObj();
-  const titles = wzUsecases().filter(p => S.selected[S.product].has(p.key)).map(p => p.title);
+  const excl = S.excl[S.product];
+  const titles = wzUsecases().filter(p => S.selected[S.product].has(p.key)).map(p => {
+    const off = wzGroups(p).filter(([, ns]) => ns.every(n => excl.has(n))).map(([l]) => l);
+    return p.title + (off.length ? ` (without ${off.join(", ")})` : "");
+  });
   const changed = Object.keys(curOv()).filter(k => !WZ_HIDE_VARS.has(k) && !(WZ_USER_VARS[S.product] || []).includes(k));
   const acts = [["check", "Check only", "Dry run · no changes"],
                 ["push", "Push", be === "edlp" ? "Create rules · push to agents in SCM" : "Create · not live"]];
@@ -1453,9 +1537,17 @@ function wzRun() {
       <div>Changed</div><div>${changed.length ? changed.map(esc).join(", ") : "defaults"}</div>
     </div>
     <div class="wz-grid">${acts.map(([k, n, d]) => `<button class="wz-opt ${WZ.action === k ? "on" : ""}" data-a="${k}"><b>${n}</b><span>${d}</span></button>`).join("")}</div>
+    ${wzPrevRuns()}
     <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="wzOverwrite" ${WZ.overwrite ? "checked" : ""} style="accent-color:var(--accent)">
       Overwrite existing items</label>
     ${wzNav(true, WZ.action === "check" ? "Run check" : WZ.action === "commit" ? "Push and commit" : "Push")}`;
+}
+function wzPrevRuns() {
+  const h = WZ.hist[tkey() + "|" + S.product];
+  if (h === undefined) { wzHistory(S.product).then(() => WZ.step === 5 && wzRender()); return ""; }
+  if (!h || !h.length) return `<p class="small muted" style="margin-top:14px">Previous runs: none</p>`;
+  return `<div style="margin-top:16px"><div class="small" style="font-weight:700;margin-bottom:4px">Previous runs</div>
+    <ul class="wz-log">${h.slice(0, 5).map(r => `<li class="${r.status === "done" ? "ok" : "bad"}"><span class="ic">${r.status === "done" ? "✓" : "✕"}</span><div>${wzRunLine(r)}</div></li>`).join("")}</ul></div>`;
 }
 function wzRunBind() {
   document.querySelectorAll("#wzCard .wz-opt[data-a]").forEach(b => b.onclick = () => { WZ.action = b.dataset.a; wzRender(); });
@@ -1541,6 +1633,7 @@ function wzProgressBind() {
 }
 function wzOnJob(j) {
   if (!j) return; WZ.log = j;
+  if (j.status !== "running") delete WZ.hist[tkey() + "|" + S.product];
   if (!document.body.classList.contains("basic") || WZ.step !== 6) return;
   if ($("#wzProg")) $("#wzProg").innerHTML = wzProgressHtml();
   if ($("#wzRawLog")) $("#wzRawLog").textContent = j.log;

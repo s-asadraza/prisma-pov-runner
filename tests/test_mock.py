@@ -1141,3 +1141,27 @@ def test_update_check():
         updates._get = orig
         updates._cache.update(at=0.0, data=None)
     print("OK - update check")
+
+
+def test_run_history():
+    """Earlier runs for a tenant/product are read from the job logs, newest first, with counts and status."""
+    import tempfile
+    from pathlib import Path
+    import gui
+    tmp = Path(tempfile.mkdtemp()); (tmp / "runs").mkdir()
+    old_root, old_state = gui.ROOT, gui.STATE
+    gui.ROOT, gui.STATE = tmp, gui.GuiState(tmp / "data" / "gui-state.json")
+    try:
+        gui.STATE.save_tenant({"name": "acme", "client_id": "svc@1111111111.iam.panserviceaccount.com", "client_secret": "s"})
+        (tmp / "runs" / "gui-20261129-101500-browser-apply.log").write_text(
+            "$ prisma_browser.py apply -u access-data,signin -y\n Tenant    : acme   TSG 1111111111\n"
+            "  [+] (1/3) Access & Data rule: A - created\n  [!] (2/3) Access & Data rule: B - FAILED\n"
+            "  [=] (3/3) Sign-in rule: C - already on the tenant\n Deploy : draft not published (failures)\n[exit 2]\n")
+        (tmp / "runs" / "gui-20261130-090000-browser-apply.log").write_text(" Tenant    : other   TSG 2222222222\n[exit 0]\n")
+        h = gui.run_history("acme", "browser")
+        assert len(h) == 1 and h[0]["status"] == "partial" and h[0]["when"] == "2026-11-29 10:15", h
+        assert h[0]["counts"] == {"created": 1, "kept": 1, "failed": 1} and h[0]["packs"] == ["access-data", "signin"]
+        assert gui.run_history("acme", "access") == []
+    finally:
+        gui.ROOT, gui.STATE = old_root, old_state
+    print("OK - run history")
