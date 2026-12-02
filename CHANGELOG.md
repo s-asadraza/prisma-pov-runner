@@ -2,6 +2,12 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.26.0 (2026-12-02)
+- Basic mode (wizard) removed; the tool opens straight into the full view
+- Pack list removed from the left: pick what to push in the Policy preview. Object groups and policy sections are collapsed, open when clicked and each has a check box for the whole group or section. Packs ticked before are kept
+- Previous runs of the tenant (all products: status, counts, report and log) shown on the left under the tenant
+- Demo script and Word test results only include the sections and packs with ticked rules
+
 ## 2.25.1 (2026-12-02)
 - Policy preview: rule sections are collapsed and expand when clicked
 - Removed the SCM authentication profiles line from the users box

@@ -26,53 +26,11 @@
   header .upd { background: #fa582d; color: #fff; border: 0; border-radius: 12px; padding: 3px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
   .chg h4 { margin: 10px 0 4px; font-size: 13px; } .chg ul { margin: 0 0 6px 18px; padding: 0; } .chg li { margin: 2px 0; }
   .chg ol li { margin: 4px 0; }
-  /* ---------- Basic mode: step-by-step wizard */
-  .modesel { display: flex; align-items: center; gap: 8px; color: #b9c0cf; font-size: 12px; font-weight: 600; }
-  .modesel select { width: auto; background: #232b3b; color: #fff; border: 1px solid #3a4458; border-radius: 7px; padding: 6px 28px 6px 10px; font-weight: 600; }
-  body.basic main, body.basic .actionbar, body.basic #productSeg { display: none !important; }
-  #wizard { display: none; max-width: 1100px; margin: 0 auto; padding: 18px 20px 60px; }
-  body.basic #wizard { display: block; }
-  .wz-steps { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
-  .wz-steps button { border: 1px solid var(--line); background: #fff; color: var(--muted); border-radius: 99px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
-  .wz-steps button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .wz-steps button.done { color: var(--ok); border-color: #bfe3cc; }
-  .wz-steps button:disabled { cursor: default; opacity: .55; }
-  .wz-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px; }
-  .wz-card h2 { margin: 0 0 4px; font-size: 20px; } .wz-card .lead { color: var(--muted); margin: 0 0 16px; }
-  .wz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
-  .wz-opt { border: 2px solid var(--line); border-radius: 10px; padding: 14px; cursor: pointer; background: #fff; text-align: left; font: inherit; color: inherit; }
-  .wz-opt:hover { border-color: #f7a68f; } .wz-opt.on { border-color: var(--accent); background: #fff6f3; }
-  .wz-opt b { display: block; font-size: 15px; margin-bottom: 4px; } .wz-opt span { color: var(--muted); font-size: 13px; }
-  .wz-uc { border: 2px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; background: #fff; }
-  .wz-uc.on { border-color: var(--accent); background: #fffaf8; }
-  .wz-uc > label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
-  .wz-uc input[type=checkbox] { margin-top: 4px; accent-color: var(--accent); width: 16px; height: 16px; }
-  .wz-uc .t { font-weight: 700; font-size: 15px; } .wz-uc .d { color: var(--muted); font-size: 13px; margin-top: 2px; }
-  .wz-uc .see { margin: 10px 0 0 26px; font-size: 13px; } .wz-uc .see li { margin: 3px 0; }
-  .wz-uc .see .x { color: var(--ok); }
-  .wz-subs { margin: 8px 0 0 26px; display: grid; gap: 6px; }
-  .wz-sub { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #fff; opacity: .75; }
-  .wz-sub.on { opacity: 1; border-color: #f7c3b3; }
-  .wz-sub > label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
-  .wz-sub input { accent-color: var(--accent); }
-  .wz-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .wz-chip { background: #f2f4f7; border: 1px solid var(--line); border-radius: 99px; padding: 2px 9px; font-size: 12px; color: #344054; cursor: help; }
-  .wz-foot { display: flex; gap: 10px; align-items: center; margin-top: 18px; }
-  .wz-foot .spacer { flex: 1; }
-  .wz-set { width: 100%; border-collapse: collapse; } .wz-set td { padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  .wz-set td:first-child { width: 42%; } .wz-set .lbl { font-weight: 600; } .wz-set .hint { color: var(--muted); font-size: 12px; margin-top: 2px; }
-  .wz-set tr.sec-h td { background: #fde1d8; color: #b93815; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
-  .wz-sum { display: grid; grid-template-columns: 160px 1fr; gap: 6px 14px; margin-bottom: 16px; } .wz-sum div:nth-child(odd) { color: var(--muted); }
-  .wz-prog { height: 10px; background: #eef0f4; border-radius: 99px; overflow: hidden; margin: 8px 0 14px; }
-  .wz-prog div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
-  .wz-log { list-style: none; margin: 0; padding: 0; max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
-  .wz-log li { padding: 7px 12px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
-  .wz-log li:last-child { border-bottom: 0; } .wz-log .ic { width: 20px; text-align: center; font-weight: 700; flex: none; }
-  .wz-log .ok .ic { color: var(--ok); } .wz-log .same .ic { color: var(--muted); } .wz-log .bad { background: #fff4f3; } .wz-log .bad .ic { color: var(--bad); }
-  .wz-log .step { background: #f7f8fa; font-weight: 700; } .wz-log .why { color: var(--bad); font-size: 12px; margin-top: 2px; }
-  .wz-log .sub { color: var(--muted); font-size: 12px; }
-  .wz-banner { padding: 12px 14px; border-radius: 8px; margin-bottom: 12px; font-weight: 600; }
-  .wz-banner.ok { background: #e3f4ea; color: var(--ok); } .wz-banner.bad { background: #fbe6e4; color: var(--bad); } .wz-banner.run { background: #fdf1dc; color: var(--warn); }
+  /* ---------- previous runs (left column) */
+  .runs { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow: auto; }
+  .runs li { padding: 7px 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: flex-start; font-size: 12px; }
+  .runs li:last-child { border-bottom: 0; } .runs .ic { width: 16px; text-align: center; font-weight: 700; flex: none; }
+  .runs .ok .ic { color: var(--ok); } .runs .bad .ic { color: var(--bad); }
 
   main { display: grid; grid-template-columns: 380px 1fr; gap: 16px; padding: 16px 20px 96px; max-width: 1600px; margin: 0 auto; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -119,7 +77,7 @@
   .tag.allow, .tag.enable { background: #e3f4ea; color: var(--ok); }
   .tag.prompt, .tag.decrypt, .tag.no-decrypt { background: #fdf1dc; color: var(--warn); }
   .group-h td { background: #f6f7f9; font-weight: 700; font-size: 12px; color: #475069; }
-  tr.sec-t { cursor: pointer; user-select: none; } tr.sec-t:hover td { background: #fff4f0; }
+  tr.sec-t { cursor: pointer; user-select: none; } tr.group-h .chev { margin-right: 4px; } tr.sec-t:hover td { background: #fff4f0; }
   .chev { display: inline-block; width: 14px; color: #fa582d; font-size: 12px; }
   .sec-h td { font-weight: 600; font-size: 12px; color: #fa582d; padding-top: 10px; border-bottom: 1px solid #fde1d8; }
   td.ck, th.ck { width: 30px; text-align: center; } td.ck input, th.ck input { accent-color: var(--accent); cursor: pointer; }
@@ -175,8 +133,6 @@
 <body>
 <header>
   <div class="brand"><img class="logo" src="/logo.svg" alt="">Prisma SASE POV Runner</div>
-  <label class="modesel" data-tip="Basic: a step-by-step wizard. Advanced: every option, rule by rule.">Mode
-    <select id="modeSel"><option value="basic">Basic</option><option value="advanced">Advanced</option></select></label>
   <div class="seg" id="productSeg">
     <button data-p="browser" class="on" data-tip="Work with Prisma Browser policy: sign-in, access &amp; data, browser security and customization rulebases.">Prisma Browser</button>
     <button data-p="access" data-tip="Work with Prisma Access policy in Strata Cloud Manager: security, decryption, DLP, GenAI and ZTNA rules.">Prisma Access</button>
@@ -193,7 +149,6 @@
   <button class="upd" id="updBadge" style="display:none" data-tip="A newer version is available. Click to see what changed and how to update.">Update available</button>
 </header>
 
-<div id="wizard"></div>
 <main>
   <aside style="display:flex;flex-direction:column;gap:16px" id="aside">
     <section class="card" id="tenantCard">
@@ -231,13 +186,8 @@
     </section>
 
     <section class="card">
-      <h2 id="packsTitle">Use-case packs</h2>
-      <div class="body">
-        <div class="row small" style="margin-bottom:8px">
-          <a href="#" id="selAll" data-tip="Tick every pack for this product.">Select all</a><span class="muted">·</span><a href="#" id="selNone" data-tip="Untick all packs.">Clear</a>
-        </div>
-        <div class="packs" id="packs"></div>
-      </div>
+      <h2>Previous runs</h2>
+      <div class="body" id="runsBox"><span class="small muted">Select a tenant.</span></div>
     </section>
   </aside>
 
@@ -320,7 +270,7 @@ const GROUP_ORDER = ["edlp_policy","dlp_data_profile","pab_custom_app","pab_priv
   "security_rule","decryption_rule","profile_group","url_access_profile","url_category","application_filter",
   "address","address_group","hip_object","hip_profile","tag"];
 
-const S = { openSec: new Set(), meta: null, product: "browser", selected: {},
+const S = { openSec: new Set(), oldSel: {}, hist: {}, meta: null, product: "browser", selected: {},
             plan: null, ov: {}, excl: {}, dlp: {},
             job: null, timer: null };
 
@@ -336,7 +286,8 @@ async function api(path, body) {
 async function init() {
   S.meta = await api("/api/meta");
   for (const p of Object.keys(S.meta.products)) {
-    S.selected[p] = new Set(store.get("pov.sel." + p, []));
+    S.selected[p] = new Set(S.meta.products[p].packs.map(x => x.key));   // every pack; ticks pick what is pushed
+    S.oldSel[p] = store.get("pov.v3." + p, false) ? null : store.get("pov.sel." + p, null);
     S.excl[p] = new Set(store.get("pov.excl." + p, []));
   }
   $("#ver").textContent = "v" + S.meta.version;
@@ -362,8 +313,6 @@ async function init() {
   $("#cid").addEventListener("input", onClientId);
   document.querySelectorAll("#productSeg button").forEach(b => b.onclick = () => setProduct(b.dataset.p));
   document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTab(b.dataset.t));
-  $("#selAll").onclick = (e) => { e.preventDefault(); packs().forEach(p => S.selected[S.product].add(p.key)); renderPacks(); refresh(); };
-  $("#selNone").onclick = (e) => { e.preventDefault(); S.selected[S.product].clear(); renderPacks(); refresh(); };
   $("#btnTest").onclick = () => run("test");
   $("#btnCheck").onclick = () => run("check");
   $("#btnExport").onclick = () => run("export");
@@ -377,8 +326,8 @@ async function init() {
   $("#btnDlp").onclick = () => loadDlp();
   $("#btnInspect").onclick = () => run("inspect");
   setProduct("browser");
-  $("#modeSel").onchange = e => setMode(e.target.value);
-  setMode("basic");          // the POV Runner always opens in Basic mode
+  $("#tenant").addEventListener("change", () => renderRuns());
+  renderRuns();
 }
 
 function packs() { return S.meta.products[S.product].packs; }
@@ -730,8 +679,7 @@ function setProduct(p) {
   $("#btnCleanup").dataset.tip = "Delete the ticked items from the tenant (all items of the selected packs if nothing is unticked). Asks to confirm first.";
   renderDlp();
   if (be === "pab") { const t = tenantObj(); if (t && t.secret_available) loadIdentity(false); }
-  $("#packsTitle").textContent = S.meta.products[p].name + " packs";
-  renderPacks(); refresh();
+  refresh();
 }
 
 function setTab(t) {
@@ -747,25 +695,7 @@ function depsOf(keys) {
 }
 
 function rememberSel() {
-  store.set("pov.sel." + S.product, [...S.selected[S.product]]);
   store.set("pov.excl." + S.product, [...S.excl[S.product]]);
-}
-
-function renderPacks() {
-  const sel = S.selected[S.product]; const deps = depsOf([...sel]);
-  $("#packs").innerHTML = packs().map(p => {
-    const on = sel.has(p.key), dep = !on && deps.has(p.key);
-    return `<div class="pack ${on ? "on" : ""} ${dep ? "dep" : ""}" data-k="${esc(p.key)}"
-      data-tip="${esc(p.description)}${dep ? " (added automatically: a selected pack needs it)" : ""}${p.prerequisites.length ? ` Prerequisites: ${p.prerequisites.length}, see Demo script.` : ""}">
-      <div class="t"><input type="checkbox" ${on || dep ? "checked" : ""} ${dep ? "disabled" : ""}>
-        ${esc(p.title)}<span class="n">${p.items.length} items</span></div>
-      ${dep ? `<div class="req">auto-added</div>` : ""}
-    </div>`;
-  }).join("");
-  document.querySelectorAll(".pack").forEach(el => el.onclick = () => {
-    const k = el.dataset.k; if (deps.has(k) && !sel.has(k)) return;
-    sel.has(k) ? sel.delete(k) : sel.add(k); renderPacks(); refresh();
-  });
 }
 
 // ------------------------------------------------------------------ plan / variables / demo
@@ -786,6 +716,16 @@ async function refresh() {
                                            vars: curOv(), options: { mode: $("#optMode").value },
                                            exclude: [...S.excl[S.product]] });
     if (seq !== refreshSeq) return;
+    // first run after the pack list moved into the preview: keep the packs that were ticked before
+    const old = S.oldSel[S.product];
+    if (old !== undefined) {
+      S.oldSel[S.product] = undefined; store.set("pov.v3." + S.product, true);
+      if (Array.isArray(old) && old.length) {
+        const keep = depsOf(old); old.forEach(k => keep.add(k));
+        const drop = plan.items.filter(i => !keep.has(i.usecase)).map(i => i.name);
+        if (drop.length) return setExcluded(drop, true);
+      }
+    }
     S.plan = plan; renderPlan(); renderVars(); renderDemo();
   } catch (e) {
     $("#pane-plan").innerHTML = `<div class="empty" style="color:var(--bad)">${esc(e.message)}</div>`;
@@ -869,16 +809,19 @@ function renderPlan() {
     <table><thead><tr><th class="ck"></th><th style="width:36px">#</th><th>Name</th><th style="width:90px">Action</th><th>What it does</th>${backend() === "pab" ? '<th style="width:170px">Users</th>' : ""}<th style="width:120px">Pack</th></tr></thead><tbody>`;
   for (const k of kinds) {
     const g = groups[k]; const allOn = g.every(([it]) => it.sel !== "off"); const someOn = g.some(([it]) => it.sel !== "off");
-    html += `<tr class="group-h"><td class="ck"><input type="checkbox" data-tip="Tick or untick every item in this group." data-group="${esc(k)}" ${allOn ? "checked" : ""} ${!allOn && someOn ? 'data-indet="1"' : ""}></td>
-      <td colspan="${backend() === "pab" ? 6 : 5}">${esc(KIND_LABEL[k] || k)} · ${g.filter(([it]) => it.sel !== "off").length}/${g.length}</td></tr>`;
+    const gk = "g|" + k, gOpen = S.openSec.has(gk), span = backend() === "pab" ? 6 : 5;
+    html += `<tr class="group-h sec-t" data-sec="${esc(gk)}"><td class="ck"><input type="checkbox" data-tip="Tick or untick every item in this group." data-group="${esc(k)}" ${allOn ? "checked" : ""} ${!allOn && someOn ? 'data-indet="1"' : ""}></td>
+      <td colspan="${span}"><span class="chev">${gOpen ? "▾" : "▸"}</span>${esc(KIND_LABEL[k] || k)} · ${g.filter(([it]) => it.sel !== "off").length}/${g.length}</td></tr>`;
     let lastSec = null;
     g.forEach(([it, i], n) => {
-      const sk = it.section ? k + "|" + it.section : "", open = !sk || S.openSec.has(sk);
+      const sk = it.section ? k + "|" + it.section : "", open = gOpen && (!sk || S.openSec.has(sk));
       if (it.section && it.section !== lastSec) {
         lastSec = it.section;
-        const inSec = g.filter(([x]) => x.section === it.section);
-        html += `<tr class="sec-h sec-t" data-sec="${esc(sk)}" data-tip="Click to ${open ? "collapse" : "expand"}"><td class="ck"><span class="chev">${open ? "▾" : "▸"}</span></td><td colspan="${backend() === "pab" ? 6 : 5}">${esc(it.section.replace(/ - [^-]+$/, ""))}
-          <span class="muted">· ${inSec.filter(([x]) => x.sel !== "off").length}/${inSec.length}</span></td></tr>`;
+        const inSec = g.filter(([x]) => x.section === it.section), on = inSec.filter(([x]) => x.sel !== "off").length;
+        html += `<tr class="sec-h sec-t" data-sec="${esc(sk)}"${gOpen ? "" : ' style="display:none"'}><td class="ck"><input type="checkbox" data-sec-names="${esc(JSON.stringify(inSec.map(([x]) => x.name)))}"
+            data-tip="Tick or untick every rule in this section." ${on === inSec.length ? "checked" : ""} ${on && on < inSec.length ? 'data-indet="1"' : ""}></td>
+          <td colspan="${span}" style="padding-left:22px"><span class="chev">${S.openSec.has(sk) ? "▾" : "▸"}</span>${esc(it.section.replace(/ - [^-]+$/, ""))}
+          <span class="muted">· ${on}/${inSec.length}</span></td></tr>`;
       }
       const a = actionOf(it);
       const auto = it.sel === "auto";
@@ -890,6 +833,9 @@ function renderPlan() {
   }
   $("#pane-plan").innerHTML = html + "</tbody></table>";
   document.querySelectorAll("#pane-plan [data-indet]").forEach(cb => cb.indeterminate = true);
+  document.querySelectorAll("#pane-plan tr.sec-t input").forEach(cb => cb.onclick = e => e.stopPropagation());
+  document.querySelectorAll("#pane-plan input[data-sec-names]").forEach(cb => cb.onchange = () =>
+    setExcluded(JSON.parse(cb.dataset.secNames), !cb.checked));
   document.querySelectorAll("#pane-plan tr.sec-t").forEach(tr => tr.onclick = () => {
     const sk = tr.dataset.sec; S.openSec.has(sk) ? S.openSec.delete(sk) : S.openSec.add(sk); renderPlan();
   });
@@ -983,7 +929,9 @@ function renderDemo() {
   // Prisma Browser steps carry a section (policy group): one table grouped like the policies, with what to
   // expect in Prisma Browser and in the Prisma Browser Extension. Other packs keep a table each.
   const byKey = Object.fromEntries(packs().map(p => [p.key, p]));
-  const sel = S.plan.order.map(k => byKey[k]).filter(Boolean);
+  // packs with at least one ticked item (packs with nothing to create are guided steps: always shown)
+  const ticked = new Set(S.plan.items.filter(i => i.sel === "on").map(i => i.usecase));
+  const sel = S.plan.order.map(k => byKey[k]).filter(p => p && (ticked.has(p.key) || !p.items.length));
   let html = "";
   for (const p of sel) {
     const cl = p.checklist || [];
@@ -1001,7 +949,8 @@ function renderDemo() {
     const s = secLabel(d.section); (grouped[s] = grouped[s] || []).push(d); if (!order.includes(s)) order.push(s);
   }
   const td = x => `<td>${rich(fill(x || ""))}</td>`;
-  const secs = order.filter(s => grouped[s]);
+  const onSecs = new Set((S.plan.items || []).filter(i => i.sel === "on" && i.section).map(i => secLabel(i.section)));
+  const secs = order.filter(s => grouped[s] && onSecs.has(s));   // only sections with a ticked rule
   S.demoTables = [];
   if (secs.length) S.demoTables.push({ title: "Prisma Browser tests",
     columns: ["What", "How", "Behavior (Prisma Browser)", "Behavior (Prisma Extension)"],
@@ -1181,7 +1130,7 @@ function options() {
 
 function updateButtons() {
   const busy = S.job && S.job.status === "running";
-  const hasSel = S.selected[S.product].size > 0 && (!S.plan || selCounts().on > 0);
+  const hasSel = !!S.plan && selCounts().on > 0;
   ["#btnCheck", "#btnExport", "#btnApply", "#btnCommit", "#btnCleanup"].forEach(id => $(id).disabled = busy || !hasSel);
   ["#btnTest"].forEach(id => $(id).disabled = busy);
 }
@@ -1201,11 +1150,11 @@ function confirmRun(cmd, commit) {
   const part = sc.partial ? ` <b>Only the ${sc.on} selected item(s)</b>` + (sc.auto ? ` plus ${sc.auto} they require` : "") + "." : "";
   let body, warn = "", buttons;
   if (cmd === "apply") {
-    body = `Create <b>${n}</b> ${prod} items from <b>${esc(S.plan?.order.join(", "))}</b>${access ? ` in folder <b>${folderTxt}</b>` : ""}.${part}` +
+    body = `Create <b>${n}</b> ${prod} items from <b>${esc([...new Set((S.plan?.items || []).filter(i => i.sel === "on").map(i => i.usecase))].join(", "))}</b>${access ? ` in folder <b>${folderTxt}</b>` : ""}.${part}` +
       (sc.partial && access ? " All POV rules already on the tenant are re-ordered so the sequence stays correct." : "") +
       `<br><br>` + (commit ? `Then ${commitTxt}. Items already on the tenant are reused.` : waitTxt + (edlp ? "" : ` Use <b>Push and commit</b> later to make them live.`));
     if (access && !(S.plan?.items || []).filter(i => i.sel === "on" || i.sel === "auto").some(i => i.kind.endsWith("_rule")))
-      warn = `<p style="color:var(--bad)"><b>No security rules selected.</b> These packs only create shared objects (tags, URL categories, profiles), so nothing will appear in the Security Policy. Tick <b>Internet security</b>, <b>GenAI</b>, <b>DLP</b>, <b>ZTNA</b> or <b>Decryption</b> for rules.</p>`;
+      warn = `<p style="color:var(--bad)"><b>No security rules selected.</b> These packs only create shared objects (tags, URL categories, profiles), so nothing will appear in the Security Policy. Tick the security or decryption rules in the Policy preview.</p>`;
     buttons = [["Cancel", null], [commit ? "Push and commit" : "Push", () => run("apply"), "primary"]];
   } else {
     body = (sc.partial ? `<span style="color:var(--bad)">Delete</span> only the <b>${sc.on}</b> selected item(s) (objects they use are kept).`
@@ -1244,10 +1193,10 @@ async function poll() {
   if (!j) return;
   const pre = $("#log"); const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 30;
   pre.textContent = j.log; if (atBottom) pre.scrollTop = pre.scrollHeight;
-  wzOnJob(j);
   $("#cntLog").textContent = j.status === "running" ? "●" : "";
   if (j.status === "running") { S.timer = setTimeout(poll, 700); return; }
   S.job.status = j.status;
+  renderRuns(true);
   const label = { done: "completed", failed: "failed", partial: "completed with failures" }[j.status];
   setJobPill(j.status, `${S.job.cmd} ${label}`);
   if (S.job.cmd === "test") { const p = $("#connPill"); p.className = "pill " + (j.status === "done" ? "ok" : "bad"); p.textContent = j.status === "done" ? "connected" : "failed"; }
@@ -1255,432 +1204,34 @@ async function poll() {
   updateButtons();
 }
 
-// ================================================================== Basic mode: step-by-step wizard
-// Uses the same state and server calls as the Advanced view (tenant, packs, overrides, plan, run), so switching
-// modes keeps every choice.
-const WZ = { step: 0, users: {}, action: "commit", log: null, raw: false };
-const WZ_STEPS = ["Tenant", "Technology", "Users", "Use cases", "Settings", "Run", "Progress"];
-const WZ_TECH = {
-  browser: "Access · Data protection · GenAI · Posture",
-  access: "SWG · Decryption · DLP · GenAI · ZTNA",
-  adem: "Experience scores · App tests · Self-serve",
-  edlp: "USB · Print · Network shares",
-};
-// variables that hold "who the policy applies to", per product (Prisma Browser uses its own user picker)
-const WZ_USER_VARS = { access: ["internet_users", "decrypt_users", "dlp_users", "genai_users", "ztna_web_users", "ztna_admin_users"],
-                       adem: ["adem_users"], edlp: ["edlp_users"] };
-const WZ_HIDE_VARS = new Set(["pab_scope", "pab_scope_default", "pab_rule_scopes", "pab_dlp", "edlp_data_profile", "dlp_data_profiles"]);
-
-function setMode(m) {
-  document.body.classList.toggle("basic", m === "basic");
-  $("#modeSel").value = m;
-  const card = $("#tenantCard");
-  if (m === "basic") { wzGo(WZ.step); }
-  else { $("#aside").prepend(card); renderPacks(); refresh(); }
-}
-function wzTenantOk() { const t = tenantObj(); return !!(t && t.secret_available); }
-function wzUsecases() { return packs().filter(p => p.items.length); }       // packs with something to create
-function wzReach(i) {   // how far the user may jump
-  if (i <= 1) return i === 0 || wzTenantOk();
-  if (i <= 3) return wzTenantOk();
-  if (i <= 5) return wzTenantOk() && S.selected[S.product].size > 0;
-  return !!S.job;
-}
-async function wzGo(i) {
-  if (!wzReach(i)) return;
-  WZ.step = i;
-  if (i === 4 || i === 5) await refresh();          // settings and summary need the current plan
-  wzRender();
-  window.scrollTo(0, 0);
-}
-function wzNav(nextOk, nextLabel = "Next") {
-  return `<div class="wz-foot">${WZ.step ? `<button class="btn" id="wzBack">Back</button>` : ""}<span class="spacer"></span>
-    ${nextLabel ? `<button class="btn primary" id="wzNext" ${nextOk ? "" : "disabled"}>${nextLabel}</button>` : ""}</div>`;
-}
-function wzRender() {
-  const card = $("#tenantCard"); if (card && card.closest("#wizard")) $("#aside").prepend(card);   // keep it safe while re-drawing
-  const steps = WZ_STEPS.map((n, i) => `<button data-s="${i}" class="${i === WZ.step ? "on" : i < WZ.step ? "done" : ""}" ${wzReach(i) ? "" : "disabled"}>${i + 1}. ${n}</button>`).join("");
-  const body = [wzTenant, wzTech, wzUsers, wzCases, wzSettings, wzRun, wzProgress][WZ.step]();
-  const w = $("#wizard");
-  w.innerHTML = `<div class="wz-steps">${steps}</div><div class="wz-card" id="wzCard">${body}</div>`;
-  w.querySelectorAll(".wz-steps button").forEach(b => b.onclick = () => wzGo(+b.dataset.s));
-  if ($("#wzBack")) $("#wzBack").onclick = () => wzGo(WZ.step - 1);
-  if ($("#wzNext")) $("#wzNext").onclick = () => wzGo(WZ.step + 1);
-  [, , wzUsersBind, wzCasesBind, wzSettingsBind, wzRunBind, wzProgressBind][WZ.step]?.();
-  if (WZ.step === 0) { $("#wzTenantSlot").appendChild($("#tenantCard")); wzWatchTenant(); }
-}
-
-// ---- 1. tenant: the same tenant card as Advanced, moved into the wizard
-function wzTenant() {
-  return `<h2>Tenant</h2>
-    <div id="wzTenantSlot" style="max-width:460px"></div>${wzAllRuns()}${wzNav(wzTenantOk())}`;
-}
-function wzAllRuns() {
-  // previous runs of the selected tenant, all technologies, newest first
-  if (!wzTenantOk()) return "";
-  const prods = Object.keys(S.meta.products);
-  const missing = prods.filter(k => WZ.hist[tkey() + "|" + k] === undefined);
-  if (missing.length) { Promise.all(missing.map(wzHistory)).then(() => WZ.step === 0 && wzRender()); return `<p class="small muted" style="margin-top:14px">Loading previous runs…</p>`; }
-  const runs = prods.flatMap(k => (WZ.hist[tkey() + "|" + k] || []).map(r => ({ ...r, product: k })))
-    .filter(r => r.command !== "test").sort((a, b) => b.when.localeCompare(a.when)).slice(0, 8);
-  if (!runs.length) return `<p class="small muted" style="margin-top:14px">Previous runs: none</p>`;
-  return `<div style="margin-top:16px"><div class="small" style="font-weight:700;margin-bottom:4px">Previous runs on this tenant</div>
-    <ul class="wz-log">${runs.map(r => `<li class="${r.status === "done" ? "ok" : "bad"}"><span class="ic">${r.status === "done" ? "✓" : "✕"}</span>
-      <div><b>${esc(S.meta.products[r.product].name)}</b> · ${wzRunLine(r)}</div></li>`).join("")}</ul></div>`;
-}
-function wzWatchTenant() {
-  if (WZ.watching) return; WZ.watching = true;
-  const upd = () => { if (WZ.step === 0) wzRender(); };
-  $("#tenant").addEventListener("change", upd); $("#btnSaveTenant").addEventListener("click", () => setTimeout(upd, 1000));
-}
-
-// ---- previous runs (from the job logs on the server)
-WZ.hist = {};
-async function wzHistory(product) {
+// ================================================================== previous runs (from the job logs on the server)
+async function runHistory(product) {
   const key = tkey() + "|" + product;
-  if (WZ.hist[key] === undefined) {
-    WZ.hist[key] = null;
-    try { WZ.hist[key] = (await api(`/api/history?tenant=${encodeURIComponent(tenantName() || "")}&product=${product}`)).runs; }
-    catch { WZ.hist[key] = []; }
+  if (S.hist[key] === undefined) {
+    S.hist[key] = null;
+    try { S.hist[key] = (await api(`/api/history?tenant=${encodeURIComponent(tenantName() || "")}&product=${product}`)).runs; }
+    catch { S.hist[key] = []; }
   }
-  return WZ.hist[key];
+  return S.hist[key];
 }
-function wzRunLine(r) {
+function runLine(r) {
   const c = Object.entries(r.counts || {}).map(([k, v]) => `${v} ${k}`).join(" · ");
   const cmd = { apply: "push", cleanup: "cleanup", check: "check", export: "export", test: "connection test", inspect: "inspect" }[r.command] || r.command;
-  const st = r.status === "done" ? `<span class="pill ok">ok</span>` : r.status === "partial" ? `<span class="pill warn">partly failed</span>` : `<span class="pill bad">failed</span>`;
-  return `${st} <b>${esc(r.when)}</b> · ${esc(cmd)}${c ? " · " + esc(c) : ""}${r.deploy ? ` · <span class="muted">${esc(r.deploy)}</span>` : ""}
-    ${r.report ? ` · <a target="_blank" href="/api/file?path=${encodeURIComponent(r.report)}">report</a>` : ""}
-    · <a target="_blank" href="/api/file?path=${encodeURIComponent(r.log)}">log</a>`;
+  const st = r.status === "done" ? "" : r.status === "partial" ? ` <span class="pill warn">partly failed</span>` : ` <span class="pill bad">failed</span>`;
+  return `<b>${esc(r.when)}</b> · ${esc(cmd)}${st}${c ? `<div class="muted">${esc(c)}</div>` : ""}${r.deploy ? `<div class="muted">${esc(r.deploy)}</div>` : ""}
+    <div>${r.report ? `<a target="_blank" href="/api/file?path=${encodeURIComponent(r.report)}">report</a> · ` : ""}<a target="_blank" href="/api/file?path=${encodeURIComponent(r.log)}">log</a></div>`;
 }
-
-// ---- 2. technology
-function wzTech() {
-  const order = ["browser", "access", "adem", "edlp"].filter(k => S.meta.products[k]);
-  const cards = order.map(k => [k, S.meta.products[k]]).map(([k, p]) => {
-    const h = WZ.hist[tkey() + "|" + k]; const last = h && h.find(r => r.command === "apply" || r.command === "cleanup");
-    return `<button class="wz-opt ${S.product === k ? "on" : ""}" data-p="${k}"><b>${esc(p.name)}</b><span>${esc(WZ_TECH[k] || "")}</span>
-      <div class="small" style="margin-top:8px;color:${last ? (last.status === "done" ? "var(--ok)" : "var(--bad)") : "var(--muted)"}">${last ? `Last push ${esc(last.when)} · ${last.status === "done" ? "ok" : "failed"}` : "No runs yet"}</div></button>`;
-  }).join("");
-  Object.keys(S.meta.products).forEach(k => { if (WZ.hist[tkey() + "|" + k] === undefined) wzHistory(k).then(() => WZ.step === 1 && wzRender()); });
-  setTimeout(() => document.querySelectorAll("#wzCard .wz-opt[data-p]").forEach(b => b.onclick = () => { setProduct(b.dataset.p); wzRender(); }), 0);
-  return `<h2>Technology</h2>
-    <div class="wz-grid" style="margin-top:12px">${cards}</div>${wzNav(true)}`;
-}
-
-// ---- 3. users
-function wzUserLabel() {
-  if (backend() === "pab") { const d = defScope(); return !d || d.any ? "All users" : scopeLabel(d); }
-  const vars = (WZ_USER_VARS[S.product] || []); const o = curOv();
-  const v = vars.map(k => o[k]).find(x => x !== undefined);
-  return !v || (Array.isArray(v) && v[0] === "any") ? "All users" : (Array.isArray(v) ? v.join(", ") : String(v));
-}
-function wzUsers() {
-  // default: one test user (safest for a POV) unless a group / all users was already chosen
-  const lab = wzUserLabel(), stored = backend() === "pab" ? defScope() : (WZ_USER_VARS[S.product] || []).some(k => k in curOv());
-  const mode = WZ.users[S.product] || (stored && (lab === "All users" || lab.includes(",") || backend() === "pab" && (defScope().userGroups || []).length) ? "multi" : "single");
-  WZ.users[S.product] = mode;
-  let pick;
-  if (backend() === "pab") {
-    const d = S.ident[tkey()];
-    if (!d) { loadIdentity(true).then(() => WZ.step === 2 && wzRender()); }
-    const def = defScope(); const cur = def && !def.any && (def.users || []).length === 1 && !(def.userGroups || []).length ? def.users[0].id : "";
-    pick = mode === "single"
-      ? (!d || d.error ? `<p class="muted">${d?.error ? "Could not load users: " + esc(d.error) : "Loading the users synced to Prisma Browser…"}</p>`
-         : `<label class="f">Test user</label>
-            <input type="text" id="wzUq" placeholder="Search ${d.users.length.toLocaleString()} users…" style="max-width:460px;margin-bottom:6px">
-            <select id="wzU" size="8" style="max-width:460px">${d.users.slice(0, 500).map(u => `<option value="${esc(u.id)}" ${u.id === cur ? "selected" : ""}>${esc(u.name)}${u.email && u.email !== u.name ? " - " + esc(u.email) : ""}</option>`).join("")}</select>`)
-      : `<p>Users: <b>${esc(wzUserLabel())}</b></p>
-         <div class="row"><button class="btn" id="wzAll">All users</button><button class="btn" id="wzPick">Pick groups and users…</button></div>`;
-  } else {
-    const vars = (WZ_USER_VARS[S.product] || []);
-    if (!vars.length) pick = `<p class="muted">Not user-based.</p>`;
-    else {
-      const cur = wzUserLabel();
-      pick = mode === "single"
-        ? `<label class="f">User (e.g. user@acme.com)</label>
-           <input type="text" id="wzUname" style="max-width:460px" value="${cur === "All users" ? "" : esc(cur)}">`
-        : `<label class="f">Groups (comma-separated) · empty = all users</label>
-           <input type="text" id="wzGroups" style="max-width:460px" value="${cur === "All users" ? "" : esc(cur)}" placeholder="all users">`;
-    }
-  }
-  return `<h2>Users</h2>
-    <div class="wz-grid" style="margin:12px 0 16px">
-      <button class="wz-opt ${mode === "single" ? "on" : ""}" data-m="single"><b>Single user</b><span>One test user</span></button>
-      <button class="wz-opt ${mode === "multi" ? "on" : ""}" data-m="multi"><b>Multiple users</b><span>Groups · All users</span></button>
-    </div>${pick}${wzNav(wzUsersOk(mode))}
-    `;
-}
-function wzUsersOk(mode) {
-  if (mode !== "single") return true;
-  if (backend() === "pab") { const d = defScope(); return !!(d && !d.any && ((d.users || []).length + (d.userGroups || []).length)); }
-  return !(WZ_USER_VARS[S.product] || []).length || wzUserLabel() !== "All users";
-}
-function wzUsersBind() {
-  document.querySelectorAll("#wzCard .wz-opt[data-m]").forEach(b => b.onclick = () => { WZ.users[S.product] = b.dataset.m; wzRender(); });
-  if ($("#wzU")) {
-    const d = S.ident[tkey()];
-    $("#wzU").onchange = () => { const u = d.users.find(x => x.id === $("#wzU").value); if (u) saveScope("", { userGroups: [], users: [{ id: u.id, name: u.name }] }, true).then(() => { if ($("#wzNext")) $("#wzNext").disabled = false; }); };
-    $("#wzUq").oninput = () => { const q = $("#wzUq").value.toLowerCase();
-      $("#wzU").innerHTML = d.users.filter(u => (u.name + " " + (u.email || "")).toLowerCase().includes(q)).slice(0, 500)
-        .map(u => `<option value="${esc(u.id)}">${esc(u.name)}${u.email && u.email !== u.name ? " - " + esc(u.email) : ""}</option>`).join(""); };
-  }
-  if ($("#wzAll")) $("#wzAll").onclick = async () => { await saveScope("", { any: true }, true); wzRender(); };
-  if ($("#wzPick")) $("#wzPick").onclick = async () => { await pickScope(""); const t = setInterval(() => { if (!$("#dlg").open) { clearInterval(t); wzRender(); } }, 300); };
-  const setVars = (val) => { const o = curOv(); (WZ_USER_VARS[S.product] || []).forEach(k => { if (val === null) delete o[k]; else o[k] = val; }); saveOv(); };
-  if ($("#wzUname")) $("#wzUname").oninput = () => { const v = $("#wzUname").value.trim(); setVars(v ? [v] : null); $("#wzNext").disabled = !v; };
-  if ($("#wzGroups")) $("#wzGroups").onchange = () => { const v = $("#wzGroups").value.split(",").map(x => x.trim()).filter(Boolean); setVars(v.length ? v : null); };
-}
-
-// ---- 4. use cases with what the customer will see
-function wzFillRaw(text, pack) {
-  return String(text || "").replace(/\$\{(\w+)\}/g, (m, k) => {
-    const tsg = String(tenantObj()?.tsg_id || "");
-    const v = S.plan?.variables?.[k] ?? pack.variables?.[k] ?? (k === "prefix" ? "POV" + tsg.slice(-3) : undefined);
-    return v === undefined ? m : Array.isArray(v) ? v.join(", ") : typeof v === "object" ? "" : v; });
-}
-function wzPrefix() { return S.plan?.variables?.prefix || "POV" + String(tenantObj()?.tsg_id || "").slice(-3); }
-const WZ_RULE_KINDS = new Set(["security_rule", "decryption_rule", "edlp_policy", "pab_access_rule", "pab_security_rule",
-  "pab_signin_rule", "pab_customization_rule"]);
-function wzGroups(p) {
-  // sub use cases: the policy sections (Prisma Browser), otherwise one per policy rule.
-  // Supporting objects (tags, profiles, URL lists, addresses...) are not listed: they go with the use case.
-  const pre = wzPrefix();
-  const nm = it => String(it.name || "").replace(/\$\{prefix\}/g, pre);
-  const build = bySection => {
-    const g = new Map();
-    for (const it of p.items) {
-      const label = bySection ? (it.section || null)
-        : WZ_RULE_KINDS.has(it.kind) ? (it.desc || nm(it).replace(new RegExp("-" + pre + "$"), "").replace(/^PAB-/, "").replace(/-/g, " ")) : null;
-      if (!label) continue;
-      if (!g.has(label)) g.set(label, { names: [], rules: [] });
-      g.get(label).names.push(nm(it)); g.get(label).rules.push(nm(it).replace(new RegExp("-" + pre + "$"), ""));
-    }
-    return [...g.entries()].map(([label, v]) => [label, v.names, v.rules]);
-  };
-  // one section only: split by rule instead
-  const sec = build(true);
-  return sec.length > 1 ? sec : build(false);
-}
-function wzChip(d, p) {
-  return `<span class="wz-chip" data-tip="${esc(wzFillRaw(d.expect, p).replace(/`|\*\*/g, ""))}">${esc(wzFillRaw(d.show, p).replace(/`|\*\*/g, ""))}</span>`;
-}
-function wzCases() {
-  const sel = S.selected[S.product], excl = S.excl[S.product];
-  const list = wzUsecases().map(p => {
-    const groups = wzGroups(p), on = sel.has(p.key), demo = p.demo || [];
-    if (groups.length > 1) {
-      // a test belongs to a sub use case when it names that section or one of its rules
-      const used = new Set();
-      const testsOf = (label, rules) => demo.filter((d, i) => {
-        const txt = [d.section, d.how, d.expect, d.where].map(x => String(x || "")).join(" ");
-        const hit = (d.section && String(d.section).replace(/\s*-\s*\$\{prefix\}$/, "") === label) ||
-          (!d.section && rules.some(r => r && txt.includes(r)));
-        if (hit && !used.has(i)) { used.add(i); return true; } return false;
-      });
-      const subs = groups.map(([label, names, rules], gi) => {
-        const off = names.every(n => excl.has(n)), part = !off && names.some(n => excl.has(n));
-        const chips = testsOf(label, rules).map(d => wzChip(d, p)).join("");
-        return `<div class="wz-sub ${on && !off ? "on" : ""}"><label><input type="checkbox" data-g="${esc(p.key)}|${gi}" ${on && !off ? "checked" : ""} ${on ? "" : "disabled"}>
-          <b>${esc(label)}</b>${names.length > 1 ? ` <span class="muted small">${names.length} rules</span>` : ""}${part ? ` <span class="muted small">· some unticked in Advanced</span>` : ""}</label>
-          ${chips ? `<div class="wz-chips">${chips}</div>` : ""}</div>`;
-      }).join("");
-      const rest = demo.filter((d, i) => !used.has(i)).map(d => wzChip(d, p)).join("");
-      return `<div class="wz-uc ${on ? "on" : ""}"><label><input type="checkbox" data-k="${esc(p.key)}" ${on ? "checked" : ""}>
-        <div><div class="t">${esc(p.title)}</div>${rest ? `<div class="wz-chips">${rest}</div>` : ""}</div></label><div class="wz-subs">${subs}</div></div>`;
-    }
-    const chips = demo.map(d => wzChip(d, p)).join("");
-    return `<div class="wz-uc ${on ? "on" : ""}"><label><input type="checkbox" data-k="${esc(p.key)}" ${on ? "checked" : ""}>
-      <div><div class="t">${esc(p.title)}</div>${chips ? `<div class="wz-chips">${chips}</div>` : ""}</div></label></div>`;
-  }).join("");
-  return `<h2>Use cases</h2><p class="lead small">Tick the parts to run. Hover a test to see the expected result.</p>
-    <div class="row small" style="margin-bottom:10px"><a href="#" id="wzAllUc">Select all</a><span class="muted">·</span><a href="#" id="wzNoUc">Clear</a></div>
-    ${list}${wzNav(sel.size > 0)}`;
-}
-function wzCasesBind() {
-  const sel = S.selected[S.product], excl = S.excl[S.product];
-  const done = () => { rememberSel(); renderPacks(); wzRender(); };
-  document.querySelectorAll("#wzCard input[data-g]").forEach(c => c.onchange = () => {
-    const [key, gi] = c.dataset.g.split("|"); const p = packs().find(x => x.key === key);
-    const names = wzGroups(p)[+gi][1];
-    names.forEach(n => c.checked ? excl.delete(n) : excl.add(n));
-    // nothing left in this use case: untick it
-    if (wzGroups(p).every(([, ns]) => ns.every(n => excl.has(n)))) { sel.delete(key); names.forEach(n => excl.delete(n)); }
-    done();
-  });
-  document.querySelectorAll("#wzCard input[data-k]").forEach(c => c.onchange = () => { c.checked ? sel.add(c.dataset.k) : sel.delete(c.dataset.k); done(); });
-  $("#wzAllUc").onclick = e => { e.preventDefault(); wzUsecases().forEach(p => sel.add(p.key)); done(); };
-  $("#wzNoUc").onclick = e => { e.preventDefault(); sel.clear(); done(); };
-}
-
-// ---- 5. settings: the variables of the chosen use cases, in plain inputs
-function wzSettings() {
-  if (!S.plan) return `<p class="muted">Loading…</p>`;
-  const chosen = depsOf([...S.selected[S.product]]); S.selected[S.product].forEach(k => chosen.add(k));
-  const defined = new Set(); packs().filter(p => chosen.has(p.key)).forEach(p => Object.keys(p.variables).forEach(v => defined.add(v)));
-  (WZ_USER_VARS[S.product] || []).forEach(v => defined.delete(v)); WZ_HIDE_VARS.forEach(v => defined.delete(v));
-  const info = S.meta.products[S.product].varinfo || { categories: [] };
-  if ((info.key || []).length) { [...defined].forEach(v => { if (!info.key.includes(v)) defined.delete(v); });
-    if (info.key.includes("prefix")) defined.add("prefix"); }
-  const groups = [], placed = new Set(), desc = { ...(info.common || {}) };
-  if (defined.has("prefix")) { groups.push(["General", ["prefix"]]); placed.add("prefix"); }
-  for (const [cat, vars] of info.categories) {
-    Object.assign(desc, vars);
-    const ks = Object.keys(vars).filter(k => defined.has(k) && !placed.has(k)); ks.forEach(k => placed.add(k));
-    const g = groups.find(x => x[0] === cat); if (g) { g[1].push(...ks); continue; }
-    if (ks.length) groups.push([cat, ks]);
-  }
-  const rest = [...defined].filter(k => !placed.has(k)).sort(); if (rest.length) groups.push(["Other", rest]);
-  const ov = curOv();
-  const ABBR = { url: "URL", urls: "URLs", dlp: "DLP", rdp: "RDP", ssh: "SSH", genai: "GenAI", usb: "USB", ip: "IP", id: "ID", ids: "IDs", jit: "JIT" };
-  const label = k => k.replace(/^pab_|^edlp_|^adem_|^bp_/, "").split("_").map(w => ABBR[w] || w).join(" ").replace(/^./, c => c.toUpperCase());
-  const input = k => {
-    const v = S.plan.variables[k];
-    if (typeof v === "boolean") return `<select data-v="${esc(k)}" data-t="bool"><option value="true" ${v ? "selected" : ""}>Yes</option><option value="false" ${v ? "" : "selected"}>No</option></select>`;
-    if (Array.isArray(v) && v.every(x => typeof x !== "object")) return `<input type="text" data-v="${esc(k)}" data-t="list" value="${esc(v.join(", "))}" placeholder="comma-separated">`;
-    if (v !== null && typeof v === "object") return `<textarea data-v="${esc(k)}" data-t="json" rows="2">${esc(JSON.stringify(v))}</textarea>`;
-    return `<input type="text" data-v="${esc(k)}" data-t="text" value="${esc(v ?? "")}">`;
-  };
-  const rows = groups.map(([cat, ks]) => `<tr class="sec-h"><td colspan="2">${esc(cat)}</td></tr>` + ks.map(k =>
-    `<tr><td><div class="lbl" ${desc[k] ? `data-tip="${esc(desc[k])}"` : ""}>${esc(label(k))}${desc[k] ? ` <span class="muted">ⓘ</span>` : ""}${k in ov ? ` <span class="pill warn">changed</span>` : ""}</div></td><td>${input(k)}</td></tr>`).join("")).join("");
-  return `<h2>Settings</h2><p class="lead small">Defaults work for a demo · saved per tenant</p>
-    ${rows ? `<table class="wz-set">${rows}</table>` : `<p class="muted">Nothing to set.</p>`}${wzNav(true)}`;
-}
-function wzSettingsBind() {
-  document.querySelectorAll("#wzCard [data-v]").forEach(el => el.onchange = () => {
-    const k = el.dataset.v, t = el.dataset.t; let v = el.value;
-    if (t === "bool") v = v === "true";
-    else if (t === "list") v = v.split(",").map(x => x.trim()).filter(Boolean);
-    else if (t === "json") { try { v = JSON.parse(v); } catch { el.style.borderColor = "var(--bad)"; return; } }
-    el.style.borderColor = ""; curOv()[k] = v; saveOv(); refresh();
-  });
-}
-
-// ---- 6. review and run
-function wzRun() {
-  if (!S.plan) return `<p class="muted">Loading…</p>`;
-  const be = backend(); const sc = selCounts(); const t = tenantObj();
-  const excl = S.excl[S.product];
-  const titles = wzUsecases().filter(p => S.selected[S.product].has(p.key)).map(p => {
-    const off = wzGroups(p).filter(([, ns]) => ns.every(n => excl.has(n))).map(([l]) => l);
-    return p.title + (off.length ? ` (without ${off.join(", ")})` : "");
-  });
-  const changed = Object.keys(curOv()).filter(k => !WZ_HIDE_VARS.has(k) && !(WZ_USER_VARS[S.product] || []).includes(k));
-  const acts = [["check", "Check only", "Dry run · no changes"],
-                ["push", "Push", be === "edlp" ? "Create rules · push to agents in SCM" : "Create · not live"]];
-  if (be !== "edlp") acts.push(["commit", "Push and commit", "Create · live"]);
-  if (!acts.some(a => a[0] === WZ.action)) WZ.action = "push";
-  return `<h2>Run</h2>
-    <div class="wz-sum" style="margin-top:12px">
-      <div>Tenant</div><div><b>${esc(t?.name || "")}</b> (TSG ${esc(t?.tsg_id || "")})</div>
-      <div>Technology</div><div>${esc(S.meta.products[S.product].name)}${be === "scm" ? ` · folder ${esc($("#optFolder").value)}` : ""}</div>
-      <div>Users</div><div>${esc(wzUserLabel())}</div>
-      <div>Use cases</div><div>${titles.map(esc).join(", ")}</div>
-      <div>Items</div><div><b>${sc.push}</b></div>
-      <div>Changed</div><div>${changed.length ? changed.map(esc).join(", ") : "defaults"}</div>
-    </div>
-    <div class="wz-grid">${acts.map(([k, n, d]) => `<button class="wz-opt ${WZ.action === k ? "on" : ""}" data-a="${k}"><b>${n}</b><span>${d}</span></button>`).join("")}</div>
-    ${wzPrevRuns()}
-    <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="wzOverwrite" ${WZ.overwrite ? "checked" : ""} style="accent-color:var(--accent)">
-      Overwrite existing items</label>
-    ${wzNav(true, WZ.action === "check" ? "Run check" : WZ.action === "commit" ? "Push and commit" : "Push")}`;
-}
-function wzPrevRuns() {
-  const h = WZ.hist[tkey() + "|" + S.product];
-  if (h === undefined) { wzHistory(S.product).then(() => WZ.step === 5 && wzRender()); return ""; }
-  if (!h || !h.length) return `<p class="small muted" style="margin-top:14px">Previous runs: none</p>`;
-  return `<div style="margin-top:16px"><div class="small" style="font-weight:700;margin-bottom:4px">Previous runs</div>
-    <ul class="wz-log">${h.slice(0, 5).map(r => `<li class="${r.status === "done" ? "ok" : "bad"}"><span class="ic">${r.status === "done" ? "✓" : "✕"}</span><div>${wzRunLine(r)}</div></li>`).join("")}</ul></div>`;
-}
-function wzRunBind() {
-  document.querySelectorAll("#wzCard .wz-opt[data-a]").forEach(b => b.onclick = () => { WZ.action = b.dataset.a; wzRender(); });
-  $("#wzOverwrite").onchange = e => WZ.overwrite = e.target.checked;
-  $("#wzNext").onclick = () => {
-    ["#optUpdate", "#optUpdateB", "#optUpdateE"].forEach(id => $(id).checked = !!WZ.overwrite);
-    if (WZ.action === "check") { S.commit = false; wzStart("check"); return; }
-    const t = tenantObj();
-    showDialog(`${WZ.action === "commit" ? "Push and commit" : "Push"} to ${esc(t?.name || "")}?`,
-      `<p>${selCounts().push} items for <b>${esc(S.meta.products[S.product].name)}</b> will be created on tenant <b>${esc(t?.name || "")}</b> (TSG ${esc(t?.tsg_id || "")})${WZ.action === "commit" ? " and made live" : ""}.</p>`,
-      [["Cancel", null], ["Start", () => { S.commit = WZ.action === "commit"; wzStart("apply"); }, "primary"]]);
-  };
-}
-async function wzStart(cmd) {
-  WZ.log = null; WZ.raw = false;
-  await run(cmd);
-  WZ.step = 6; wzRender();
-}
-
-// ---- 7. progress: the run log in plain words
-function wzParse(text) {
-  const out = { steps: [], items: [], total: 0, done: 0, summary: [] };
-  let last = null;
-  for (const line of String(text || "").split("\n")) {
-    let m;
-    if ((m = line.match(/^\[\d\d:\d\d:\d\d\] Step (\d+)\/(\d+) - (.+)$/))) { out.items.push({ step: m[3] }); last = null; continue; }
-    if ((m = line.match(/^\s+\[(.)\] \((\d+)(?:\/(\d+))?\) ([^:]+): (.+?) - (.+)$/))) {
-      out.done = +m[2]; out.total = +(m[3] || out.total);
-      const st = { "+": "created", "~": "updated", "=": "exists", "-": "deleted", ".": "skipped", "!": "failed", "?": "would be created", " ": "absent" }[m[1]] || m[6];
-      last = { kind: m[4], name: m[5], st, notes: [] }; out.items.push(last); continue;
-    }
-    if (last && (m = line.match(/^\s{8}(error|likely cause|note): (.*)$/))) { last.notes.push([m[1], m[2]]); continue; }
-    if ((m = line.match(/^\s(Deploy|Report|Selection)\s*:\s*(.+)$/))) out.summary.push([m[1], m[2]]);
-  }
-  return out;
-}
-function wzProgress() {
-  return `<h2>Progress</h2><div id="wzProg" style="margin-top:12px">${wzProgressHtml()}</div>
-    <div class="wz-foot"><button class="btn" id="wzRaw">${WZ.raw ? "Hide" : "Show"} full log</button>
-      <a class="btn" id="wzFile" style="display:none" target="_blank">Report</a><span class="spacer"></span>
-      <button class="btn" id="wzAgain">New run</button><button class="btn" id="wzAdv">Advanced</button></div>
-    <pre class="log" id="wzRawLog" style="display:${WZ.raw ? "" : "none"};margin-top:12px;max-height:40vh;overflow:auto"></pre>`;
-}
-function wzProgressHtml() {
-  const j = WZ.log; if (!j) return `<div class="wz-banner run">Starting…</div>`;
-  const p = wzParse(j.log); const running = j.status === "running";
-  const failed = p.items.filter(i => i.st === "failed");
-  const count = st => p.items.filter(i => i.st === st).length;
-  const tally = [["created", "created"], ["updated", "updated"], ["exists", "kept"], ["would be created", "to create"], ["failed", "failed"]]
-    .filter(([k]) => count(k)).map(([k, w]) => `${count(k)} ${w}`).join(" · ");
-  const banner = running ? `<div class="wz-banner run">Running · ${p.total ? `${p.done}/${p.total}` : "connecting"}</div>`
-    : j.status === "done" ? `<div class="wz-banner ok">Done · ${tally || "no changes"}</div>`
-    : `<div class="wz-banner bad">Failed · ${tally || "see below"}</div>`;
-  const icon = { created: "✓", updated: "↻", exists: "=", deleted: "✓", skipped: "–", failed: "✕", "would be created": "+", absent: "·" };
-  const cls = { created: "ok", updated: "ok", deleted: "ok", exists: "same", skipped: "same", absent: "same", failed: "bad", "would be created": "ok" };
-  const words = { created: "created", updated: "updated", exists: "kept", skipped: "skipped", failed: "failed", deleted: "deleted", "would be created": "to create", absent: "not there" };
-  const rows = p.items.map(i => i.step ? `<li class="step"><span class="ic">▸</span>${esc(i.step.replace(/^./, c => c.toUpperCase()))}</li>`
-    : `<li class="${cls[i.st] || ""}"><span class="ic">${icon[i.st] || "•"}</span><div><b>${esc(i.name)}</b> <span class="sub">${esc(i.kind)} · ${esc(words[i.st] || i.st)}</span>
-        ${i.notes.filter(([k]) => k !== "note").map(([k, v]) => `<div class="${k === "note" ? "sub" : "why"}">${k === "likely cause" ? "Fix: " : k === "error" ? "Error: " : ""}${esc(v)}</div>`).join("")}</div></li>`).join("");
-  const sum = p.summary.filter(([k]) => k === "Deploy").map(([, v]) => `<p class="small"><b>Deploy:</b> ${esc(v)}</p>`).join("");
-  // a run that stopped before any item (sign-in, connection, input problems): show the lines that explain it
-  if (!running && j.status !== "done" && !p.items.some(i => !i.step)) {
-    const lines = String(j.log || "").split("\n").map(x => x.trim()).filter(Boolean);
-    const tb = lines.findIndex(x => x.startsWith("Traceback"));
-    const msg = tb >= 0 ? [lines[lines.length - 1]]                     // a Python error: only its last line matters
-      : lines.filter(x => !x.startsWith("$") && !/^[=-]+$/.test(x)).slice(-4);
-    const all = msg.join(" ");
-    const why = /ProxyError|ConnectionError|Max retries|NameResolution|timed out|Tunnel connection failed/i.test(all)
-        ? "No connection to Palo Alto Networks · check internet / proxy"
-      : /invalid_client|401|Unauthorized|invalid client/i.test(all) ? "Service account refused · check client ID / secret"
-      : /403|Forbidden|permission/i.test(all) ? "Missing permissions · give the service account Superuser"
-      : "";
-    return `${banner}<ul class="wz-log">${msg.map(x => `<li class="bad"><span class="ic">✕</span><div>${esc(x)}</div></li>`).join("")}
-      ${why ? `<li class="bad"><span class="ic">?</span><div class="why">Fix: ${esc(why)}</div></li>` : ""}</ul>`;
-  }
-  return `${banner}<div class="wz-prog"><div style="width:${p.total ? Math.round(100 * p.done / p.total) : (running ? 5 : 100)}%"></div></div>${sum}<ul class="wz-log">${rows || `<li class="same"><span class="ic">…</span>Connecting to the tenant</li>`}</ul>`;
-}
-function wzProgressBind() {
-  $("#wzRaw").onclick = () => { WZ.raw = !WZ.raw; $("#wzRawLog").style.display = WZ.raw ? "" : "none"; $("#wzRaw").textContent = (WZ.raw ? "Hide" : "Show") + " full log"; };
-  $("#wzAgain").onclick = () => wzGo(1);
-  $("#wzAdv").onclick = () => { setMode("advanced"); setTab("log"); };
-  wzOnJob(WZ.log);
-}
-function wzOnJob(j) {
-  if (!j) return; WZ.log = j;
-  if (j.status !== "running") delete WZ.hist[tkey() + "|" + S.product];
-  if (!document.body.classList.contains("basic") || WZ.step !== 6) return;
-  if ($("#wzProg")) $("#wzProg").innerHTML = wzProgressHtml();
-  if ($("#wzRawLog")) $("#wzRawLog").textContent = j.log;
-  if (j.file && $("#wzFile")) { const a = $("#wzFile"); a.href = "/api/file?path=" + encodeURIComponent(j.file); a.style.display = ""; a.textContent = j.file.endsWith(".xlsx") ? "Download Excel" : "Download report + demo script"; }
+async function renderRuns(fresh) {
+  const box = $("#runsBox"), t = tenantObj();
+  if (!t || !t.secret_available) { box.innerHTML = `<span class="small muted">Select a tenant.</span>`; return; }
+  const prods = Object.keys(S.meta.products);
+  if (fresh) prods.forEach(k => delete S.hist[tkey() + "|" + k]);
+  if (prods.some(k => S.hist[tkey() + "|" + k] === undefined)) box.innerHTML = `<span class="small muted">Loading…</span>`;
+  await Promise.all(prods.map(runHistory));
+  const runs = prods.flatMap(k => (S.hist[tkey() + "|" + k] || []).map(r => ({ ...r, product: k })))
+    .filter(r => r.command !== "test").sort((a, b) => b.when.localeCompare(a.when)).slice(0, 10);
+  box.innerHTML = runs.length ? `<ul class="runs">${runs.map(r => `<li class="${r.status === "done" ? "ok" : "bad"}"><span class="ic">${r.status === "done" ? "✓" : "✕"}</span>
+      <div><b>${esc(S.meta.products[r.product].name)}</b> · ${runLine(r)}</div></li>`).join("")}</ul>` : `<span class="small muted">None yet.</span>`;
 }
 
 // ---- update check: GET /api/update compares this version with CHANGELOG.md on GitHub

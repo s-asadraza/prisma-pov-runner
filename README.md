@@ -65,9 +65,9 @@ the account again.
 
 ## Use it
 
-The POV Runner opens in **Basic** mode: a wizard that walks through tenant → technology → users (one test user or
-many) → use cases (with what the customer will see) → settings → run, then shows the progress in plain words.
-Switch to **Advanced** at the top for every option, rule by rule. The steps below describe Advanced mode.
+Pick the tenant on the left (its previous runs are listed under it), the product at the top, then tick what to push in
+the **Policy preview**: groups and policy sections are collapsed - click one to open it, and use its check box to
+tick or untick the whole group or section.
 
 ### 1. Add the tenant
 
