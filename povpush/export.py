@@ -370,3 +370,162 @@ def demo_workbook(title: str, tables: list[dict]) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------- Word: test results
+# Built as raw WordprocessingML (no extra dependency). Landscape A4, Arial 10, clickable
+# Pass / Fail / N/A check boxes, a notes column, summary and sign-off.
+_W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ' \
+     'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" ' \
+     'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14"'
+
+
+def _x(s):
+    from xml.sax.saxutils import escape
+    import re
+    return escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(s)))
+
+
+def _runs(text, bold=False, color=None, size=20):
+    """Demo text -> runs: new lines kept, `commands` in Consolas, **notes** bold amber."""
+    import re
+    out = []
+    for chunk in re.split(r"(`[^`]+`|\*\*[^*]+\*\*)", str(text or "")):
+        if not chunk:
+            continue
+        font, b, c, t = "Arial", bold, color, chunk
+        if chunk.startswith("`") and chunk.endswith("`") and len(chunk) > 1:
+            font, t = "Consolas", chunk[1:-1]
+        elif chunk.startswith("**") and chunk.endswith("**") and len(chunk) > 3:
+            b, c, t = True, "9A5B00", chunk[2:-2]
+        col = '<w:color w:val="%s"/>' % c if c else ""
+        rpr = (f'<w:rPr><w:rFonts w:ascii="{font}" w:hAnsi="{font}" w:cs="{font}"/>{"<w:b/>" if b else ""}'
+               f'{col}<w:sz w:val="{size}"/></w:rPr>')
+        lines = t.split("\n")
+        body = '<w:br/>'.join(f'<w:t xml:space="preserve">{_x(ln)}</w:t>' for ln in lines)
+        out.append(f"<w:r>{rpr}{body}</w:r>")
+    return "".join(out)
+
+
+def _p(text="", bold=False, color=None, size=20, after=60, style=None, keep=False):
+    sty = '<w:pStyle w:val="%s"/>' % style if style else ""
+    ppr = (f'<w:pPr>{sty}{"<w:keepNext/>" if keep else ""}'
+           f'<w:spacing w:before="0" w:after="{after}"/></w:pPr>')
+    return f"<w:p>{ppr}{_runs(text, bold, color, size)}</w:p>"
+
+
+def _box(label):
+    return ('<w:sdt><w:sdtPr><w14:checkbox><w14:checked w14:val="0"/>'
+            '<w14:checkedState w14:val="2612" w14:font="MS Gothic"/><w14:uncheckedState w14:val="2610" w14:font="MS Gothic"/>'
+            '</w14:checkbox></w:sdtPr><w:sdtContent><w:r><w:rPr><w:rFonts w:ascii="MS Gothic" w:eastAsia="MS Gothic" '
+            'w:hAnsi="MS Gothic"/><w:sz w:val="20"/></w:rPr><w:t>☐</w:t></w:r></w:sdtContent></w:sdt>'
+            f'<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="20"/></w:rPr>'
+            f'<w:t xml:space="preserve"> {label}</w:t></w:r>')
+
+
+def _cell(width, content, fill=None, span=1):
+    gs = '<w:gridSpan w:val="%d"/>' % span if span > 1 else ""
+    shd = '<w:shd w:val="clear" w:color="auto" w:fill="%s"/>' % fill if fill else ""
+    tcpr = f'<w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{gs}{shd}</w:tcPr>'
+    return f"<w:tc>{tcpr}{content or '<w:p/>'}</w:tc>"
+
+
+def _table(widths, rows):
+    grid = "".join(f'<w:gridCol w:w="{w}"/>' for w in widths)
+    b = '<w:{0} w:val="single" w:sz="4" w:space="0" w:color="D0D5DD"/>'
+    borders = "".join(b.format(s) for s in ("top", "left", "bottom", "right", "insideH", "insideV"))
+    return (f'<w:tbl><w:tblPr><w:tblW w:w="{sum(widths)}" w:type="dxa"/><w:tblBorders>{borders}</w:tblBorders>'
+            f'<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/>'
+            f'<w:bottom w:w="60" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr>'
+            f'<w:tblGrid>{grid}</w:tblGrid>{"".join(rows)}</w:tbl>{_p(after=120)}')
+
+
+def _tr(cells, header=False):
+    trpr = '<w:trPr><w:cantSplit/>' + ('<w:tblHeader/>' if header else '') + '</w:trPr>'
+    return f"<w:tr>{trpr}{''.join(cells)}</w:tr>"
+
+
+def demo_results_docx(title: str, tenant: str, prereqs: list[dict], tables: list[dict]) -> bytes:
+    """Demo script -> Word test-results document.
+    prereqs: [{"title": str, "items": [str]}]; tables: as demo_workbook (rows: {"section"} or {"cells", "diff"})."""
+    import datetime
+    import io
+    import zipfile
+    W = 16838 - 2 * 851              # A4 landscape width minus 15 mm margins (DXA)
+    head, sec, dark = "1D2433", "FDE1D8", "B93815"
+    body = [_p(title, bold=True, size=32, after=120),
+            _table([3200, W - 3200], [_tr([_cell(3200, _p(k, bold=True)), _cell(W - 3200, _p(v))]) for k, v in (
+                ("Customer", ""), ("Tenant", tenant), ("Test date", ""), ("Tested by", ""),
+                ("Palo Alto Networks contact", ""), ("Report date", datetime.date.today().isoformat()))])]
+    total = sum(1 for t in tables for r in (t.get("rows") or []) if "cells" in r)
+    body += [_p("Summary", bold=True, size=26, after=80, keep=True),
+             _table([W // 4] * 4, [_tr([_cell(W // 4, _p(h, bold=True, color="FFFFFF"), head)
+                                        for h in ("Tests", "Passed", "Failed", "Not tested / N/A")], True),
+                                   _tr([_cell(W // 4, _p(str(total))), _cell(W // 4, ""), _cell(W // 4, ""), _cell(W // 4, "")])])]
+    if prereqs:
+        body.append(_p("Before the tests", bold=True, size=26, after=80, keep=True))
+        for pr in prereqs:
+            body.append(_p(pr.get("title") or "", bold=True, after=40, keep=True))
+            body += [_p("•  " + str(x), after=40) for x in pr.get("items") or []]
+        body.append(_p(after=120))
+    widths = [500, 2600, 4200, 3400, 1500]
+    widths.append(W - sum(widths))
+    n = 0
+    for t in tables:
+        cols = t.get("columns") or []
+        ext = len(cols) > 3 and "Extension" in cols[3]
+        body.append(_p(t.get("title") or "Tests", bold=True, size=26, after=80, keep=True))
+        rows = [_tr([_cell(w, _p(h, bold=True, color="FFFFFF"), head) for w, h in zip(
+            widths, ["#", "Test", "How", "Expected behavior", "Result", "Notes / evidence"])], True)]
+        for r in t.get("rows") or []:
+            if "section" in r:
+                rows.append(_tr([_cell(W, _p(r["section"], bold=True, color=dark, after=0, keep=True), sec, span=len(widths))]))
+                continue
+            c = list(r.get("cells") or []) + ["", "", "", ""]
+            n += 1
+            expect = c[2]
+            if ext and 3 in (r.get("diff") or []) and c[3] and not any(x in c[3].lower() for x in ("not covered", "not applicable")):
+                expect += "\n**Prisma Browser Extension:** " + c[3]
+            if not ext and c[3]:
+                expect += "\nWhere to look: " + c[3]
+            result = "".join(f'<w:p><w:pPr><w:spacing w:before="0" w:after="40"/></w:pPr>{_box(x)}</w:p>' for x in ("Pass", "Fail", "N/A"))
+            rows.append(_tr([_cell(widths[0], _p(str(n))), _cell(widths[1], _p(c[0], bold=True)), _cell(widths[2], _p(c[1])),
+                             _cell(widths[3], _p(expect)), _cell(widths[4], result), _cell(widths[5], "")]))
+        body.append(_table(widths, rows))
+    half = W // 2
+    body += [_p("Sign-off", bold=True, size=26, after=80, keep=True),
+             _table([half, W - half], [_tr([_cell(half, _p("Customer", bold=True, color="FFFFFF", keep=True), head),
+                                            _cell(W - half, _p("Palo Alto Networks", bold=True, color="FFFFFF", keep=True), head)], True)]
+                    + [_tr([_cell(half, _p(k, keep=k != "Date:")), _cell(W - half, _p(k, keep=k != "Date:"))])
+                       for k in ("Name:", "Role:", "Signature:", "Date:")])]
+    doc = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {_W}><w:body>{"".join(body)}'
+           '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
+           '<w:pgMar w:top="851" w:right="851" w:bottom="851" w:left="851" w:header="425" w:footer="425" w:gutter="0"/>'
+           '</w:sectPr></w:body></w:document>')
+    styles = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles {_W}><w:docDefaults><w:rPrDefault><w:rPr>'
+              '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Arial"/><w:sz w:val="20"/><w:szCs w:val="20"/>'
+              '</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="60" w:line="252" w:lineRule="auto"/></w:pPr>'
+              '</w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/>'
+              '</w:style></w:styles>')
+    ct = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+          '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+          '<Default Extension="xml" ContentType="application/xml"/>'
+          '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+          '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>'
+          '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>')
+    rels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>'
+            '</Relationships>')
+    drels = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+             '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+             '</Relationships>')
+    core = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties '
+            'xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+            f'<dc:title>{_x(title)}</dc:title><dc:creator>Prisma SASE POV Runner</dc:creator></cp:coreProperties>')
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in (("[Content_Types].xml", ct), ("_rels/.rels", rels), ("word/document.xml", doc),
+                           ("word/_rels/document.xml.rels", drels), ("word/styles.xml", styles), ("docProps/core.xml", core)):
+            z.writestr(name, data)
+    return buf.getvalue()

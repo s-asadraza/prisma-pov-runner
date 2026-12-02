@@ -1,10 +1,8 @@
-title: Demo Targets (predefined apps and test sites)
+title: Demo Targets (public application URLs)
 description: >
-  Defines what the other packs target. Real SaaS services use Prisma Browser's predefined
-  catalog applications (App-ID), so events and reports show the actual application
-  (OpenAI ChatGPT, Dropbox, Facebook...) instead of a custom app. Test-only sites that are
-  not real applications (dlptest.com, example.org, httpbin.org, eicar.org) are matched by
-  URL directly in the rule. Creates no objects; override the lists per customer.
+  Defines the public applications the other packs target, by URL (host names; subdomains included).
+  Rules match these sites directly - no App-ID / catalog lookup, so the same values work on every tenant.
+  Creates no objects; replace the test sites with the customer's own applications.
 
 prerequisites:
   - Prisma Access Browser license; Prisma Browser Policy API (Beta) enabled on the tenant
@@ -13,21 +11,13 @@ prerequisites:
 variables:
   pab_mode: active                       # active | monitor (access & data only) | disabled
   pab_scope: {users: {isAny: true}}       # e.g. {users: {userGroups: ["0UG..."]}} to limit to a test group
-  # *_apps: Prisma Browser catalog (App-ID) applications, "Name (site, site)". The rule uses the catalog app; if this
-  #         tenant's catalog doesn't have it, the rule matches the sites in brackets by URL instead (no custom app).
-  # *_urls: sites matched by URL only (host names; *:// and /* are added automatically, subdomains included)
-  sensitive_app_apps: []                 # e.g. ["Salesforce (salesforce.com)"] to demo on the customer's real app
-  sensitive_app_urls: ["dlptest.com"]    # test site with sample sensitive data
-  personal_storage_apps: ["Dropbox (dropbox.com)", "Mega (mega.nz, mega.io)", "Box (box.com)"]        # upload blocked by file type (no DLP)
-  personal_storage_urls: []
-  file_transfer_apps: ["WeTransfer (wetransfer.com)", "Filemail (filemail.com)"]           # upload blocked only when DLP finds sensitive data
-  file_transfer_urls: []
-  clipboard_dlp_apps: []
-  clipboard_dlp_urls: ["stripe.com"]                       # stripe.com and every subdomain (docs.stripe.com/testing has unmasked test card numbers)
-  social_media_apps: ["Facebook (facebook.com)", "X formerly Twitter (x.com)", "Twitter (twitter.com)", "LinkedIn (linkedin.com)", "Reddit (reddit.com)", "Instagram (instagram.com)"]
-  social_media_urls: []
-  genai_unsanctioned_apps: ["OpenAI ChatGPT (chatgpt.com, chat.openai.com)", "Claude AI (claude.ai)", "Perplexity AI (perplexity.ai)"]   # DeepSeek: see pab_redirect_urls (redirected to the sanctioned tool)
-  genai_unsanctioned_urls: []
+  # public application URLs: host names; *:// and /* are added automatically, subdomains included
+  sensitive_app_urls: ["dlptest.com"]                                   # the customer's sensitive app (test site with sample sensitive data)
+  personal_storage_urls: ["dropbox.com", "mega.nz", "mega.io", "box.com"]   # upload blocked by file type (no DLP)
+  file_transfer_urls: ["wetransfer.com", "filemail.com"]                # upload blocked only when DLP finds sensitive data
+  clipboard_dlp_urls: ["stripe.com"]                                    # docs.stripe.com/testing has unmasked test card numbers
+  social_media_urls: ["facebook.com", "x.com", "twitter.com", "linkedin.com", "reddit.com", "instagram.com"]
+  genai_unsanctioned_urls: ["chatgpt.com", "chat.openai.com", "claude.ai", "perplexity.ai"]   # DeepSeek: see pab_redirect_urls
   blocked_site_urls: ["example.org"]
   header_test_urls: ["httpbin.org"]
   noscan_test_urls: ["secure.eicar.org", "www.eicar.org"]   # contrast site: malware scanning deliberately OFF

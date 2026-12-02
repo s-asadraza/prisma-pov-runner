@@ -937,9 +937,13 @@ function renderVars() {
   }
   const rest = Object.keys(defined).filter(k => !placed.has(k)).sort();
   if (rest.length) groups.push(["Other", rest]);
+  // key variables only (packs/variables.yaml "key"), plus anything changed here; the rest keep their defaults
+  const key = new Set(info.key || []), all = !key.size || S.allVars;
+  const shown = groups.map(([c, ks]) => [c, ks.filter(k => all || key.has(k) || k in ov)]).filter(([, ks]) => ks.length);
+  const hidden = groups.reduce((n, [, ks]) => n + ks.length, 0) - shown.reduce((n, [, ks]) => n + ks.length, 0);
   $("#cntVars").textContent = Object.keys(ov).length ? `${Object.keys(ov).length} changed` : "";
   let html = `<table class="vars"><thead><tr><th style="width:34%">Variable</th><th>Value</th><th style="width:90px"></th></tr></thead><tbody>`;
-  for (const [cat, ks] of groups) {
+  for (const [cat, ks] of shown) {
     html += `<tr class="sec-h"><td colspan="3">${esc(cat)}</td></tr>`;
     for (const k of ks) {
       const v = S.plan.variables[k]; const txt = typeof v === "string" ? v : JSON.stringify(v);
@@ -949,7 +953,9 @@ function renderVars() {
         <td>${k in ov ? `<button class="btn small" data-reset="${esc(k)}" data-tip="Go back to the value from the pack or tenants.yaml.">Reset</button>` : ""}</td></tr>`;
     }
   }
-  $("#pane-vars").innerHTML = html + "</tbody></table>";
+  $("#pane-vars").innerHTML = html + "</tbody></table>" + (key.size ? `<div class="small" style="margin-top:8px"><a href="#" id="allVars">${
+    S.allVars ? "Show key variables only" : `Show all variables (${hidden} more, best-practice defaults)`}</a></div>` : "");
+  if ($("#allVars")) $("#allVars").onclick = e => { e.preventDefault(); S.allVars = !S.allVars; renderVars(); };
   document.querySelectorAll("#pane-vars textarea").forEach(ta => ta.onchange = () => {
     const k = ta.dataset.k; let v = ta.value.trim();
     try { v = JSON.parse(v); } catch { /* keep as string; server parses YAML */ }
@@ -983,6 +989,7 @@ function renderDemo() {
       ${(c.settings || []).length ? `<ul>${c.settings.map(x => `<li>${esc(fill(x))}</li>`).join("")}</ul>` : ""}</li>`).join("")}</ol></div>`;
   }
   const pre = sel.filter(p => p.prerequisites.length && p.demo.length);
+  S.demoPrereq = pre.map(p => ({ title: p.title, items: p.prerequisites.map(x => fill(x)) }));
   if (pre.length) html += `<h3>Before the demo</h3><div class="small"><ul>${pre.map(p => `<li><b>${esc(p.title)}</b><ul>${p.prerequisites.map(x => `<li>${rich(fill(x))}</li>`).join("")}</ul></li>`).join("")}</ul></div>`;
   const grouped = {}, order = [];
   for (const it of (S.plan.items || [])) { const s = secLabel(it.section); if (s && !order.includes(s)) order.push(s); }
@@ -1001,6 +1008,7 @@ function renderDemo() {
   const bar = S.demoTables.length ? `<div class="demo-bar">
       <button class="btn" onclick="demoCopy(this)" data-tip="Copies the tables with formatting: paste into an email, Word, Teams or Excel.">Copy table</button>
       <button class="btn" onclick="demoExcel(this)" data-tip="Downloads the tables as an Excel file to send to the customer.">Download Excel</button>
+      <button class="btn" onclick="demoWord(this)" data-tip="Word test-results document: each test with Pass / Fail / N/A boxes, notes, summary and sign-off.">Test results (Word)</button>
       <button class="btn" onclick="demoPrint()" data-tip="Opens a clean printable page; choose Save as PDF in the print dialog.">Print / PDF</button>
       <span class="muted small" id="demoMsg"></span></div>` : "";
   if (secs.length) html += `<h3>Prisma Browser tests</h3><table class="demo-t"><thead><tr><th>What</th><th>How</th><th>Behavior (Prisma Browser)</th><th>Behavior (Prisma Extension)</th></tr></thead><tbody>${
@@ -1071,6 +1079,20 @@ async function demoExcel(btn) {
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     msg.textContent = "";
   } catch (e) { msg.textContent = "Excel export failed: " + e.message; }
+  btn.disabled = false;
+}
+async function demoWord(btn) {
+  const msg = $("#demoMsg"); btn.disabled = true; msg.textContent = "Building the Word file...";
+  try {
+    const t = ($("#tenant") && $("#tenant").value) || "";
+    const title = "POV test results" + (t ? " - " + t : ""), name = title.replace(/[^A-Za-z0-9._-]+/g, "-");
+    const r = await fetch("/api/demo-docx", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, tenant: t, filename: name, prereqs: S.demoPrereq || [], tables: S.demoTables }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    const a = document.createElement("a"); a.href = URL.createObjectURL(await r.blob()); a.download = name + ".docx";
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    msg.textContent = "";
+  } catch (e) { msg.textContent = "Word export failed: " + e.message; }
   btn.disabled = false;
 }
 function demoPrint() {
@@ -1494,15 +1516,20 @@ function wzSettings() {
   const defined = new Set(); packs().filter(p => chosen.has(p.key)).forEach(p => Object.keys(p.variables).forEach(v => defined.add(v)));
   (WZ_USER_VARS[S.product] || []).forEach(v => defined.delete(v)); WZ_HIDE_VARS.forEach(v => defined.delete(v));
   const info = S.meta.products[S.product].varinfo || { categories: [] };
-  const groups = [], placed = new Set(), desc = {};
+  if ((info.key || []).length) { [...defined].forEach(v => { if (!info.key.includes(v)) defined.delete(v); });
+    if (info.key.includes("prefix")) defined.add("prefix"); }
+  const groups = [], placed = new Set(), desc = { ...(info.common || {}) };
+  if (defined.has("prefix")) { groups.push(["General", ["prefix"]]); placed.add("prefix"); }
   for (const [cat, vars] of info.categories) {
     Object.assign(desc, vars);
     const ks = Object.keys(vars).filter(k => defined.has(k) && !placed.has(k)); ks.forEach(k => placed.add(k));
+    const g = groups.find(x => x[0] === cat); if (g) { g[1].push(...ks); continue; }
     if (ks.length) groups.push([cat, ks]);
   }
   const rest = [...defined].filter(k => !placed.has(k)).sort(); if (rest.length) groups.push(["Other", rest]);
   const ov = curOv();
-  const label = k => k.replace(/^pab_|^edlp_|^adem_|^bp_/, "").replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+  const ABBR = { url: "URL", urls: "URLs", dlp: "DLP", rdp: "RDP", ssh: "SSH", genai: "GenAI", usb: "USB", ip: "IP", id: "ID", ids: "IDs", jit: "JIT" };
+  const label = k => k.replace(/^pab_|^edlp_|^adem_|^bp_/, "").split("_").map(w => ABBR[w] || w).join(" ").replace(/^./, c => c.toUpperCase());
   const input = k => {
     const v = S.plan.variables[k];
     if (typeof v === "boolean") return `<select data-v="${esc(k)}" data-t="bool"><option value="true" ${v ? "selected" : ""}>Yes</option><option value="false" ${v ? "" : "selected"}>No</option></select>`;

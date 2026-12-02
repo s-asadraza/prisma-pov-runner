@@ -1,6 +1,13 @@
 # Variable catalog for the GUI's Variables tab: which category each variable is shown under, and what it does.
 # Keys under each product are categories, in display order. A variable not listed here is shown under "Other".
 # desc: what the variable is and what changing it does on the tenant.
+# key: the variables shown in the GUI for a product. Everything else keeps its best-practice default and is hidden
+#      (it can still be overridden in tenants.yaml). A product with no key list shows every variable.
+
+key:
+  prisma-browser: [prefix, customer_name, sensitive_app_urls, personal_storage_urls, file_transfer_urls,
+                   clipboard_dlp_urls, social_media_urls, genai_unsanctioned_urls, blocked_site_urls,
+                   private_web_app_url, private_rdp_host, private_ssh_host]
 
 common:
   prefix: >-
@@ -10,37 +17,29 @@ common:
 
 prisma-browser:
   General:
+    customer_name: "Company name shown in the browser and on notices."
     pab_mode: >-
       State of every rule the Runner creates: active (enforced), monitor (logged but not enforced - Access & Data rules
       only) or disabled. Use monitor for a first look on real users without blocking anything.
     pab_scope: >-
       Users the rules apply to when no picker is used, as Prisma Browser JSON. The Users dropdown on the Policies tab
       sets this for you; {users: {isAny: true}} means everyone who signs in to Prisma Browser.
-  Applications and sites under test:
-    sensitive_app_apps: >-
-      Catalog apps treated as the "sensitive app" (watermark, no copy, no print, no screenshot, masking, DevTools
-      block). Each entry is "App name (host, host)"; when the app is not in the catalog the hosts are used as URLs.
+  Public application URLs:
     sensitive_app_urls: >-
       Sites treated as the sensitive app, matched by URL including subdomains. Default dlptest.com has sample card
       numbers and SSNs, which makes the DLP and masking tests visible. Every Sensitive App Protection rule targets these.
-    personal_storage_apps: >-
-      Personal cloud storage where document and archive uploads are blocked by file type (no DLP needed).
-      Add the customer's unsanctioned storage apps here.
-    personal_storage_urls: "Extra storage sites (by URL) for the same upload block."
-    file_transfer_apps: >-
+    personal_storage_urls: >-
+      Personal cloud storage sites where document and archive uploads are blocked by file type (no DLP needed).
+      Add the customer's unsanctioned storage sites here.
+    file_transfer_urls: >-
       File-transfer sites where uploads are inspected by the DLP profile: only files with sensitive data are blocked.
-    file_transfer_urls: "Extra file-transfer sites (by URL) for the same DLP upload check."
-    clipboard_dlp_apps: >-
-      Apps where copying text out is inspected by DLP: copied card numbers / SSNs are blocked, normal text is allowed.
     clipboard_dlp_urls: >-
       Sites for the DLP clipboard test. Default stripe.com because its test-card page shows unmasked card numbers.
-    social_media_apps: >-
-      Social media apps made read-only (no posting, login still works) with camera and microphone blocked.
-    social_media_urls: "Extra social media sites (by URL) for the same read-only rule."
-    genai_unsanctioned_apps: >-
-      GenAI apps that get the justification prompt, paste block and typing guard. Keep the customer's sanctioned AI
+    social_media_urls: >-
+      Social media sites made read-only (no posting, login still works) with camera and microphone blocked.
+    genai_unsanctioned_urls: >-
+      GenAI sites that get the justification prompt, paste block and typing guard. Keep the customer's sanctioned AI
       tool out of this list.
-    genai_unsanctioned_urls: "Extra GenAI sites (by URL) for the same controls."
     blocked_site_urls: "Sites blocked outright with a custom block page - the simplest access-control demo."
     header_test_urls: >-
       Sites that get the custom HTTP header and user-agent tag. httpbin.org/headers echoes them back, so the change is
@@ -96,7 +95,7 @@ prisma-browser:
     pab_evidence_type: >-
       Evidence stored on every rule that blocks or warns: screenshots (default) or none. Screenshots make the events
       easy to show, but they store page images.
-  Private access:
+  Private applications:
     private_web_app_url: "Internal web app opened through Prisma Access without a VPN (host name or URL)."
     private_web_app_cidrs: "Optional internal IP ranges of that app, for example [\"10.10.0.0/16\"]."
     private_rdp_host: "Internal server for the in-browser RDP session."
@@ -126,7 +125,6 @@ prisma-browser:
     session_inactivity_timeout: "Inactivity before the session ends and the user re-authenticates (for example 30min)."
     webrtc_allowed_domains: "Sites that may still use WebRTC (calls) while it is blocked everywhere else. Keep the customer's meeting tools here."
   Branding and experience:
-    customer_name: "Company name shown in the browser and on notices."
     brand_color: "Brand colour of the browser frame (hex, for example #FA582D)."
     home_url: "Home page and start page of the browser."
     shortcuts: "Managed shortcuts on the new-tab page, for example [{name, url, pinned}]."

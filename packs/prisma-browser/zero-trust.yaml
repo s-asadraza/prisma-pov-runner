@@ -106,7 +106,7 @@ objects:
       mode: "${pab_mode}"
       scope: "${pab_scope}"
       device_groups: ["@devicegroup:PAB-Posture-Windows-${prefix}"]
-      applications: {saas: {accessMode: specific, specific: {catalogApps: "${sensitive_app_apps}", sites: "${sensitive_app_urls}"}}}
+      applications: {saas: {accessMode: specific, specific: {sites: "${sensitive_app_urls}"}}}
       access:
         action: allow
         openInPrismaBrowser: {redirectToPrismaBrowser: true, autoRedirectToPrismaBrowser: "${pab_handoff_auto}"}
@@ -120,7 +120,7 @@ objects:
       description: "Sensitive app: blocked on devices that fail the posture check"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {catalogApps: "${sensitive_app_apps}", sites: "${sensitive_app_urls}"}}}
+      applications: {saas: {accessMode: specific, specific: {sites: "${sensitive_app_urls}"}}}
       access:
         action: block
         customDialogText: {title: "Device not compliant", description: "This app needs Windows ${posture_windows_major} with the firewall turned on. Update the device or contact IT."}

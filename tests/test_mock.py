@@ -573,11 +573,12 @@ def test_browser():
     dl = [r for r in fake.pab["access-and-data"].values() if r["name"].startswith("PAB-Sensitive-DevTools-Downloads")][0]
     assert "developerToolsOnWebPages" not in dl["dataControls"] and "fileProtection" in dl["dataControls"]
     assert not any(p.startswith("/config") for _, p, _ in fake.calls), "browser tool must not call SCM"
-    # real services -> predefined catalog app IDs; test-only sites -> URL patterns; no custom apps created
+    # every public application is matched by URL (no App-ID / catalog lookup); no custom apps created
     ad = {r["name"]: r["applications"]["saas"]["specific"] for r in fake.pab["access-and-data"].values()
           if r["applications"].get("saas", {}).get("accessMode") == "specific"}
-    assert ad["PAB-GenAI-Justify-POV"] == {"applicationIds": ["0APCATOPENAICHATGPT", "0APCATCLAUDEAI", "0APCATPERPLEXITYAI"]}, \
-        ad["PAB-GenAI-Justify-POV"]   # DeepSeek is redirected to the sanctioned tool instead
+    assert ad["PAB-GenAI-Justify-POV"] == {"urls": [{"url": u} for h in ("chatgpt.com", "chat.openai.com", "claude.ai", "perplexity.ai")
+                                                    for u in (f"*://{h}/*", f"*://*.{h}/*")]}, \
+    ad["PAB-GenAI-Justify-POV"]   # DeepSeek is redirected to the sanctioned tool instead
     assert ad["PAB-Redirect-To-Sanctioned-POV"] == {"urls": [{"url": "*://deepseek.com/*"}, {"url": "*://*.deepseek.com/*"}]}
     assert ad["PAB-Block-Site-POV"] == {"urls": [{"url": "*://example.org/*"}, {"url": "*://*.example.org/*"}]}
     assert ad["PAB-Header-UserAgent-POV"] == {"urls": [{"url": "*://httpbin.org/*"}]}   # exact host only for header/UA
@@ -604,15 +605,15 @@ def test_browser():
     # contrast rule switches scanning OFF explicitly (otherwise the catch-all's scanning applies to the EICAR site)
     assert allr["PAB-Scan-Off-Contrast-POV"]["dataControls"] == {"maliciousFileProtection": {"action": "disable"},
                                                                  "livePageScanning": {"action": "disable"}}
-    # catalog app that doesn't list the demo site (Mega: help.mega.io only) -> app ID + the site as URL
     st = ad["PAB-Storage-Upload-Block-POV"]
-    su = [u["url"] for u in st["urls"]]
-    assert "0APCATMEGA" in st["applicationIds"] and "*://mega.nz/*" in su and "*://*.dropbox.com/*" not in su, st
-    # app missing from the tenant's catalog -> matched by its URL, still no custom app
-    fake2 = FakeTenant(); fake2.no_catalog = {"Claude AI"}
-    assert run(fake2, ["apply", "-u", "access-data"] + common, None, product="browser") in (0, None)
+    assert "applicationIds" not in st and {"*://mega.nz/*", "*://*.dropbox.com/*"} <= {u["url"] for u in st["urls"]}, st
+    assert not any(p == "/applications" for _, p, _ in fake.calls), "catalog (App-ID) lookup still used"
+    # an old "<x>_apps" override still works: its hosts are added to the URL list
+    fake2 = FakeTenant()
+    assert run(fake2, ["apply", "-u", "access-data", "--var", "genai_unsanctioned_apps=['Gemini (gemini.google.com)']"]
+               + common, None, product="browser") in (0, None)
     g = [r for r in fake2.pab["access-and-data"].values() if r["name"] == "PAB-GenAI-Justify-POV"][0]["applications"]["saas"]["specific"]
-    assert "0APCATCLAUDEAI" not in g["applicationIds"] and g["urls"] == [{"url": "*://claude.ai/*"}, {"url": "*://*.claude.ai/*"}], g
+    assert {"url": "*://gemini.google.com/*"} in g["urls"] and {"url": "*://claude.ai/*"} in g["urls"], g
     assert "_apps" not in fake2.pab
     assert "_apps" not in fake.pab
     # monitor mode + optional rules via variables
@@ -1165,3 +1166,16 @@ def test_run_history():
     finally:
         gui.ROOT, gui.STATE = old_root, old_state
     print("OK - run history")
+
+
+def test_demo_results_docx():
+    import io, zipfile
+    from povpush.export import demo_results_docx
+    data = demo_results_docx("POV test results - T", "T", [{"title": "Pack", "items": ["Run `netsh x` **wait 60 s**"]}],
+                             [{"title": "Prisma Browser tests", "columns": ["What", "How", "Behavior (Prisma Browser)", "Behavior (Prisma Extension)"],
+                               "rows": [{"section": "Zero Trust"}, {"cells": ["Posture", "Turn <off> & wait", "Blocked", "Sent to Prisma Browser"], "diff": [3]},
+                                        {"cells": ["Brand", "Open", "Logo", "Not applicable"], "diff": [3]}]}])
+    z = zipfile.ZipFile(io.BytesIO(data))
+    doc = z.read("word/document.xml").decode()
+    assert "w14:checkbox" in doc and "Turn &lt;off&gt; &amp; wait" in doc and "Consolas" in doc
+    assert doc.count("Prisma Browser Extension:") == 1 and "Sign-off" in doc

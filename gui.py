@@ -483,11 +483,12 @@ def variable_catalog(packs_dir: Path) -> dict:
     try:
         cat = yaml.safe_load((packs_dir.parent / "variables.yaml").read_text()) or {}
     except (OSError, yaml.YAMLError):
-        return {"categories": [], "common": {}}
+        return {"categories": [], "common": {}, "key": []}
     prod = cat.get(packs_dir.name) or {}
     return {"categories": [[name, {k: " ".join(str(v).split()) for k, v in (vs or {}).items()}]
                            for name, vs in prod.items()],
-            "common": {k: " ".join(str(v).split()) for k, v in (cat.get("common") or {}).items()}}
+            "common": {k: " ".join(str(v).split()) for k, v in (cat.get("common") or {}).items()},
+            "key": list((cat.get("key") or {}).get(packs_dir.name) or [])}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -768,6 +769,21 @@ class Handler(BaseHTTPRequestHandler):
             fname = re.sub(r"[^A-Za-z0-9._-]+", "-", str(req.get("filename") or "pov-demo-script")) + ".xlsx"
             self.send_response(200)
             self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if u.path == "/api/demo-docx":      # demo script -> Word test-results document
+            from povpush.export import demo_results_docx
+            try:
+                data = demo_results_docx(str(req.get("title") or "POV test results"), str(req.get("tenant") or ""),
+                                         req.get("prereqs") or [], req.get("tables") or [])
+            except Exception as e:  # noqa: BLE001
+                return self._send(400, {"error": f"Could not build the Word file: {e}"})
+            fname = re.sub(r"[^A-Za-z0-9._-]+", "-", str(req.get("filename") or "pov-test-results")) + ".docx"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
             self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()

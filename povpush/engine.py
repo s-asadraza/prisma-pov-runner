@@ -247,6 +247,12 @@ def merged_variables(order: list[str], cases: dict[str, UseCase], overrides: dic
     for k in order:
         vars_.update(cases[k].variables)
     vars_.update(overrides)
+    # Prisma Browser rules are URL based: an old "<x>_apps" override ("Dropbox (dropbox.com)") still works -
+    # its hosts are added to "<x>_urls"
+    for k in [k for k in overrides if k.endswith("_apps") and k[:-5] + "_urls" in vars_]:
+        hosts = [h for e in _as_list(overrides[k]) for h in (parse_app_entry(str(e))[1] or [])]
+        urls = _as_list(vars_[k[:-5] + "_urls"])
+        vars_[k[:-5] + "_urls"] = urls + [h for h in hosts if h not in urls]
     # allow variables to reference other variables (one pass is enough for simple chains)
     for _ in range(3):
         vars_ = {k: render(v, vars_) if isinstance(v, (str, list, dict)) else v for k, v in vars_.items()}

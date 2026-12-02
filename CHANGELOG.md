@@ -2,6 +2,11 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.25.0 (2026-12-02)
+- Prisma Browser: rules match public applications by URL instead of App-ID catalog apps (the *_apps variables are gone; their sites are now in the *_urls lists, and an old *_apps value in tenants.yaml is still read as URLs)
+- Prisma Browser: only the key variables are shown - prefix, customer name, public application URLs and private applications. The rest keep best-practice defaults ("Show all variables" in Advanced mode, or tenants.yaml)
+- Demo script: "Test results (Word)" export - customer details, summary, prerequisites, every test with expected behavior, clickable Pass / Fail / N/A boxes, notes column and sign-off (landscape A4, no extra dependency)
+
 ## 2.24.2 (2026-11-30)
 - Advanced mode: cleaner main page - pack descriptions, prerequisites, rule descriptions, variable descriptions and help paragraphs moved into hover tooltips
 
