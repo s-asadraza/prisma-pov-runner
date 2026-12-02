@@ -2,6 +2,10 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.25.1 (2026-12-02)
+- Policy preview: rule sections are collapsed and expand when clicked
+- Removed the SCM authentication profiles line from the users box
+
 ## 2.25.0 (2026-12-02)
 - Prisma Browser: rules match public applications by URL instead of App-ID catalog apps (the *_apps variables are gone; their sites are now in the *_urls lists, and an old *_apps value in tenants.yaml is still read as URLs)
 - Prisma Browser: only the key variables are shown - prefix, customer name, public application URLs and private applications. The rest keep best-practice defaults ("Show all variables" in Advanced mode, or tenants.yaml)
