@@ -2,6 +2,9 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.26.2 (2026-12-03)
+- Tenant card: Delete button next to Edit (it was only inside the Edit form); Test connection shortened to Test
+
 ## 2.26.1 (2026-12-03)
 - Policy preview lists only rules. Objects the ticked rules need (DLP data profile, private and RDP/SSH applications, device groups, profiles, tags...) are created with them in the background; unused objects are not pushed
 - Variables: true/false and fixed-choice values are drop-downs; the brand colour has a colour picker (and is shown with the key variables)

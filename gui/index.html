@@ -180,8 +180,9 @@
         </div>
         <div id="tenantInfo" class="small muted" style="margin-top:8px"></div>
         <div class="row" style="margin-top:12px">
-          <button class="btn" id="btnTest" data-tip="Get a token and check the API for the selected product is reachable. Changes nothing.">Test connection</button>
-          <button class="btn" id="btnEditTenant" style="display:none" data-tip="Change this tenant's client ID or secret, or delete it from the toolkit.">Edit</button>
+          <button class="btn" id="btnTest" data-tip="Get a token and check the API for the selected product is reachable. Changes nothing.">Test</button>
+          <button class="btn" id="btnEditTenant" style="display:none" data-tip="Change this tenant's client ID or secret.">Edit</button>
+          <button class="btn danger" id="btnDelTenant2" style="display:none" data-tip="Permanently wipe this tenant from the POV Runner: credentials, saved values, run reports, job logs and exports. The tenant itself is not changed.">Delete</button>
           <span id="connPill" class="pill">not tested</span>
         </div>
       </div>
@@ -311,7 +312,7 @@ async function init() {
   $("#btnCsv").onclick = () => $("#csvFile").click();
   $("#csvFile").onchange = e => { const f = e.target.files[0]; if (f) loadCsvFile(f); e.target.value = ""; };
   ["#cid", "#csecret"].forEach(id => $(id).addEventListener("change", () => { if (creds() && creds().client_secret && creds().tsg_id) { loadFolders(); if (SHOW_DLP_PICKER) loadDlp(); } refresh(); }));
-  $("#btnDelTenant").onclick = deleteTenant;
+  $("#btnDelTenant").onclick = deleteTenant; $("#btnDelTenant2").onclick = deleteTenant;
   $("#cid").addEventListener("input", onClientId);
   document.querySelectorAll("#productSeg button").forEach(b => b.onclick = () => setProduct(b.dataset.p));
   document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTab(b.dataset.t));
@@ -623,7 +624,7 @@ function maskId(cid) { const m = cid.match(/^([^@]{0,3})[^@]*(@.*)$/); return m 
 function editTenant(open) {
   S.editing = open;
   $("#manual").style.display = open ? "" : "none";
-  $("#btnEditTenant").style.display = open ? "none" : "";
+  $("#btnEditTenant").style.display = open ? "none" : ""; $("#btnDelTenant2").style.display = open ? "none" : "";
   $("#btnCancelEdit").style.display = open ? "" : "none";
   $("#tenantMsg").textContent = "";
 }
@@ -636,6 +637,7 @@ function onTenant() {
   S.editing = false;
   $("#manual").style.display = adding ? "" : "none";
   $("#btnEditTenant").style.display = saved ? "" : "none";
+  $("#btnDelTenant2").style.display = saved ? "" : "none";
   $("#btnCancelEdit").style.display = "none";
   $("#tenantMsg").textContent = "";
   if (adding) {
