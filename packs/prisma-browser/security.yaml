@@ -154,45 +154,54 @@ objects:
         launchingExternalApplications: {action: askUser}
 
 demo:
+  # rules = the rules a test checks: the test leaves the demo script and test results when none of them is ticked
   # section = the policy group it tests; expect = in Prisma Browser; expect_ext = in the Prisma Browser Extension
   # ("same" = shown as "Same as Prisma Browser"; anything else is the different behaviour, highlighted)
   - section: "Web & Network Protection"
     show: "HTTPS / certificate protection"
+    rules: ["PAB-Sec-Web-Protection-${prefix}"]
     how: "Open http://neverssl.com, then https://expired.badssl.com, then https://mixed-script.badssl.com and click the shield / 'Load unsafe scripts'"
     expect: "HTTP-only site blocked; SSL-error page has no 'Proceed' link; insecure content cannot be allowed. Note: https://mixed.badssl.com is not a valid test (Chromium upgrades its image to HTTPS)"
     expect_ext: "Not applicable"
   - section: "Web & Network Protection"
     show: "WebRTC control"
+    rules: ["PAB-Sec-Network-${prefix}"]
     how: "Open https://browserleaks.com/webrtc ; then join a Teams meeting"
     expect: "WebRTC disabled on the test page; works for Teams / Zoom / Meet"
     expect_ext: "Future support"
   - section: "Web & Network Protection"
     show: "External applications need confirmation"
+    rules: ["PAB-Sec-External-Apps-${prefix}"]
     how: "Click a link that opens a desktop app (for example a mailto or zoommtg link)"
     expect: "Prisma Browser asks before launching the app"
     expect_ext: "Future support"
   - section: "Browser Hardening"
     show: "Risky extension blocked"
+    rules: ["PAB-Sec-Extensions-${prefix}"]
     how: "Install a high-risk extension from the Chrome Web Store, or load an unpacked extension in developer mode"
     expect: "Installation blocked"
     expect_ext: "same"
   - section: "Browser Hardening"
     show: "Device API control"
+    rules: ["PAB-Sec-Device-APIs-${prefix}"]
     how: "Open https://googlechromelabs.github.io/web-usb-demo or any WebUSB / Bluetooth test page"
     expect: "Device access is not offered"
     expect_ext: "Future support"
   - section: "Identity & Session"
     show: "Browser lock and PIN"
+    rules: ["PAB-Sec-Browser-Lock-PIN-${prefix}"]
     how: "Leave the browser idle for ${browser_lock_idle_minutes} minutes"
     expect: "Browser locks; user must enter the PIN"
     expect_ext: "Not applicable"
   - section: "Identity & Session"
     show: "Password manager requires MFA"
+    rules: ["PAB-Sec-Credentials-Privacy-${prefix}"]
     how: "Save a password, then open the password manager and try to view it"
     expect: "MFA prompt before the password is shown"
     expect_ext: "Not applicable"
   - section: "Identity & Session"
     show: "Device limit and session refresh"
+    rules: ["PAB-Sec-Session-Trust-${prefix}"]
     how: "Sign in on a 4th device; wait for the inactivity timeout"
     expect: "Extra device refused; user re-authenticates after timeout"
     expect_ext: "Not applicable"

@@ -21,6 +21,7 @@
   .seg { display: flex; background: #232b3b; border-radius: 8px; padding: 3px; }
   .seg button { background: none; border: 0; color: #b9c0cf; padding: 7px 14px; border-radius: 6px; font-weight: 600; cursor: pointer; }
   .seg button.on { background: var(--accent); color: #fff; }
+  .seg button:disabled { opacity: .4; cursor: not-allowed; }
   header .spacer { flex: 1; }
   header .ver { color: #8a93a6; font-size: 12px; }
   header .upd { background: #fa582d; color: #fff; border: 0; border-radius: 12px; padding: 3px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
@@ -137,9 +138,9 @@
   <div class="brand"><img class="logo" src="/logo.svg" alt="">Prisma SASE POV Runner</div>
   <div class="seg" id="productSeg">
     <button data-p="browser" class="on" data-tip="Work with Prisma Browser policy: sign-in, access &amp; data, browser security and customization rulebases.">Prisma Browser</button>
-    <button data-p="access" data-tip="Work with Prisma Access policy in Strata Cloud Manager: security, decryption, DLP, GenAI and ZTNA rules.">Prisma Access</button>
-    <button data-p="adem" data-tip="Autonomous DEM: the security rules ADEM needs (agent service, synthetic test traffic), plus guided app tests and Self-Serve end-user notifications.">ADEM</button>
-    <button data-p="edlp" data-tip="Endpoint DLP on the Prisma Access Agent: peripheral control and data-in-motion rules for USB, print and network shares, with End User Coaching notifications.">Endpoint DLP</button>
+    <button data-p="access" disabled data-tip="Coming soon - only Prisma Browser is enabled for now.">Prisma Access</button>
+    <button data-p="adem" disabled data-tip="Coming soon - only Prisma Browser is enabled for now.">ADEM</button>
+    <button data-p="edlp" disabled data-tip="Coming soon - only Prisma Browser is enabled for now.">Endpoint DLP</button>
   </div>
   <div class="spacer"></div>
   <span class="ver" id="userbox" style="display:none">
@@ -314,7 +315,8 @@ async function init() {
   ["#cid", "#csecret"].forEach(id => $(id).addEventListener("change", () => { if (creds() && creds().client_secret && creds().tsg_id) { loadFolders(); if (SHOW_DLP_PICKER) loadDlp(); } refresh(); }));
   $("#btnDelTenant").onclick = deleteTenant; $("#btnDelTenant2").onclick = deleteTenant;
   $("#cid").addEventListener("input", onClientId);
-  document.querySelectorAll("#productSeg button").forEach(b => b.onclick = () => setProduct(b.dataset.p));
+  // only Prisma Browser is enabled for now; the other products stay in the code (remove "disabled" to bring them back)
+  document.querySelectorAll("#productSeg button").forEach(b => b.onclick = () => !b.disabled && setProduct(b.dataset.p));
   document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => setTab(b.dataset.t));
   $("#btnTest").onclick = () => run("test");
   $("#btnCheck").onclick = () => run("check");
@@ -968,7 +970,9 @@ function renderDemo() {
   if (pre.length) html += `<h3>Before the demo</h3><div class="small"><ul>${pre.map(p => `<li><b>${esc(p.title)}</b><ul>${p.prerequisites.map(x => `<li>${rich(fill(x))}</li>`).join("")}</ul></li>`).join("")}</ul></div>`;
   const grouped = {}, order = [];
   for (const it of (S.plan.items || [])) { const s = secLabel(it.section); if (s && !order.includes(s)) order.push(s); }
-  for (const p of sel) for (const d of p.demo) if (d.section) {
+  // a test that names its rules is shown only while one of them is ticked
+  const onNames = new Set((S.plan.items || []).filter(i => i.sel === "on").map(i => i.name));
+  for (const p of sel) for (const d of p.demo) if (d.section && (!(d.rules || []).length || d.rules.some(r => onNames.has(fill(r))))) {
     const s = secLabel(d.section); (grouped[s] = grouped[s] || []).push(d); if (!order.includes(s)) order.push(s);
   }
   const td = x => `<td>${rich(fill(x || ""))}</td>`;

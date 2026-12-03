@@ -143,8 +143,10 @@ objects:
       tracking: {logLevel: "on"}
 
 demo:
+  # rules = the rules a test checks: the test leaves the demo script and test results when none of them is ticked
   - section: "Zero Trust Access"
     show: "Device posture at sign-in"
+    rules: ["PAB-SignIn-Posture-Fail-${prefix}", "PAB-SignIn-Posture-OK-${prefix}"]
     how: "1. With Prisma Browser open, start an administrator Command Prompt and run:\n`netsh advfirewall set allprofiles state off`\n2. **Wait at least 60 seconds with Prisma Browser running** so it detects the change\n3. Sign out of Prisma Browser and sign in again (or quit and reopen it)\n4. Turn the firewall back on and wait 60 seconds again before signing in:\n`netsh advfirewall set allprofiles state on`"
     expect: "Sign-in is refused and the Posture Remediation Wizard shows what to fix (turn the firewall on) (rule PAB-SignIn-Posture-Fail-${prefix})\nAfter step 4 the user signs in again\nWith posture_signin_action prompt the user only sees a warning"
     expect_ext: "Checks the browser only - not covered in this POV"
@@ -152,21 +154,25 @@ demo:
   # ("same" = shown as "Same as Prisma Browser"; anything else is the different behaviour, highlighted)
   - section: "Zero Trust Access"
     show: "Just-in-time access with admin approval"
+    rules: ["PAB-JIT-Admin-Approval-${prefix}"]
     how: "Open ${pab_jit_urls} and request access; in SCM open Prisma Browser > User Requests and approve it"
     expect: "Access-request page; after approval the site opens for ${pab_jit_minutes} minutes, then a new request is needed (rule PAB-JIT-Admin-Approval-${prefix})"
     expect_ext: "The user is first sent to Prisma Browser, where the access request is made"
   - section: "Zero Trust Access"
     show: "Device posture - compliant Windows device"
+    rules: ["PAB-Posture-Allow-Sensitive-${prefix}"]
     how: "On a Windows ${posture_windows_major} laptop with the firewall on, open ${sensitive_app_urls}"
     expect: "The sensitive app opens with all its protections (rule PAB-Posture-Allow-Sensitive-${prefix})"
     expect_ext: "The user is sent to Prisma Browser, where the app opens"
   - section: "Zero Trust Access"
     show: "Device posture - firewall off"
+    rules: ["PAB-Posture-Block-Sensitive-${prefix}"]
     how: "1. With Prisma Browser open, start an administrator Command Prompt and run:\n`netsh advfirewall set allprofiles state off`\n2. **Wait at least 60 seconds with Prisma Browser running** so it detects the change\n3. Reload ${sensitive_app_urls}\n4. Turn the firewall back on, wait 60 seconds again, then reload:\n`netsh advfirewall set allprofiles state on`"
     expect: "Block page \"Device not compliant\"; turning the firewall back on restores access (rule PAB-Posture-Block-Sensitive-${prefix})"
     expect_ext: "The user is sent to Prisma Browser, where the block page is shown"
   - section: "Zero Trust Access"
     show: "Extension handoff to Prisma Browser"
+    rules: ["PAB-Extension-Handoff-${prefix}"]
     how: "In Chrome or Edge with the Prisma Browser Extension, open ${pab_handoff_urls}"
     expect: "Opens normally in Prisma Browser (rule PAB-Extension-Handoff-${prefix})"
     expect_ext: "Dialog asking to continue in Prisma Browser; the site opens there instead of in Chrome / Edge"

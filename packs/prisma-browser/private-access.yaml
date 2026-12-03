@@ -84,15 +84,18 @@ objects:
       tracking: {logLevel: enhanced}
 
 demo:
+  # rules = the rules a test checks: the test leaves the demo script and test results when none of them is ticked
   # section = the policy group it tests; expect = in Prisma Browser; expect_ext = in the Prisma Browser Extension
   # ("same" = shown as "Same as Prisma Browser"; anything else is the different behaviour, highlighted)
   - section: "Private Access"
     show: "Internal web app without VPN"
+    rules: ["PAB-Private-Web-Access-${prefix}"]
     how: "Open ${private_web_app_url}"
     expect: "The app opens through Prisma Access inside a red \"Your session is being monitored\" frame; screenshots are blocked"
     expect_ext: "Supported only with ChromeOS"
   - section: "Private Access"
     show: "RDP and SSH in the browser"
+    rules: ["PAB-Private-Remote-Access-${prefix}"]
     how: "Open the Prisma Browser applications page and launch PAB-Private-RDP-${prefix} and PAB-Private-SSH-${prefix}"
     expect: "Remote desktop / terminal sessions open in a browser tab with a watermark, no RDP or SSH client needed"
     expect_ext: "RDP and SSH supported only with Prisma Browser"

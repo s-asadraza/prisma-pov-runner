@@ -2,6 +2,10 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.26.3 (2026-12-03)
+- Only Prisma Browser is selectable for now; Prisma Access, ADEM and Endpoint DLP tabs are greyed out (code kept)
+- Prisma Browser: every demo test is linked to the rules it checks; untick a rule and its test leaves the demo script, Excel / PDF and the Word test results
+
 ## 2.26.2 (2026-12-03)
 - Tenant card: Delete button next to Edit (it was only inside the Edit form); Test connection shortened to Test
 

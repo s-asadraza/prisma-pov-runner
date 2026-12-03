@@ -1188,3 +1188,14 @@ def test_selection_objects_follow_rules():
             body={"applications": "@app:obj"}), N(name="unused", kind="pab_device_group", usecase="a", body={})]
     sel = gui.selection(plan, [])
     assert sel["r1"] == "on" and sel["unused"] == "off", sel
+
+
+def test_browser_demo_rules_exist():
+    # every Prisma Browser test names rules that exist in its pack, so the demo script follows the rule ticks
+    import glob, yaml
+    for f in glob.glob("packs/prisma-browser/*.yaml"):
+        d = yaml.safe_load(open(f))
+        names = {o["body"]["name"] for o in d.get("objects") or [] if "kind" in o}
+        for row in d.get("demo") or []:
+            for r in row.get("rules") or []:
+                assert r in names, (f, row["show"], r)

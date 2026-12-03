@@ -462,130 +462,156 @@ objects:
       tracking: {logLevel: "on"}
 
 demo:
+  # rules = the rules a test checks: the test leaves the demo script and test results when none of them is ticked
   # section = the policy group it tests; expect = in Prisma Browser; expect_ext = in the Prisma Browser Extension
   # ("same" = shown as "Same as Prisma Browser"; anything else is the different behaviour, highlighted)
   - section: "Access & Login Control"
     show: "Site block with custom message"
+    rules: ["PAB-Block-Site-${prefix}"]
     how: "Open ${blocked_site_urls}"
     expect: "Block page with the custom title and description"
     expect_ext: "same"
   - section: "Access & Login Control"
     show: "Personal accounts blocked on Google / Microsoft sign-in"
+    rules: ["PAB-Login-Corp-Accounts-${prefix}"]
     how: "Sign in at accounts.google.com with a personal Gmail address, then with a corporate address"
     expect: "Personal account blocked, corporate account allowed (rule PAB-Login-Corp-Accounts-${prefix})"
     expect_ext: "same"
   - section: "Access & Login Control"
     show: "Redirect to the sanctioned AI tool"
+    rules: ["PAB-Redirect-To-Sanctioned-${prefix}"]
     how: "Open chat.deepseek.com (or any deepseek.com page)"
     expect: "Notice, then redirect to ${pab_redirect_url} (rule PAB-Redirect-To-Sanctioned-${prefix})"
     expect_ext: "same"
   - section: "Content Filtering"
     show: "Gambling sites blocked by category"
+    rules: ["PAB-Block-Categories-${prefix}"]
     how: "1. Open the Palo Alto Networks test page:\n`https://urlfiltering.paloaltonetworks.com/test-gambling`\n2. Open a real gambling site:\n`https://www.gambling.com`"
     expect: "Block page \"Blocked by company policy\"; event with rule PAB-Block-Categories-${prefix}"
     expect_ext: "same"
   - section: "Threat Prevention"
     show: "Malicious URL categories blocked"
+    rules: ["PAB-Block-Malicious-Categories-${prefix}"]
     how: "Open the Palo Alto Networks test pages (safe pages that URL Filtering classifies as malware and phishing):\n`https://urlfiltering.paloaltonetworks.com/test-malware`\n`https://urlfiltering.paloaltonetworks.com/test-phishing`\nDo not use live malicious sites for the demo"
     expect: "Block page \"Blocked - security risk\"; event with rule PAB-Block-Malicious-Categories-${prefix}"
     expect_ext: "same"
   - section: "Generative AI"
     show: "GenAI prompt collection"
+    rules: ["PAB-GenAI-Prompt-Logging-${prefix}"]
     how: "Ask ChatGPT, Copilot or Gemini a question"
     expect: "The prompt text appears on the event under Prisma Browser > Events (rule PAB-GenAI-Prompt-Logging-${prefix} or the GenAI rule for that app)"
     expect_ext: "same"
   - section: "Generative AI"
     show: "GenAI justification"
+    rules: ["PAB-GenAI-Justify-${prefix}"]
     how: "Open chatgpt.com or claude.ai and enter a reason when asked"
     expect: "Justification dialog; the reason is logged (rule PAB-GenAI-Justify-${prefix})"
     expect_ext: "same"
   - section: "Generative AI"
     show: "GenAI paste block"
+    rules: ["PAB-GenAI-No-Paste-${prefix}"]
     how: "Paste text into the ChatGPT / Claude prompt"
     expect: "Paste blocked with a notification (rule PAB-GenAI-No-Paste-${prefix})"
     expect_ext: "Future support"
   - section: "Generative AI"
     show: "GenAI typing guard"
+    rules: ["PAB-GenAI-Typing-Guard-${prefix}"]
     how: "Type a test card number (4242 4242 4242 4242) into the prompt"
     expect: "Typed sensitive data is sanitized (rule PAB-GenAI-Typing-Guard-${prefix})"
     expect_ext: "Future support"
   - section: "Sensitive App Protection"
     show: "Watermark on the sensitive app"
+    rules: ["PAB-Sensitive-Watermark-${prefix}"]
     how: "Open ${sensitive_app_urls}"
     expect: "Diagonal watermark with the user's details and a QR code over the page"
     expect_ext: "same"
   - section: "Sensitive App Protection"
     show: "Clipboard test 1 - copy-out fully blocked (no DLP)"
+    rules: ["PAB-Sensitive-Clipboard-${prefix}"]
     how: "On ${sensitive_app_urls} copy ANY text (a heading is fine) and paste it into Notepad / another app"
     expect: "Nothing is pasted, Prisma Browser shows a notification; event with a screenshot under Prisma Browser > Events (rule PAB-Sensitive-Clipboard-${prefix})"
     expect_ext: "Future support"
   - section: "Sensitive App Protection"
     show: "Clipboard test 2 - copy-out inspected by DLP"
+    rules: ["PAB-Clipboard-DLP-${prefix}"]
     how: "Open https://docs.stripe.com/testing. Copy a card number such as 4242 4242 4242 4242 and paste it into Notepad; then copy a normal sentence and paste it"
     expect: "The card number is blocked with a notification and logged with a screenshot; the normal sentence pastes fine (rule PAB-Clipboard-DLP-${prefix})"
     expect_ext: "Future support"
   - section: "Sensitive App Protection"
     show: "Print blocked"
+    rules: ["PAB-Sensitive-Print-${prefix}"]
     how: "Press Ctrl+P on ${sensitive_app_urls}"
     expect: "Print blocked (rule PAB-Sensitive-Print-${prefix})"
     expect_ext: "same"
   - section: "Sensitive App Protection"
     show: "Screenshot / screen share blocked"
+    rules: ["PAB-Sensitive-Screenshot-${prefix}"]
     how: "Take a screenshot (Snipping Tool), then share the page in Teams"
     expect: "Captured image is blank or blocked, also in the screen share (rule PAB-Sensitive-Screenshot-${prefix})"
     expect_ext: "same"
   - section: "Sensitive App Protection"
     show: "Data masking"
+    rules: ["PAB-Sensitive-Data-Masking-${prefix}"]
     how: "Open https://dlptest.com/sample-data/ (credit card / SSN samples)"
     expect: "Sensitive values masked except the last 4 characters (rule PAB-Sensitive-Data-Masking-${prefix})"
     expect_ext: "Future support"
   - section: "Sensitive App Protection"
     show: "DevTools blocked and downloads contained"
+    rules: ["PAB-Sensitive-DevTools-Downloads-${prefix}"]
     how: "Press F12 on the sensitive app; download a file and open it from Explorer/Finder"
     expect: "DevTools do not open; the downloaded file only opens inside Prisma Browser"
     expect_ext: "Complete page is blocked"
   - section: "Upload Control"
     show: "Upload test 1 - blocked by file type (no DLP)"
+    rules: ["PAB-Storage-Upload-Block-${prefix}"]
     how: "Upload any .docx or .zip to Dropbox / Box / MEGA, then upload a .png"
     expect: "Document and archive blocked with a notification and logged with a screenshot; the image uploads (rule PAB-Storage-Upload-Block-${prefix})"
     expect_ext: "same"
   - section: "Upload Control"
     show: "Upload test 2 - blocked by DLP content"
+    rules: ["PAB-Transfer-Upload-DLP-${prefix}"]
     how: "On WeTransfer upload a text file containing 4242 4242 4242 4242, then a text file without one"
     expect: "Only the file with the card number is blocked and logged; the clean file uploads (rule PAB-Transfer-Upload-DLP-${prefix})"
     expect_ext: "same"
   - section: "Social Media"
     show: "Read-only social media"
+    rules: ["PAB-Social-Read-Only-${prefix}"]
     how: "Try to post on LinkedIn / X / Reddit"
     expect: "Posting / form submission blocked; login still works (rule PAB-Social-Read-Only-${prefix})"
     expect_ext: "same"
   - section: "Social Media"
     show: "No camera / microphone on social media"
+    rules: ["PAB-Social-Camera-Mic-${prefix}"]
     how: "Start a camera or microphone feature on LinkedIn / Facebook"
     expect: "Camera and microphone denied (rule PAB-Social-Camera-Mic-${prefix})"
     expect_ext: "Future support"
   - section: "Demo & Testing"
     show: "Custom header and user agent"
+    rules: ["PAB-Header-UserAgent-${prefix}"]
     how: "Open https://httpbin.org/headers in Prisma Browser and in another browser"
     expect: "The request shows X-Prisma-Browser-POV and the PrismaBrowser-... user-agent tag"
     expect_ext: "same"
   - section: "Demo & Testing"
     show: "Malware scanning contrast - scanning OFF"
+    rules: ["PAB-Scan-Off-Contrast-${prefix}"]
     how: "Download the EICAR test file from https://secure.eicar.org/eicar.com.txt (rule PAB-Scan-Off-Contrast-${prefix})"
     expect: "The file downloads - this is the only rule with scanning disabled, which shows what every other rule prevents"
     expect_ext: "same"
   - section: "Any Site (catch-all)"
     show: "Social login restriction"
+    rules: ["PAB-Social-Login-Restrict-${prefix}"]
     how: "On any site offering 'Continue with Facebook', click it"
     expect: "Social login blocked"
     expect_ext: "same"
   - section: "Any Site (catch-all)"
     show: "Malware scanning ON (every allow rule)"
+    rules: ["PAB-Social-Login-Restrict-${prefix}"]
     how: "Download the WildFire test file https://wildfire.paloaltonetworks.com/publicapi/test/pe"
     expect: "Download prevented by Advanced WildFire scanning; event under Prisma Browser > Events with the matching rule"
     expect_ext: "same"
   - section: "Any Site (catch-all)"
     show: "Live page scanning (real-time phishing detection)"
+    rules: ["PAB-Social-Login-Restrict-${prefix}"]
     how: "Open the Palo Alto Networks real-time detection test page:\n`https://urlfiltering.paloaltonetworks.com/test-inline-url-analysis-phishing`\nThen open the event under Prisma Browser > Events and look at the scan engine"
     expect: "Page blocked as phishing. The event shows the detection.\n**This page is also in the phishing URL category**, so PAB-Block-Malicious-Categories-${prefix} may block it first. To show the live-page-scanning verdict on its own, set that rule to monitor for the test"
     expect_ext: "same"

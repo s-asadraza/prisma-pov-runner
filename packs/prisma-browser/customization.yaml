@@ -85,30 +85,36 @@ objects:
         searchEngineContentFiltering: {action: enable, engines: [{name: Google}, {name: Bing}, {name: YouTube}]}
 
 demo:
+  # rules = the rules a test checks: the test leaves the demo script and test results when none of them is ticked
   # section = the policy group it tests; expect = in Prisma Browser; expect_ext = in the Prisma Browser Extension
   # ("same" = shown as "Same as Prisma Browser"; anything else is the different behaviour, highlighted)
   - section: "Branding & Experience"
     show: "Branded browser"
+    rules: ["PAB-Cust-Branding-${prefix}", "PAB-Cust-Notices-${prefix}"]
     how: "Launch Prisma Browser"
     expect: "Company name and brand colour; welcome notice shown once"
     expect_ext: "Not applicable"
   - section: "Branding & Experience"
     show: "Managed start experience"
+    rules: ["PAB-Cust-Startup-Home-${prefix}", "PAB-Cust-Shortcuts-Sidebar-${prefix}"]
     how: "Restart the browser; open a new tab"
     expect: "Home page ${home_url} opens; managed shortcuts appear (pinned ones first)"
     expect_ext: "Not applicable"
   - section: "Branding & Experience"
     show: "Sidebar work apps"
+    rules: ["PAB-Cust-Shortcuts-Sidebar-${prefix}"]
     how: "Open the sidebar"
     expect: "Teams and Outlook open in a side view"
     expect_ext: "Not applicable"
   - section: "Branding & Experience"
     show: "Admin messages"
+    rules: ["PAB-Cust-Notices-${prefix}"]
     how: "Open the browser's message centre"
     expect: "The POV admin message is listed"
     expect_ext: "Not applicable"
   - section: "Content Filtering"
     show: "Safe search enforced"
+    rules: ["PAB-Cust-Safe-Search-${prefix}"]
     how: "Search Google / Bing for an explicit term; open YouTube"
     expect: "SafeSearch locked on; YouTube restricted mode"
     expect_ext: "same"
