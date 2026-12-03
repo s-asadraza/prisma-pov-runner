@@ -2,6 +2,10 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.26.1 (2026-12-03)
+- Policy preview lists only rules. Objects the ticked rules need (DLP data profile, private and RDP/SSH applications, device groups, profiles, tags...) are created with them in the background; unused objects are not pushed
+- Variables: true/false and fixed-choice values are drop-downs; the brand colour has a colour picker (and is shown with the key variables)
+
 ## 2.26.0 (2026-12-02)
 - Basic mode (wizard) removed; the tool opens straight into the full view
 - Pack list removed from the left: pick what to push in the Policy preview. Object groups and policy sections are collapsed, open when clicked and each has a check box for the whole group or section. Packs ticked before are kept

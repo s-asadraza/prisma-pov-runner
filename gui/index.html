@@ -77,6 +77,8 @@
   .tag.allow, .tag.enable { background: #e3f4ea; color: var(--ok); }
   .tag.prompt, .tag.decrypt, .tag.no-decrypt { background: #fdf1dc; color: var(--warn); }
   .group-h td { background: #f6f7f9; font-weight: 700; font-size: 12px; color: #475069; }
+  table.vars select { width: auto; min-width: 160px; }
+  .colorpick { display: inline-flex; align-items: center; gap: 10px; } .colorpick input { width: 46px; height: 30px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
   tr.sec-t { cursor: pointer; user-select: none; } tr.group-h .chev { margin-right: 4px; } tr.sec-t:hover td { background: #fff4f0; }
   .chev { display: inline-block; width: 14px; color: #fa582d; font-size: 12px; }
   .sec-h td { font-weight: 600; font-size: 12px; color: #fa582d; padding-top: 10px; border-bottom: 1px solid #fde1d8; }
@@ -782,10 +784,12 @@ function summaryOf(it) {
   }
 }
 
-function selCounts() {
-  const it = S.plan?.items || [];
-  const on = it.filter(i => i.sel === "on").length, auto = it.filter(i => i.sel === "auto").length;
-  return { on, auto, total: it.length, push: on + auto, partial: S.excl[S.product].size > 0 };
+const isRuleKind = k => /_rule$|_policy$/.test(k);
+function selCounts() {   // counts rules; objects they need are pushed with them and are not listed
+  const all = S.plan?.items || [], hasRules = all.some(i => isRuleKind(i.kind));
+  const it = hasRules ? all.filter(i => isRuleKind(i.kind)) : all;
+  const on = it.filter(i => i.sel === "on").length, auto = all.filter(i => i.sel === "auto").length;
+  return { on, auto, total: it.length, push: on, partial: on < it.length, hasRules };
 }
 
 function setExcluded(names, excluded) {
@@ -795,16 +799,16 @@ function setExcluded(names, excluded) {
 }
 
 function renderPlan() {
-  const items = S.plan.items; const c = selCounts();
-  $("#cntPlan").textContent = c.partial ? `${c.push}/${c.total}` : items.length;
-  const groups = {}; items.forEach((it, i) => (groups[it.kind] ||= []).push([it, i]));
+  const c = selCounts(), items = S.plan.items;
+  $("#cntPlan").textContent = c.partial ? `${c.push}/${c.total}` : c.total;
+  // only rules are listed; the objects they need (profiles, apps, device groups...) go with them in the background
+  const groups = {}; items.forEach((it, i) => (!c.hasRules || isRuleKind(it.kind)) && (groups[it.kind] ||= []).push([it, i]));
   const kinds = Object.keys(groups).sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b));
-  const isRule = k => /_rule$/.test(k);
   let html = (items.length ? "" : `<div class="small muted" style="margin-bottom:8px"><b>Nothing to create</b> - `
       + (S.product === "edlp" ? "pick a DLP profile or set the peripheral-control variables." : "guided steps only, see Demo script.") + `</div>`)
-    + `<div class="selbar"><b>${c.push} of ${c.total} will be pushed</b>`
-    + (c.auto ? `<span class="muted">(${c.on} picked + ${c.auto} required by them)</span>` : "")
-    + `<span class="muted">·</span><a data-sel="all" data-tip="Push everything in the selected packs.">Select all</a><a data-sel="none" data-tip="Untick everything, then tick just the rules you want.">None</a><a data-sel="rules" data-tip="Tick all rules; objects they need are still added automatically.">Rules only</a>${backend() === "pab" ? usersDropdown() : ""}</div>
+    + `<div class="selbar"><b>${c.push} of ${c.total} ${c.hasRules ? "rules" : "items"} will be pushed</b>`
+    + (c.auto ? `<span class="muted" data-tip="Profiles, applications, device groups and other objects the ticked rules use are created with them.">+ ${c.auto} objects they need</span>` : "")
+    + `<span class="muted">·</span><a data-sel="all">Select all</a><a data-sel="none">None</a>${backend() === "pab" ? usersDropdown() : ""}</div>
     ${backend() === "pab" ? identityBox() : ""}
     <table><thead><tr><th class="ck"></th><th style="width:36px">#</th><th>Name</th><th style="width:90px">Action</th><th>What it does</th>${backend() === "pab" ? '<th style="width:170px">Users</th>' : ""}<th style="width:120px">Pack</th></tr></thead><tbody>`;
   for (const k of kinds) {
@@ -866,7 +870,6 @@ function renderPlan() {
     const all = S.plan.items.map(i => i.name);
     if (a.dataset.sel === "all") { S.excl[S.product].clear(); refresh(); }
     else if (a.dataset.sel === "none") setExcluded(all, true);
-    else { S.excl[S.product].clear(); setExcluded(S.plan.items.filter(i => !isRule(i.kind)).map(i => i.name), true); }
   });
 }
 
@@ -899,13 +902,18 @@ function renderVars() {
       const v = S.plan.variables[k]; const txt = typeof v === "string" ? v : JSON.stringify(v);
       const src = k in ov ? "changed here" : (k in tv ? "from tenants.yaml" : defined[k].join(", "));
       html += `<tr class="${k in ov ? "changed" : ""}"><td data-tip="${esc((desc[k] ? desc[k] + " · " : "") + "Source: " + src)}"><b>${esc(k)}</b>${k in ov ? `<span class="src"> · changed</span>` : ""}</td>
-        <td><textarea rows="${txt.length > 70 ? 3 : 1}" data-k="${esc(k)}" data-tip="YAML/JSON value. Lists: [&quot;a&quot;,&quot;b&quot;]. Objects: {key: value}. Applied when you leave the field.">${esc(txt)}</textarea></td>
+        <td>${varInput(k, v, txt, info)}</td>
         <td>${k in ov ? `<button class="btn small" data-reset="${esc(k)}" data-tip="Go back to the value from the pack or tenants.yaml.">Reset</button>` : ""}</td></tr>`;
     }
   }
   $("#pane-vars").innerHTML = html + "</tbody></table>" + (key.size ? `<div class="small" style="margin-top:8px"><a href="#" id="allVars">${
     S.allVars ? "Show key variables only" : `Show all variables (${hidden} more, best-practice defaults)`}</a></div>` : "");
   if ($("#allVars")) $("#allVars").onclick = e => { e.preventDefault(); S.allVars = !S.allVars; renderVars(); };
+  document.querySelectorAll("#pane-vars [data-kv]").forEach(el => el.onchange = () => {
+    const k = el.dataset.kv, t = el.dataset.type;
+    curOv()[k] = t === "bool" ? el.value === "true" : el.value; saveOv(); refresh();
+  });
+  document.querySelectorAll("#pane-vars input[type=color]").forEach(el => el.oninput = () => { el.nextElementSibling.textContent = el.value.toUpperCase(); });
   document.querySelectorAll("#pane-vars textarea").forEach(ta => ta.onchange = () => {
     const k = ta.dataset.k; let v = ta.value.trim();
     try { v = JSON.parse(v); } catch { /* keep as string; server parses YAML */ }
@@ -914,6 +922,19 @@ function renderVars() {
   document.querySelectorAll("[data-reset]").forEach(b => b.onclick = () => { delete curOv()[b.dataset.reset]; saveOv(); refresh(); });
 }
 
+// value editor: drop-down for true/false and fixed choices, colour picker for colours, text for the rest
+function varInput(k, v, txt, info) {
+  const ch = (info.choices || {})[k];
+  if (typeof v === "boolean")
+    return `<select data-kv="${esc(k)}" data-type="bool"><option value="true" ${v ? "selected" : ""}>Yes</option><option value="false" ${v ? "" : "selected"}>No</option></select>`;
+  if (ch) {
+    const opts = ch.includes(String(v)) ? ch : [String(v), ...ch];
+    return `<select data-kv="${esc(k)}">${opts.map(o => `<option ${o === String(v) ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+  }
+  if (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v))
+    return `<span class="colorpick"><input type="color" data-kv="${esc(k)}" value="${esc(v.toLowerCase())}"><code>${esc(v.toUpperCase())}</code></span>`;
+  return `<textarea rows="${txt.length > 70 ? 3 : 1}" data-k="${esc(k)}" data-tip="YAML/JSON value. Lists: [&quot;a&quot;,&quot;b&quot;]. Objects: {key: value}. Applied when you leave the field.">${esc(txt)}</textarea>`;
+}
 function fill(s) { return String(s ?? "").replace(/\$\{(\w+)\}/g, (_, k) => { const v = S.plan.variables[k]; return v === undefined ? _ : (Array.isArray(v) ? v.join(", ") : v); }); }
 
 const SAME_PB = "Same as Prisma Browser";
@@ -1147,10 +1168,10 @@ function confirmRun(cmd, commit) {
   const waitTxt = access ? "The changes wait as <b>pending changes</b> in SCM's candidate config - nothing goes live."
                  : edlp ? "The rules are saved in the <b>Endpoint DLP rulebase</b>. To send them to the agents use <b>Endpoint DLP Policy &gt; Push Policies</b> in SCM (no API for that step)."
                         : "The rules wait in the <b>Prisma Browser draft</b> - nothing goes live.";
-  const part = sc.partial ? ` <b>Only the ${sc.on} selected item(s)</b>` + (sc.auto ? ` plus ${sc.auto} they require` : "") + "." : "";
+  const part = "";
   let body, warn = "", buttons;
   if (cmd === "apply") {
-    body = `Create <b>${n}</b> ${prod} items from <b>${esc([...new Set((S.plan?.items || []).filter(i => i.sel === "on").map(i => i.usecase))].join(", "))}</b>${access ? ` in folder <b>${folderTxt}</b>` : ""}.${part}` +
+    body = `Create <b>${n}</b> ${prod} ${sc.hasRules ? "rules" : "items"}${sc.auto ? ` (+ ${sc.auto} objects they need)` : ""} from <b>${esc([...new Set((S.plan?.items || []).filter(i => i.sel === "on").map(i => i.usecase))].join(", "))}</b>${access ? ` in folder <b>${folderTxt}</b>` : ""}.${part}` +
       (sc.partial && access ? " All POV rules already on the tenant are re-ordered so the sequence stays correct." : "") +
       `<br><br>` + (commit ? `Then ${commitTxt}. Items already on the tenant are reused.` : waitTxt + (edlp ? "" : ` Use <b>Push and commit</b> later to make them live.`));
     if (access && !(S.plan?.items || []).filter(i => i.sel === "on" || i.sel === "auto").some(i => i.kind.endsWith("_rule")))
@@ -1177,7 +1198,8 @@ async function run(cmd) {
   $("#log").textContent = ""; $("#jobFile").style.display = "none";
   try {
     const c = selCounts();
-    const only = c.partial && S.plan ? S.plan.items.filter(i => i.sel === "on").map(i => i.name) : null;
+    // push: the ticked rules (the engine adds the objects they need); cleanup: everything unless rules were unticked
+    const only = S.plan && (c.partial || (c.hasRules && cmd !== "cleanup")) ? S.plan.items.filter(i => i.sel === "on").map(i => i.name) : null;
     const r = await api("/api/run", { command: cmd, product: S.product, tenant: tenantName(), creds: creds(),
       usecases: [...S.selected[S.product]], vars: curOv(), options: options(), only });
     S.job = { id: r.job_id, status: "running", cmd };

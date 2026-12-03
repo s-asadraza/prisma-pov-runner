@@ -1179,3 +1179,12 @@ def test_demo_results_docx():
     doc = z.read("word/document.xml").decode()
     assert "w14:checkbox" in doc and "Turn &lt;off&gt; &amp; wait" in doc and "Consolas" in doc
     assert doc.count("Prisma Browser Extension:") == 1 and "Sign-off" in doc
+
+
+def test_selection_objects_follow_rules():
+    from types import SimpleNamespace as N
+    import gui
+    plan = [N(name="obj", kind="pab_private_app", usecase="a", body={}), N(name="r1", kind="pab_access_rule", usecase="a",
+            body={"applications": "@app:obj"}), N(name="unused", kind="pab_device_group", usecase="a", body={})]
+    sel = gui.selection(plan, [])
+    assert sel["r1"] == "on" and sel["unused"] == "off", sel

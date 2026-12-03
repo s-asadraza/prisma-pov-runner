@@ -4,8 +4,19 @@
 # key: the variables shown in the GUI for a product. Everything else keeps its best-practice default and is hidden
 #      (it can still be overridden in tenants.yaml). A product with no key list shows every variable.
 
+# choices: variables with a fixed set of values, shown as a drop-down (true/false variables get one automatically,
+#          colours get a colour picker)
+choices:
+  pab_mode: [active, monitor, disabled]
+  pab_evidence_type: [screenshots, none]
+  extension_risk_level: [malicious, medium, high]
+  session_max_duration: [1hour, 4hours, 9hours, 12hours, 24hours, 3days, 7days, 14days, 30days]
+  session_inactivity_timeout: [1min, 2min, 5min, 15min, 30min, 45min, 1hour]
+  posture_windows_major: ["10", "11"]
+  posture_signin_action: [block, prompt]
+
 key:
-  prisma-browser: [prefix, customer_name, sensitive_app_urls, personal_storage_urls, file_transfer_urls,
+  prisma-browser: [prefix, customer_name, brand_color, sensitive_app_urls, personal_storage_urls, file_transfer_urls,
                    clipboard_dlp_urls, social_media_urls, genai_unsanctioned_urls, blocked_site_urls,
                    private_web_app_url, private_rdp_host, private_ssh_host]
 

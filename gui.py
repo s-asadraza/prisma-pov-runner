@@ -365,9 +365,16 @@ def list_dlp_profiles(req: dict) -> dict:
     return {"profiles": [{"id": str(p.get("id")), "name": str(p.get("name") or p.get("id"))} for p in profiles]}
 
 
+def is_rule(kind: str) -> bool:
+    return kind.endswith("_rule") or kind.endswith("_policy")
+
+
 def selection(plan, exclude: list[str]) -> dict[str, str]:
-    """name -> 'on' (picked), 'auto' (unpicked but required by a picked item) or 'off'."""
+    """name -> 'on' (picked), 'auto' (unpicked but required by a picked item) or 'off'.
+    Only rules are picked; objects (profiles, apps, device groups, tags...) are pushed when a picked rule needs them."""
     excl = set(exclude)
+    if any(is_rule(p.kind) for p in plan):
+        excl |= {p.name for p in plan if not is_rule(p.kind)}
     if not excl:
         return {p.name: "on" for p in plan}
     picked = [p.name for p in plan if p.name not in excl]
@@ -483,12 +490,13 @@ def variable_catalog(packs_dir: Path) -> dict:
     try:
         cat = yaml.safe_load((packs_dir.parent / "variables.yaml").read_text()) or {}
     except (OSError, yaml.YAMLError):
-        return {"categories": [], "common": {}, "key": []}
+        return {"categories": [], "common": {}, "key": [], "choices": {}}
     prod = cat.get(packs_dir.name) or {}
     return {"categories": [[name, {k: " ".join(str(v).split()) for k, v in (vs or {}).items()}]
                            for name, vs in prod.items()],
             "common": {k: " ".join(str(v).split()) for k, v in (cat.get("common") or {}).items()},
-            "key": list((cat.get("key") or {}).get(packs_dir.name) or [])}
+            "key": list((cat.get("key") or {}).get(packs_dir.name) or []),
+            "choices": {k: [str(x) for x in v] for k, v in (cat.get("choices") or {}).items()}}
 
 
 class Handler(BaseHTTPRequestHandler):
