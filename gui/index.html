@@ -1184,8 +1184,8 @@ function confirmRun(cmd, commit) {
       warn = `<p style="color:var(--bad)"><b>No security rules selected.</b> These packs only create shared objects (tags, URL categories, profiles), so nothing will appear in the Security Policy. Tick the security or decryption rules in the Policy preview.</p>`;
     buttons = [["Cancel", null], [commit ? "Push and commit" : "Push", () => run("apply"), "primary"]];
   } else {
-    body = (sc.partial ? `<span style="color:var(--bad)">Delete</span> only the <b>${sc.on}</b> selected item(s) (objects they use are kept).`
-                       : `<span style="color:var(--bad)">Delete</span> every item the selected packs define (${n}+ items).`) +
+    body = (sc.partial ? `<span style="color:var(--bad)">Delete</span> the <b>${sc.on}</b> ticked rule(s) and the objects only they use (objects an unticked rule still needs are kept).`
+                       : `<span style="color:var(--bad)">Delete</span> every POV rule and object on the tenant (${n} rules + the objects they use). The DLP data profile is kept for reuse.`) +
       `<br><br><b>Delete</b> leaves the deletions pending; <b>Delete and commit</b> also makes them live.`;
     buttons = [["Cancel", null], ["Delete", () => { S.commit = false; run("cleanup"); }, "danger"],
                ["Delete and commit", () => { S.commit = true; run("cleanup"); }, "danger"]];

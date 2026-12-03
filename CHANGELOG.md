@@ -2,6 +2,10 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.26.4 (2026-12-03)
+- Prisma Browser cleanup: with some rules unticked, the objects only the deleted rules used (private and RDP/SSH apps, device groups) are deleted too; objects a remaining rule still needs are kept
+- Prisma Browser cleanup keeps the DLP data profile (reusable)
+
 ## 2.26.3 (2026-12-03)
 - Only Prisma Browser is selectable for now; Prisma Access, ADEM and Endpoint DLP tabs are greyed out (code kept)
 - Prisma Browser: every demo test is linked to the rules it checks; untick a rule and its test leaves the demo script, Excel / PDF and the Word test results

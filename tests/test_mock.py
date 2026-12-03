@@ -626,7 +626,7 @@ def test_browser():
     rc = run(fake, ["cleanup", "-u", "all", "-y"], None, product="browser")
     assert [a["name"] for a in fake.pab.pop("_apps").values()] == ["Customer-CRM"]
     assert all(not v for v in fake.sections.values()), fake.sections   # empty POV sections are removed too
-    assert not fake.dlp_made, fake.dlp_made   # the POV DLP profile is deleted after the rules that used it
+    assert fake.dlp_made, "the POV DLP data profile is kept by cleanup (reusable)"
     # cleanup with a selection, like the GUI sends: emptied sections go, a section still holding a rule stays
     fs = FakeTenant()
     assert run(fs, ["apply", "-u", "access-data", "-y", "--report-dir", "/tmp/povpush-test"], None, product="browser") in (0, None)
@@ -1199,3 +1199,23 @@ def test_browser_demo_rules_exist():
         for row in d.get("demo") or []:
             for r in row.get("rules") or []:
                 assert r in names, (f, row["show"], r)
+
+
+
+def test_browser_partial_cleanup_removes_unused_objects():
+    # GUI cleanup with some rules unticked: picked rules go with the objects only they use; objects that an
+    # unticked rule still needs (posture device groups) and the DLP data profile stay
+    import os
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    fake = FakeTenant()
+    common = ["--report-dir", "/tmp/povpush-test", "-y"]
+    assert run(fake, ["apply", "-u", "all"] + common, None, product="browser") in (0, None)
+    keep = {"PAB-SignIn-Posture-OK-POV", "PAB-SignIn-Posture-Fail-POV"}
+    picks = [r["name"] for t in ("sign-in", "access-and-data", "browser-security", "customization")
+             for r in fake.pab.get(t, {}).values() if r["name"] not in keep]
+    argv = ["cleanup", "-u", "all", "-y"] + [x for n in picks for x in ("--only", n)]
+    assert run(fake, argv, None, product="browser") in (0, None)
+    assert not fake.pab.get("_apps_private") and not fake.pab.get("_apps_non-web"), "private / RDP / SSH apps left"
+    assert len(fake.pab.get("_dgs", {})) == 2, "device groups still used by the posture sign-in rules must stay"
+    assert {r["name"] for r in fake.pab["sign-in"].values()} == keep
+    assert fake.dlp_made, "DLP data profile kept"

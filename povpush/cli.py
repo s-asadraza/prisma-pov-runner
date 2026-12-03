@@ -19,7 +19,7 @@ import yaml
 
 from . import __version__
 from .auth import AuthError, TokenProvider
-from .clients import (ALL_PAB_KINDS, DLP_BASE, EDLP_KINDS, EdlpClient, PAB_APP_KINDS, PAB_BASE, SCM_BASE, SCM_KINDS, ApiError, DlpClient, PabClient,
+from .clients import (ALL_PAB_KINDS, DLP_BASE, DLP_PROFILE_KIND, EDLP_KINDS, EdlpClient, PAB_APP_KINDS, PAB_BASE, SCM_BASE, SCM_KINDS, ApiError, DlpClient, PabClient,
                       ScmClient)
 from .engine import (Runner, build_plan, load_usecases, merged_variables, resolve_order,
                      select_items, write_report)
@@ -230,10 +230,25 @@ def context(args, product: Product):
                       ignore_when=getattr(args, "cmd", "") == "cleanup")
     args.full_plan = plan
     only = split_list(getattr(args, "only", None))
+    if getattr(args, "cmd", "") == "cleanup" and product.backend == "pab":
+        # Prisma Browser keeps the DLP data profile: it is reusable (Prisma Access, Endpoint DLP, the next POV)
+        kept = [p.name for p in plan if p.kind == DLP_PROFILE_KIND]
+        plan = [p for p in plan if p.kind != DLP_PROFILE_KIND]
+        if kept:
+            print(f"Keeping the DLP data profile {', '.join(kept)} (reusable)")
     if only:
-        # cleanup deletes exactly what was picked; everything else also pulls in what the picks reference
-        with_deps = getattr(args, "cmd", "") != "cleanup"
-        plan, auto, unmatched = select_items(plan, only, with_deps=with_deps)
+        if getattr(args, "cmd", "") == "cleanup":
+            # delete the picked rules plus the objects only they use; objects a rule that stays still needs are kept
+            full = plan
+            picked, deps, unmatched = select_items(full, only, with_deps=True)
+            rule_kinds = {p.kind for p in full if p.kind.endswith("_rule") or p.kind.endswith("_policy")}
+            picked_names = {p.name for p in picked}
+            staying = [p.name for p in full if p.kind in rule_kinds and p.name not in picked_names]
+            still_used = select_items(full, staying, with_deps=True)[1] if staying else set()
+            auto = deps - still_used
+            plan = [p for p in full if (p.name in picked_names and p.name not in deps) or p.name in auto]
+        else:
+            plan, auto, unmatched = select_items(plan, only, with_deps=True)
         for u in unmatched:
             print(f"WARNING: --only '{u}' matched nothing in packs {', '.join(order)}")
         if not plan:
