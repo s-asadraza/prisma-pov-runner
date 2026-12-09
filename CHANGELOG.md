@@ -2,6 +2,10 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.27.6 (2026-12-09)
+- Support & feedback removed from the header
+- Expand all and Collapse all are one button in the policy preview
+
 ## 2.27.5 (2026-12-09)
 - Check for updates button at the top right (the orange Update available button takes its place when there is one)
 

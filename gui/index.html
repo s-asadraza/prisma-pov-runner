@@ -157,7 +157,6 @@
     <span id="who"></span> · <a id="chpw" href="/account" style="color:#b9c0cf" data-tip="Change your password (signs out all sessions) or your time zone (automatic updates install at 03:00 in it).">Account</a> ·
     <a href="/logout" style="color:#b9c0cf" data-tip="End this session. A running job keeps running on the server.">Sign out</a>
   </span>
-  <span class="ver" data-tip="Questions, problems or ideas for the POV Runner? Email the author.">Support &amp; feedback: <a href="mailto:asraza@paloaltonetworks.com?subject=Prisma%20SASE%20POV%20Runner" style="color:#e8ebf2">asraza@paloaltonetworks.com</a></span>
   <span class="ver" id="ver" style="cursor:pointer" data-tip="Click to check for a newer version of the POV Runner."></span>
   <button class="chk" id="updCheck" data-tip="Check GitHub for a newer version of the POV Runner.">Check for updates</button>
   <button class="upd" id="updBadge" style="display:none" data-tip="A newer version is available. Click to see what changed and install it.">Update available</button>
@@ -825,11 +824,13 @@ function renderPlan() {
   // only rules are listed; the objects they need (profiles, apps, device groups...) go with them in the background
   const groups = {}; items.forEach((it, i) => (!c.hasRules || isRuleKind(it.kind)) && (groups[it.kind] ||= []).push([it, i]));
   const kinds = Object.keys(groups).sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b));
+  const foldKeys = kinds.flatMap(k => ["g|" + k, ...groups[k].filter(([it]) => it.section).map(([it]) => k + "|" + it.section)]);
+  const foldAll = foldKeys.length && foldKeys.every(x => S.openSec.has(x));   // everything open: offer Collapse all
   let html = (items.length ? "" : `<div class="small muted" style="margin-bottom:8px"><b>Nothing to create</b> - `
       + (S.product === "edlp" ? "pick a DLP profile or set the peripheral-control variables." : "guided steps only, see Demo script.") + `</div>`)
     + `<div class="selbar"><b>${c.push} of ${c.total} ${c.hasRules ? "rules" : "items"} will be pushed</b>`
     + (c.auto ? `<span class="muted" data-tip="Profiles, applications, device groups and other objects the ticked rules use are created with them.">+ ${c.auto} objects they need</span>` : "")
-    + `<span class="muted">·</span><a data-sel="all">Select all</a><a data-sel="none">None</a><span class="muted">·</span><a data-fold="open" data-tip="Show every group, section and rule.">Expand all</a><a data-fold="close" data-tip="Show only the rule groups.">Collapse all</a>${backend() === "pab" ? usersDropdown() : ""}</div>
+    + `<span class="muted">·</span><a data-sel="all">Select all</a><a data-sel="none">None</a><span class="muted">·</span>${foldAll ? '<a data-fold="close" data-tip="Show only the rule groups.">Collapse all</a>' : '<a data-fold="open" data-tip="Show every group, section and rule.">Expand all</a>'}${backend() === "pab" ? usersDropdown() : ""}</div>
     ${backend() === "pab" ? identityBox() : ""}
     <table><thead><tr><th class="ck"></th><th style="width:36px">#</th><th>Name</th><th style="width:90px">Action</th><th>What it does</th>${backend() === "pab" ? '<th style="width:170px">Users</th>' : ""}<th style="width:120px">Pack</th></tr></thead><tbody>`;
   for (const k of kinds) {
