@@ -2,6 +2,9 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.27.5 (2026-12-09)
+- Check for updates button at the top right (the orange Update available button takes its place when there is one)
+
 ## 2.27.4 (2026-12-09)
 - One variable, pab_corp_email_domains (default: the Cloud Identity Engine domains), for both corporate-login rules, shown with the main variables; pab_login_allowed_domains is merged into it
 - Expand all and Collapse all in the policy preview
