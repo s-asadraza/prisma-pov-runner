@@ -33,4 +33,4 @@ services:
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
-    restart: unless-stopped
+    restart: unless-stopped     # also how automatic updates take effect: the app restarts into the new version

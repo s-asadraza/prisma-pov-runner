@@ -61,11 +61,26 @@ class AuthStore:
                     and hmac.compare_digest(password, self.env_password))
         return False
 
-    def set(self, user: str, password: str) -> None:
+    def timezone(self) -> str:
+        """The account's time zone (IANA name, e.g. Asia/Qatar), or '' if none was chosen."""
+        acc = self._load()
+        return (acc or {}).get("tz", "")
+
+    def set(self, user: str, password: str, tz: str | None = None) -> None:
         salt = secrets.token_bytes(16)
         rec = {"user": user.strip(), "salt": salt.hex(), "iterations": PBKDF2_ITERATIONS,
                "hash": self._hash(password, salt, PBKDF2_ITERATIONS),
+               "tz": tz if tz is not None else self.timezone(),
                "updated": time.strftime("%Y-%m-%d %H:%M:%S")}
+        self._write(rec)
+
+    def set_timezone(self, tz: str) -> None:
+        acc = self._load()
+        if acc:
+            acc["tz"] = tz
+            self._write(acc)
+
+    def _write(self, rec: dict) -> None:
         with self._lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self.path.with_suffix(".tmp")
@@ -185,12 +200,13 @@ box-shadow:0 8px 30px rgba(20,26,38,.06)}
 .logo{width:34px;height:34px;display:block}
 .tag{color:#667085;margin:4px 0 18px}
 label{display:block;font-size:12px;color:#667085;margin:12px 0 4px}
-input{width:100%;padding:10px 11px;border:1px solid #d6dae1;border-radius:8px;font:inherit}
-input:focus{outline:2px solid #fa582d33;border-color:#fa582d}
+input,select{width:100%;background:#fff;color:inherit;padding:10px 11px;border:1px solid #d6dae1;border-radius:8px;font:inherit}
+input:focus,select:focus{outline:2px solid #fa582d33;border-color:#fa582d}
 button{width:100%;margin-top:18px;padding:10px;border:0;border-radius:8px;background:#fa582d;color:#fff;
 font-weight:700;font-size:14px;cursor:pointer}
 .msg{padding:9px 11px;border-radius:8px;font-size:13px;margin-bottom:6px}
 .err{background:#fbe6e4;color:#c0362c}.info{background:#eef0f4;color:#475069}.ok{background:#e3f4ea;color:#1f8a4c}
+.hint{font-size:12px;color:#8a93a6;margin-top:4px}.sep{border:0;border-top:1px solid #e3e6ec;margin:22px 0 6px}
 .foot{margin-top:14px;font-size:12px;color:#8a93a6;text-align:center}.foot a{color:#667085}
 """
 
@@ -201,7 +217,43 @@ MESSAGES = {
     "4": ("ok", "Account created. Sign in with your new credentials."),
     "5": ("ok", "Password changed. Sign in again."),
     "6": ("info", "You have signed out."),
+    "7": ("ok", "Time zone saved."),
 }
+
+
+# ---- time zone (used for the 03:00 automatic update)
+def timezones() -> list[str]:
+    try:
+        from zoneinfo import available_timezones
+        zones = sorted(z for z in available_timezones() if "/" in z and not z.startswith(("Etc/", "SystemV/", "US/"))
+                       and z.split("/")[0] in ("Africa", "America", "Antarctica", "Asia", "Atlantic", "Australia",
+                                               "Europe", "Indian", "Pacific"))
+    except Exception:  # noqa: BLE001 - no time-zone database: offer the common ones
+        zones = []
+    return ["UTC"] + (zones or ["Asia/Dubai", "Asia/Karachi", "Asia/Qatar", "Asia/Riyadh", "Asia/Singapore",
+                                "Australia/Sydney", "Europe/London", "Europe/Berlin", "America/New_York",
+                                "America/Los_Angeles"])
+
+
+def valid_timezone(tz: str) -> bool:
+    if tz == "UTC":
+        return True
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(tz)
+        return tz in timezones()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _tz_field(current: str = "") -> str:
+    opts = "".join(f"<option{' selected' if z == current else ''}>{html.escape(z)}</option>" for z in timezones())
+    # no saved zone yet: pre-select the browser's own
+    js = "" if current else ("<script>try{const z=Intl.DateTimeFormat().resolvedOptions().timeZone,"
+                             "s=document.getElementById('tz');if([...s.options].some(o=>o.value===z))s.value=z}"
+                             "catch(e){}</script>")
+    return (f"<label for='tz'>Time zone</label><select id='tz' name='tz' required>{opts}</select>{js}"
+            "<div class='hint'>Automatic updates install at 03:00 in this time zone.</div>")
 
 
 def _page(title: str, body: str) -> bytes:
@@ -239,20 +291,24 @@ def setup_page(error: str = "") -> bytes:
 <input id='p' name='password' type='password' autocomplete='new-password' required minlength='{MIN_PASSWORD}'>
 <label for='c'>Confirm password</label>
 <input id='c' name='confirm' type='password' autocomplete='new-password' required minlength='{MIN_PASSWORD}'>
+{_tz_field()}
 <button type='submit'>Create account</button></form>
 <div class='foot'>Stored only as a salted hash on this server.</div>""")
 
 
-def account_page(user: str, error: str = "") -> bytes:
-    return _page("Prisma SASE POV Runner · Change password", f"""
-<div class='tag'>Signed in as <b>{html.escape(user)}</b></div>{_msg(None, error)}
+def account_page(user: str, error: str = "", tz: str | None = None, code: str | None = None) -> bytes:
+    tz_form = "" if tz is None else f"""<hr class='sep'>
+<form method='post' action='/account/timezone' autocomplete='off'>{_tz_field(tz)}
+<button type='submit'>Save time zone</button></form>"""
+    return _page("Prisma SASE POV Runner · Account", f"""
+<div class='tag'>Signed in as <b>{html.escape(user)}</b></div>{_msg(code, error)}
 <form method='post' action='/account' autocomplete='off'>
 <label for='o'>Current password</label><input id='o' name='current' type='password' autocomplete='current-password' required autofocus>
 <label for='p'>New password (at least {MIN_PASSWORD} characters)</label>
 <input id='p' name='password' type='password' autocomplete='new-password' required minlength='{MIN_PASSWORD}'>
 <label for='c'>Confirm new password</label>
 <input id='c' name='confirm' type='password' autocomplete='new-password' required minlength='{MIN_PASSWORD}'>
-<button type='submit'>Change password</button></form>
+<button type='submit'>Change password</button></form>{tz_form}
 <div class='foot'><a href='/'>Back to the POV Runner</a></div>""")
 
 

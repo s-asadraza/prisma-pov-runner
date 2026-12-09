@@ -20,7 +20,7 @@ RUN pip install -r requirements.txt
 COPY povpush/ povpush/
 COPY packs/ packs/
 COPY gui/ gui/
-COPY gui.py prisma_access.py prisma_browser.py prisma_adem.py endpoint_dlp.py tenants.example.yaml README.md ./
+COPY launcher.py requirements.txt gui.py prisma_access.py prisma_browser.py prisma_adem.py endpoint_dlp.py tenants.example.yaml README.md CHANGELOG.md ./
 
 # Unprivileged user; writable dirs for reports and Excel exports (mounted as volumes in compose)
 RUN useradd --uid 1000 --create-home pov \
@@ -37,4 +37,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # Default: the GUI. Run a CLI instead with e.g.
 #   docker compose run --rm pov-toolkit prisma_access.py test -t acme-pov
 ENTRYPOINT ["python"]
-CMD ["gui.py", "--no-browser"]
+CMD ["launcher.py", "--no-browser"]

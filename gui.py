@@ -45,9 +45,12 @@ from povpush.engine import (build_plan, load_usecases, merged_variables, resolve
                             select_items)
 from povpush import webauth  # noqa: E402
 
+# Where runs/ and exports/ live. Normally next to this file; an installed update runs from /app/data/app/<version>
+# and the launcher points this back at /app so reports stay in the mounted volumes.
+WORK = Path(os.environ.get("POV_WORK") or ROOT)
 INDEX = ROOT / "gui" / "index.html"
 LOGO = ROOT / "gui" / "logo.svg"
-ALLOWED_DOWNLOAD_DIRS = [ROOT / "runs", ROOT / "exports"]
+ALLOWED_DOWNLOAD_DIRS = [WORK / "runs", WORK / "exports"]
 
 DATA_DIR = Path(os.environ.get("POV_DATA") or ROOT / "data")
 AUTH = webauth.AuthStore(DATA_DIR)
@@ -155,7 +158,7 @@ def run_history(tenant: str, product: str, limit: int = 8) -> list[dict]:
     entry = STATE.load()["tenants"].get(tenant) or read_tenants().get(tenant) or {}
     marks = [m for m in (tenant, str(entry.get("tsg_id") or "")) if m]
     out: list[dict] = []
-    files = sorted((ROOT / "runs").glob(f"gui-*-{product}-*.log"), reverse=True) if (ROOT / "runs").is_dir() else []
+    files = sorted((WORK / "runs").glob(f"gui-*-{product}-*.log"), reverse=True) if (WORK / "runs").is_dir() else []
     for f in files[:200]:
         if f.name.endswith("-preview.log"):     # the preview shown before a push is not a run
             continue
@@ -195,7 +198,7 @@ def wipe_tenant(name: str) -> dict:
                          + (" (it comes from tenants.yaml - remove it there)" if name in read_tenants() else ""))
     marks = [m for m in (str(entry.get("tsg_id") or ""), str(entry.get("client_id") or "")) if len(m) >= 6]
     files = 0
-    for folder in (ROOT / "runs", ROOT / "exports"):
+    for folder in (WORK / "runs", WORK / "exports"):
         for f in folder.glob("*") if folder.is_dir() else []:
             if not f.is_file():
                 continue
@@ -425,7 +428,7 @@ def build_argv(req: dict) -> list[str]:
                 argv += ["--push-folders", pf]
         if backend == "pab" and opts.get("no_publish"):
             argv.append("--no-publish")
-        argv += ["--report-dir", str(ROOT / "runs")]
+        argv += ["--report-dir", str(WORK / "runs")]
         if preview:
             argv.append("--dry-run")
     if cmd == "cleanup":
@@ -438,7 +441,7 @@ def build_argv(req: dict) -> list[str]:
     if cmd == "export":
         safe = re.sub(r"[^A-Za-z0-9._-]+", "-", str(req.get("tenant") or "pov")).strip(".-") or "pov"
         name = f"{safe}-{product}-policy.xlsx"          # tenant name from the request: no path parts
-        argv += ["--file", str(ROOT / "exports" / name)]
+        argv += ["--file", str(WORK / "exports" / name)]
     return argv
 
 
@@ -478,7 +481,7 @@ def run_job(job_id: str, req: dict):
             job["exit_code"] = code
             job["status"] = "done" if code == 0 else ("partial" if code == 2 else "failed")
             try:  # keep every GUI run's output on disk for troubleshooting
-                logf = ROOT / "runs" / f"gui-{time.strftime('%Y%m%d-%H%M%S')}-{req['product']}-{req['command']}.log"
+                logf = WORK / "runs" / f"gui-{time.strftime('%Y%m%d-%H%M%S')}-{req['product']}-{req['command']}.log"
                 logf.parent.mkdir(exist_ok=True)
                 logf.write_text(job["log"] + f"\n[exit {code}]\n")
             except OSError:
@@ -621,7 +624,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._html(200, webauth.account_page(user, "This account is set by environment variables; "
                                                            "change POV_GUI_PASSWORD on the server instead."))
             else:
-                self._html(200, webauth.account_page(user))
+                self._html(200, webauth.account_page(user, tz=AUTH.timezone(), code=(q.get("e") or [None])[0]))
             return True
         if self._user():
             return False
@@ -656,12 +659,27 @@ class Handler(BaseHTTPRequestHandler):
                 return True
             f = self._form()
             err = webauth.validate_new(f.get("username", ""), f.get("password", ""), f.get("confirm", ""))
+            if not err and not webauth.valid_timezone(f.get("tz", "")):
+                err = "Choose a time zone from the list."
             if err:
                 self._html(400, webauth.setup_page(err))
             else:
-                AUTH.set(f["username"], f["password"])
+                AUTH.set(f["username"], f["password"], f["tz"])
                 print(f"Account '{f['username'].strip()}' created from {ip}", flush=True)
                 self._redirect("/login?e=4")
+            return True
+        if path == "/account/timezone":
+            user = self._user()
+            if not user:
+                self._redirect("/login?e=1")
+                return True
+            tz = self._form().get("tz", "")
+            if not (DATA_DIR / "auth.json").exists() or not webauth.valid_timezone(tz):
+                self._html(400, webauth.account_page(user, "Choose a time zone from the list.", tz=AUTH.timezone()))
+                return True
+            AUTH.set_timezone(tz)
+            print(f"Time zone set to {tz}", flush=True)
+            self._redirect("/account?e=7")
             return True
         if path == "/account":
             user = self._user()
@@ -669,16 +687,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._redirect("/login?e=1")
                 return True
             if LIMITER.blocked(ip):
-                self._html(429, webauth.account_page(user, "Too many attempts. Wait a minute."))
+                self._html(429, webauth.account_page(user, "Too many attempts. Wait a minute.", tz=AUTH.timezone()))
                 return True
             f = self._form()
             if not AUTH.verify(user, f.get("current", "")):
                 LIMITER.fail(ip)
-                self._html(400, webauth.account_page(user, "Current password is incorrect."))
+                self._html(400, webauth.account_page(user, "Current password is incorrect.", tz=AUTH.timezone()))
                 return True
             err = webauth.validate_new(user, f.get("password", ""), f.get("confirm", ""))
             if err:
-                self._html(400, webauth.account_page(user, err))
+                self._html(400, webauth.account_page(user, err, tz=AUTH.timezone()))
                 return True
             AUTH.set(user, f["password"])
             SESSIONS.drop_all()
@@ -719,7 +737,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"runs": run_history((q.get("tenant") or [""])[0], (q.get("product") or [""])[0])})
         if u.path == "/api/update":       # newer version on GitHub + what changed (cached for an hour)
             from povpush import updates
+            updates.set_client_tz((q.get("tz") or [""])[0], (q.get("tzoff") or [None])[0])
             return self._send(200, updates.check(__version__, force=bool(q.get("force"))))
+        if u.path == "/api/whatsnew":     # changes since the version this browser last saw (after an update)
+            from povpush import updates
+            since = (q.get("since") or ["0.0.0"])[0]
+            updates.set_client_tz((q.get("tz") or [""])[0], (q.get("tzoff") or [None])[0])
+            return self._send(200, {"current": __version__, "since": since, **updates.auto_update(),
+                                    "changes": updates.local_changes(__version__, since, ROOT / "CHANGELOG.md")})
         if u.path == "/api/job":
             job = JOBS.get((q.get("id") or [""])[0])
             return self._send(200 if job else 404, job or {"error": "no such job"})
@@ -752,6 +777,12 @@ class Handler(BaseHTTPRequestHandler):
             req = self._body()
         except ValueError as e:
             return self._send(413 if "too large" in str(e) else 400, {"error": str(e) if "too large" in str(e) else "invalid JSON"})
+        if u.path == "/api/update/install":   # Install now: restart into the downloaded version when nothing runs
+            from povpush import updates
+            if not updates.STATE["staged"]:
+                return self._send(409, {"error": updates.STATE["error"] or "The new version is still downloading - try again in a minute."})
+            updates.STATE["install_now"] = True
+            return self._send(200, {"ok": True, "version": updates.STATE["staged"]})
         if u.path == "/api/plan":
             try:
                 prod = PRODUCTS[req["product"]]
@@ -870,8 +901,8 @@ def main():
     ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    (ROOT / "runs").mkdir(exist_ok=True)
-    (ROOT / "exports").mkdir(exist_ok=True)
+    (WORK / "runs").mkdir(exist_ok=True)
+    (WORK / "exports").mkdir(exist_ok=True)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
     url = f"http://{'127.0.0.1' if a.host in ('0.0.0.0', '::') else a.host}:{a.port}"
     print(f"Prisma SASE POV Runner GUI listening on {a.host}:{a.port} - open {url}  (Ctrl+C to stop)", flush=True)
@@ -883,6 +914,18 @@ def main():
         print(f"Sign-in required ({state}). Account file: {DATA_DIR / 'auth.json'}", flush=True)
     if not a.no_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    from povpush import updates
+    updates.account_tz = AUTH.timezone      # the time zone chosen at registration decides when 03:00 is
+    if updates.auto_enabled():      # automatic updates: download, check, restart into the new version at night
+
+        def _restart():
+            print("Automatic update: restarting into the new version", flush=True)
+            threading.Timer(1.0, lambda: os._exit(0)).start()     # the container restarts; launcher.py picks it up
+
+        busy = lambda: any(j.get("status") == "running" for j in JOBS.values())   # noqa: E731
+        threading.Thread(target=updates.auto_loop, daemon=True, name="auto-update",
+                         args=(__version__, Path(os.environ.get("POV_IMAGE_ROOT") or ROOT), DATA_DIR, busy,
+                               _restart)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

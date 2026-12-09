@@ -1072,8 +1072,8 @@ def test_wipe_tenant():
     import gui
     tmp = Path(tempfile.mkdtemp())
     (tmp / "runs").mkdir(); (tmp / "exports").mkdir()
-    old_root, old_state = gui.ROOT, gui.STATE
-    gui.ROOT, gui.STATE = tmp, gui.GuiState(tmp / "data" / "gui-state.json")
+    old_root, old_work, old_state = gui.ROOT, gui.WORK, gui.STATE
+    gui.ROOT, gui.WORK, gui.STATE = tmp, tmp, gui.GuiState(tmp / "data" / "gui-state.json")
     try:
         for n, tsg in (("acme-pov", "1111111111"), ("other", "2222222222")):
             gui.STATE.save_tenant({"name": n, "client_id": f"svc@{tsg}.iam.panserviceaccount.com", "client_secret": "s3cret"})
@@ -1098,7 +1098,7 @@ def test_wipe_tenant():
         except ValueError:
             pass
     finally:
-        gui.ROOT, gui.STATE = old_root, old_state
+        gui.ROOT, gui.WORK, gui.STATE = old_root, old_work, old_state
         gui.JOBS.pop("j2", None)
     print("OK - tenant wipe")
 
@@ -1177,8 +1177,8 @@ def test_run_history():
     from pathlib import Path
     import gui
     tmp = Path(tempfile.mkdtemp()); (tmp / "runs").mkdir()
-    old_root, old_state = gui.ROOT, gui.STATE
-    gui.ROOT, gui.STATE = tmp, gui.GuiState(tmp / "data" / "gui-state.json")
+    old_root, old_work, old_state = gui.ROOT, gui.WORK, gui.STATE
+    gui.ROOT, gui.WORK, gui.STATE = tmp, tmp, gui.GuiState(tmp / "data" / "gui-state.json")
     try:
         gui.STATE.save_tenant({"name": "acme", "client_id": "svc@1111111111.iam.panserviceaccount.com", "client_secret": "s"})
         (tmp / "runs" / "gui-20261129-101500-browser-apply.log").write_text(
@@ -1191,7 +1191,7 @@ def test_run_history():
         assert h[0]["counts"] == {"created": 1, "kept": 1, "failed": 1} and h[0]["packs"] == ["access-data", "signin"]
         assert gui.run_history("acme", "access") == []
     finally:
-        gui.ROOT, gui.STATE = old_root, old_state
+        gui.ROOT, gui.WORK, gui.STATE = old_root, old_work, old_state
     print("OK - run history")
 
 
@@ -1294,3 +1294,128 @@ def test_browser_preview_lists_changes():
     changed = {n: r for n, r in p.items() if r["action"] != "exists"}
     assert list(changed) == ["PAB-Block-Site-POV"], changed
     assert "+ example.com" in changed["PAB-Block-Site-POV"]["detail"] and "- example.org" in changed["PAB-Block-Site-POV"]["detail"]
+
+
+def test_changelog_labels_and_whats_new(tmp_path):
+    from povpush import updates
+    text = """# Changelog
+
+## 2.27.0 (2026-12-10)
+- **New feature:** Automatic updates
+- **Bug fix:** Preview showed unchanged rules as changed
+- **Improvement:** Clearer demo steps
+
+## 2.26.8 (2026-12-09)
+- Old unlabelled change
+"""
+    v = updates.parse_changelog(text)
+    assert [i["label"] for i in v[0]["items"]] == ["New feature", "Bug fix", "Improvement"]
+    assert v[0]["changes"][0] == "Automatic updates" and v[1]["items"][0] == {"label": "", "text": "Old unlabelled change"}
+    f = tmp_path / "CHANGELOG.md"; f.write_text(text)
+    assert [x["version"] for x in updates.local_changes("2.27.0", "2.26.8", f)] == ["2.27.0"]
+    assert [x["version"] for x in updates.local_changes("2.27.0", "2.26.0", f)] == ["2.27.0", "2.26.8"]
+
+
+def test_self_update_stage_and_launcher(tmp_path, monkeypatch):
+    # an update is downloaded into the data volume, checked, and the launcher starts it; a different requirements.txt
+    # or a broken download is never installed
+    import io, re, subprocess, sys, tarfile
+    from pathlib import Path
+    from povpush import updates
+    repo = Path(__file__).resolve().parent.parent
+
+    def tarball(version, req_extra=""):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            for f in repo.rglob("*"):
+                rel = f.relative_to(repo)
+                if f.is_dir() or rel.parts[0] in (".git", "runs", "exports", "data", "config", "__pycache__") \
+                        or "__pycache__" in rel.parts:
+                    continue
+                data = f.read_bytes()
+                if rel.as_posix() == "povpush/__init__.py":
+                    data = re.sub(rb'__version__ = "[^"]+"', f'__version__ = "{version}"'.encode(), data)
+                if rel.as_posix() == "requirements.txt":
+                    data += req_extra.encode()
+                ti = tarfile.TarInfo("s-asadraza-prisma-pov-toolkit-abc123/" + rel.as_posix())
+                ti.size = len(data)
+                tf.addfile(ti, io.BytesIO(data))
+        return buf.getvalue()
+
+    class R:
+        def __init__(self, body): self.status_code, self.content = 200, body
+    req_now = (repo / "requirements.txt").read_text()
+    apps = tmp_path / "app"
+    monkeypatch.setattr(updates.requests, "get", lambda *a, **k: R(tarball("9.9.9", "newpkg\n")))
+    assert "other Python packages" in updates.stage("9.9.9", "x/y", "", apps, req_now)
+    monkeypatch.setattr(updates.requests, "get", lambda *a, **k: R(tarball("9.9.8")))
+    assert "does not match" in updates.stage("9.9.9", "x/y", "", apps, req_now)
+    monkeypatch.setattr(updates.requests, "get", lambda *a, **k: R(tarball("9.9.9")))
+    assert updates.stage("9.9.9", "x/y", "", apps, req_now) == ""
+    assert (apps / "v9.9.9" / "gui.py").is_file() and not (apps / "v9.9.9" / "tests").exists()
+    # the launcher picks it (newer than the image, same requirements), unless it failed before
+    out = subprocess.run([sys.executable, "-c", "import launcher; print(launcher.pick())"], cwd=repo,
+                         env={**__import__("os").environ, "POV_DATA": str(tmp_path)}, capture_output=True, text=True)
+    assert out.stdout.strip().endswith("v9.9.9"), out
+    (apps / "bad.json").write_text('["v9.9.9"]')
+    out = subprocess.run([sys.executable, "-c", "import launcher; print(launcher.pick())"], cwd=repo,
+                         env={**__import__("os").environ, "POV_DATA": str(tmp_path)}, capture_output=True, text=True)
+    assert out.stdout.strip() == str(repo), out
+
+
+def test_auto_update_local_time_and_catch_up(tmp_path, monkeypatch):
+    """03:00 is local time (the browser's zone, or POV_UPDATE_TZ); an update found right after start installs at
+    once; a version that failed to start is never installed again."""
+    from datetime import timezone
+    from povpush import updates
+    monkeypatch.delenv("TZ", raising=False)
+    monkeypatch.delenv("POV_UPDATE_TZ", raising=False)
+    monkeypatch.setenv("POV_AUTO_UPDATE", "on")
+    monkeypatch.setenv("POV_UPDATE_CHECK", "1")
+    monkeypatch.setenv("POV_IMAGE_ROOT", str(tmp_path))
+    monkeypatch.setattr(updates, "TZ_FILE", tmp_path / "client-tz.json")
+    monkeypatch.setattr(updates, "CLIENT_TZ", {"name": "", "offset": None})
+    monkeypatch.setattr(updates, "account_tz", lambda: "")
+    assert updates.local_now()[1] == "UTC"
+    updates.set_client_tz("Asia/Qatar", 180)
+    now, label = updates.local_now()
+    assert label == "Asia/Qatar" and now.utcoffset().total_seconds() == 3 * 3600
+    assert "local time (Asia/Qatar)" in updates.auto_update()["when"]
+    assert '"Asia/Qatar"' in (tmp_path / "client-tz.json").read_text()       # survives a restart
+    updates.CLIENT_TZ.update(name="", offset=None)
+    updates._load_client_tz()
+    assert updates.CLIENT_TZ["name"] == "Asia/Qatar"
+    updates.CLIENT_TZ.update(name="Not/AZone", offset=330)                   # unknown name: use the offset
+    assert updates.local_now()[1] == "UTC+05:30"
+    monkeypatch.setenv("POV_UPDATE_TZ", "Europe/London")                     # explicit setting wins
+    assert updates.local_now()[1] == "Europe/London"
+    updates.set_client_tz("bad zone;rm", "x")                                # junk is ignored
+    assert updates.CLIENT_TZ["name"] == "Not/AZone"
+    monkeypatch.delenv("POV_UPDATE_TZ")
+    monkeypatch.setattr(updates, "account_tz", lambda: "Asia/Karachi")      # chosen at registration: beats the browser
+    assert updates.local_now()[1] == "Asia/Karachi"
+    monkeypatch.setattr(updates, "account_tz", lambda: "UTC")               # UTC chosen on purpose
+    assert updates.local_now()[1] == "UTC"
+    monkeypatch.setattr(updates, "account_tz", lambda: "")
+
+    # catch-up: off for months, an update is found in the startup window -> restart straight away (when idle)
+    monkeypatch.setenv("POV_AUTO_UPDATE", "on")
+    monkeypatch.setenv("POV_IMAGE_ROOT", str(tmp_path))
+    monkeypatch.setattr(updates, "STATE", {"staged": "", "error": "", "install_now": False})
+    monkeypatch.setattr(updates, "check", lambda cur: {"newer": True, "latest": "9.9.9", "repo": "x/y"})
+    monkeypatch.setattr(updates, "stage", lambda *a: "")
+    hit = []
+    updates.auto_loop("2.27.0", tmp_path, tmp_path, lambda: False, lambda: hit.append(1))
+    assert hit and updates.STATE["staged"] == "9.9.9"
+
+    # a version that failed to start before is not staged again (no restart loop)
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "bad.json").write_text('["v9.9.9"]')
+    updates.STATE.update(staged="", error="")
+    calls = []
+    monkeypatch.setattr(updates.time, "sleep", lambda s: calls.append(s) or (_ for _ in ()).throw(SystemExit))
+    try:
+        updates.auto_loop("2.27.0", tmp_path, tmp_path, lambda: False, lambda: hit.append(2))
+    except SystemExit:
+        pass
+    assert updates.STATE["staged"] == "" and "did not start" in updates.STATE["error"] and 2 not in hit

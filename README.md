@@ -21,7 +21,7 @@ and gives you a demo script for every feature it configures.
    ```bash
    mkdir -p pov-runner && cd pov-runner
    mkdir -p config runs exports data
-   curl -fsSLO https://raw.githubusercontent.com/s-asadraza/prisma-sase-pov-runner/main/docker-compose.yml
+   curl -fsSLO https://raw.githubusercontent.com/s-asadraza/prisma-pov-toolkit/main/docker-compose.yml
    ```
 
    If the repository is private, copy `docker-compose.yml` from GitHub by hand and sign in to the registry first:
@@ -38,19 +38,28 @@ and gives you a demo script for every feature it configures.
 
 That's it. Tenants, sign-in and settings are kept in the `data` folder, run reports in `runs`, Excel files in `exports`.
 
-**Update to the latest version**
+**Updates are automatic**
 
-The GUI checks for a newer version once an hour. When there is one, an **Update available** button appears at the top
-right; it lists what changed (from [CHANGELOG.md](CHANGELOG.md)) and the steps. Click the version number to check now.
+The POV Runner updates itself, inside its own container - nothing else to install. Once an hour it checks GitHub; when
+there is a newer version it downloads it, checks it (same Python packages, every file compiles, the policy packs
+render) and installs it at 03:00 local time when no push or cleanup is running. A server that was switched off
+catches up when it starts: an update found in the first 15 minutes installs straight away, before anyone starts
+working, and goes directly to the newest version. Tenants, sign-in, saved values, reports and
+exports are kept. Until then the button at the top right shows the coming version and offers **Install now**. After an
+update, a **What's new** pop-up lists the changes, each marked **New feature**, **Improvement** or **Bug fix** (from
+[CHANGELOG.md](CHANGELOG.md)). If a new version ever fails to start, the app falls back to the previous one by itself.
 
-```bash
-docker compose pull && docker compose up -d          # published image
-git pull && docker compose up -d --build             # built from the source code
-```
+While the repository is private, the check and the download need a read-only GitHub token: create a fine-grained
+token with **Contents: Read-only** on this repository only, and add it to `.env` next to `docker-compose.yml`:
+`POV_UPDATE_TOKEN=github_pat_...` (then `docker compose up -d`).
 
-While the repository is private, the check needs a read-only GitHub token: create a fine-grained token with
-**Contents: Read-only** on this repository only, and add it to `.env` next to `docker-compose.yml`:
-`POV_UPDATE_TOKEN=github_pat_...` (then `docker compose up -d`). `POV_UPDATE_CHECK=0` turns the check off.
+Local time is the time zone chosen when the account is created (pre-filled from the browser; change it under
+**Account** at the top right). Without a saved one (accounts set by `POV_GUI_USER`), the browser's time zone is used.
+Settings in `.env`: `POV_UPDATE_HOUR=3` (hour of the night, local time), `POV_UPDATE_TZ=Asia/Qatar` (fixed time zone
+that overrides the account's), `POV_AUTO_UPDATE=off` (only show what is new, update
+by hand), `POV_UPDATE_CHECK=0` (no checking at all). A version that needs new Python packages comes as a new image
+instead; the GUI then says to run `docker compose pull && docker compose up -d` (or `git pull && docker compose up -d
+--build` when you build from the source code).
 
 **Open it to other machines** (for example a lab server): in `docker-compose.yml` change `"127.0.0.1:8765:8765"` to
 `"8765:8765"`, run `docker compose up -d`, and browse to `http://<server-ip>:8765`. Anyone who signs in can push

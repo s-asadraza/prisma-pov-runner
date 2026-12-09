@@ -2,6 +2,12 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.27.0 (2026-12-09)
+- **New feature:** Automatic updates inside the app's own container (nothing extra to install): it downloads and checks a newer version, installs it at 03:00 local time when nothing is running, or straight after the container starts if it was off, and falls back to the previous version if the new one fails to start
+- **New feature:** "What's new" pop-up after an update, with each change marked New feature, Improvement or Bug fix
+- **New feature:** The update button shows the coming version, with Install now
+- **New feature:** Time zone chosen when the account is created (pre-filled from the browser), changeable on the Account page; it sets when automatic updates install
+
 ## 2.26.8 (2026-12-09)
 - Demo script: HTTPS test uses the Site settings > Insecure content override on mixed-script.badssl.com (grey page = script blocked, red = it ran); Device API test checks the managed (building icon) settings in the site panel
 

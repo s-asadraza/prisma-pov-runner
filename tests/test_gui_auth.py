@@ -58,9 +58,16 @@ def test_flow():
     assert s == 400 and b"at least" in b
     s, _, b = req("POST", "/setup", {"username": "asad", "password": "correct-horse-1", "confirm": "different-123"})
     assert s == 400 and b"do not match" in b
-    s, h, _ = req("POST", "/setup", {"username": "Asad", "password": "correct-horse-1", "confirm": "correct-horse-1"})
+    s, _, b = req("GET", "/setup")
+    assert b"name='tz'" in b and b"<option>Asia/Qatar</option>" in b and b"resolvedOptions" in b
+    s, _, b = req("POST", "/setup", {"username": "Asad", "password": "correct-horse-1", "confirm": "correct-horse-1",
+                                     "tz": "Mars/Olympus"})
+    assert s == 400 and b"time zone" in b
+    s, h, _ = req("POST", "/setup", {"username": "Asad", "password": "correct-horse-1", "confirm": "correct-horse-1",
+                                     "tz": "Asia/Qatar"})
     assert s == 303 and h["Location"] == "/login?e=4"
     stored = json.loads((Path(TMP) / "auth.json").read_text())
+    assert stored["tz"] == "Asia/Qatar"
     assert "correct-horse" not in json.dumps(stored) and stored["iterations"] >= 600000
     assert oct((Path(TMP) / "auth.json").stat().st_mode)[-3:] == "600"
     # setup can't be re-run
@@ -80,12 +87,24 @@ def test_flow():
     assert s == 200 and len(json.loads(b)["items"]) == 9   # 9 security rules (targets are predefined apps, no app objects)
     assert req("POST", "/api/plan", {"product": "browser", "usecases": ["security"]}, form=False)[0] == 401
     assert req("GET", "/", cookie="pov_session=forged")[1]["Location"] == "/login?e=1"
+    # the account page shows and changes the time zone
+    s, _, b = req("GET", "/account", cookie=ck)
+    assert b"<option selected>Asia/Qatar</option>" in b
+    assert req("POST", "/account/timezone", {"tz": "nowhere"}, cookie=ck)[0] == 400
+    s, h, _ = req("POST", "/account/timezone", {"tz": "Europe/London"}, cookie=ck)
+    assert h["Location"] == "/account?e=7" and gui.AUTH.timezone() == "Europe/London"
+    assert req("POST", "/account/timezone", {"tz": "Asia/Qatar"})[1]["Location"] == "/login?e=1"   # signed in only
+    from povpush import updates
+    updates.account_tz = gui.AUTH.timezone
+    assert updates.local_now()[1] == "Europe/London"
+    req("POST", "/account/timezone", {"tz": "Asia/Qatar"}, cookie=ck)
     # change password: wrong current, then right
     s, _, b = req("POST", "/account", {"current": "bad", "password": "new-password-22", "confirm": "new-password-22"}, cookie=ck)
     assert s == 400 and b"incorrect" in b
     s, h, _ = req("POST", "/account", {"current": "correct-horse-1", "password": "new-password-22",
                                        "confirm": "new-password-22"}, cookie=ck)
     assert h["Location"] == "/login?e=5"
+    assert gui.AUTH.timezone() == "Asia/Qatar", "a password change keeps the time zone"
     assert req("GET", "/api/meta", cookie=ck)[0] == 401, "old sessions must end after a password change"
     s, h, _ = req("POST", "/login", {"username": "asad", "password": "new-password-22"})
     ck2 = cookie_of(h)
