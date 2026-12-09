@@ -6,7 +6,7 @@
 
 services:
   pov-toolkit:
-    image: ${POV_IMAGE:-ghcr.io/s-asadraza/prisma-sase-pov-runner:latest}   # set POV_IMAGE in .env
+    image: ${POV_IMAGE:-ghcr.io/s-asadraza/prisma-pov-runner:latest}   # set POV_IMAGE in .env
     build: .
     container_name: pov-toolkit
     # Published on localhost only. To reach it from other machines, change to "8765:8765".
@@ -15,7 +15,7 @@ services:
       - "127.0.0.1:8765:8765"
     env_file:
       - path: .env              # secrets referenced by tenants.yaml (client_secret_env), POV_GUI_PASSWORD,
-                                #   POV_UPDATE_TOKEN (read-only GitHub token for the update check while the repo is private)
+                                #   POV_UPDATE_TOKEN (optional read-only GitHub token; only needed for a private fork)
         required: false
     volumes:
       - ./config:/app/config:ro   # put tenants.yaml here

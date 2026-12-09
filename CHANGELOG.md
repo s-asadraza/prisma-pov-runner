@@ -2,6 +2,9 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.27.2 (2026-12-09)
+- Repository renamed to prisma-pov-runner and now public; the image is ghcr.io/s-asadraza/prisma-pov-runner and no GitHub token is needed
+
 ## 2.27.1 (2026-12-09)
 - **Improvement:** Push on Prisma Browser goes straight to the confirmation, without checking the tenant first; the push itself still only updates rules that differ
 

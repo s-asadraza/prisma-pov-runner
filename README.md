@@ -21,11 +21,8 @@ and gives you a demo script for every feature it configures.
    ```bash
    mkdir -p pov-runner && cd pov-runner
    mkdir -p config runs exports data
-   curl -fsSLO https://raw.githubusercontent.com/s-asadraza/prisma-pov-toolkit/main/docker-compose.yml
+   curl -fsSLO https://raw.githubusercontent.com/s-asadraza/prisma-pov-runner/main/docker-compose.yml
    ```
-
-   If the repository is private, copy `docker-compose.yml` from GitHub by hand and sign in to the registry first:
-   `echo <GitHub token with read:packages> | docker login ghcr.io -u <github-user> --password-stdin`
 
 2. Start it:
 
@@ -48,10 +45,6 @@ working, and goes directly to the newest version. Tenants, sign-in, saved values
 exports are kept. Until then the button at the top right shows the coming version and offers **Install now**. After an
 update, a **What's new** pop-up lists the changes, each marked **New feature**, **Improvement** or **Bug fix** (from
 [CHANGELOG.md](CHANGELOG.md)). If a new version ever fails to start, the app falls back to the previous one by itself.
-
-While the repository is private, the check and the download need a read-only GitHub token: create a fine-grained
-token with **Contents: Read-only** on this repository only, and add it to `.env` next to `docker-compose.yml`:
-`POV_UPDATE_TOKEN=github_pat_...` (then `docker compose up -d`).
 
 Local time is the time zone chosen when the account is created (pre-filled from the browser; change it under
 **Account** at the top right). Without a saved one (accounts set by `POV_GUI_USER`), the browser's time zone is used.

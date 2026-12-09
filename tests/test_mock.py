@@ -1337,7 +1337,7 @@ def test_self_update_stage_and_launcher(tmp_path, monkeypatch):
                     data = re.sub(rb'__version__ = "[^"]+"', f'__version__ = "{version}"'.encode(), data)
                 if rel.as_posix() == "requirements.txt":
                     data += req_extra.encode()
-                ti = tarfile.TarInfo("s-asadraza-prisma-pov-toolkit-abc123/" + rel.as_posix())
+                ti = tarfile.TarInfo("s-asadraza-prisma-pov-runner-abc123/" + rel.as_posix())
                 ti.size = len(data)
                 tf.addfile(ti, io.BytesIO(data))
         return buf.getvalue()

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import requests
 
-DEFAULT_REPO = "s-asadraza/prisma-pov-toolkit"      # GitHub redirects this name if the repository is renamed
+DEFAULT_REPO = "s-asadraza/prisma-pov-runner"       # renamed from prisma-pov-toolkit (GitHub redirects the old name)
 CACHE_SECONDS = 3600
 _lock = threading.Lock()
 _cache: dict = {"at": 0.0, "data": None}
