@@ -350,7 +350,7 @@ class FakeTenant(requests.Session):
                     out.append({"type": "Rule", "id": e["id"], "name": rules[e["id"]]["name"], "sectionId": e["sectionId"]})
             return FakeResp(200, {"data": out})
         if method == "GET" and oid:
-            return FakeResp(200, {"id": oid, **rules.get(oid, {})})
+            return FakeResp(200, {"id": oid, **tenant_shape(rules.get(oid, {}))})
 
         def validate(rule):
             """the real tenant's checks: evidence type, unlicensed controls, DLP profile + scanning controls"""
@@ -422,6 +422,31 @@ class FakeTenant(requests.Session):
 
 def json_dumps_has(obj, needle):
     return needle in json.dumps(obj)
+
+
+def tenant_shape(rule: dict) -> dict:
+    """What the real tenant echoes on GET: URLs as plain strings, user groups as {id, name}, full scope blocks."""
+    import copy
+    r = copy.deepcopy(rule)
+    def walk(o):
+        if isinstance(o, dict):
+            for k, v in list(o.items()):
+                if k == "urls" and isinstance(v, list):
+                    o[k] = [u["url"] if isinstance(u, dict) and "url" in u else u for u in v]
+                elif k == "userGroups" and isinstance(v, list):
+                    o[k] = [g if isinstance(g, dict) else {"id": g, "name": "Group " + str(g)} for g in v]
+                else:
+                    walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+    walk(r)
+    sc = r.setdefault("scope", {})
+    sc.setdefault("users", {"isAny": True})
+    sc["users"].setdefault("excludedUsers", []); sc["users"].setdefault("excludedUserGroups", [])
+    for k in ("deviceGroups", "publicIps", "privateIps", "locations"):
+        sc.setdefault(k, {"isAny": True, k: []})
+    return r
 
 
 def run(fake, argv, monkey_env, product="access"):
@@ -1259,11 +1284,13 @@ def test_browser_preview_lists_changes():
         line = [l for l in buf.getvalue().splitlines() if l.startswith("PREVIEW-JSON: ")][-1]
         return {r["name"]: r for r in json.loads(line[len("PREVIEW-JSON: "):])}
 
-    first = preview()
+    scope = ["--var", 'pab_scope_default={"userGroups": [{"id": "0UG1", "name": "Everyone"}], "users": []}']
+    first = preview(scope)
     assert {r["action"] for r in first.values()} == {"would-create"}
-    assert run(fake, ["apply", "-u", "all"] + common, None, product="browser") in (0, None)
-    assert {r["action"] for r in preview().values()} == {"exists"}
-    p = preview(["--var", "blocked_site_urls=[example.com]"])
+    assert run(fake, ["apply", "-u", "all", *scope] + common, None, product="browser") in (0, None)
+    again = preview(scope)
+    assert {r["action"] for r in again.values()} == {"exists"}, {n: r["detail"] for n, r in again.items() if r["action"] != "exists"}
+    p = preview(scope + ["--var", "blocked_site_urls=[example.com]"])
     changed = {n: r for n, r in p.items() if r["action"] != "exists"}
     assert list(changed) == ["PAB-Block-Site-POV"], changed
     assert "+ example.com" in changed["PAB-Block-Site-POV"]["detail"] and "- example.org" in changed["PAB-Block-Site-POV"]["detail"]

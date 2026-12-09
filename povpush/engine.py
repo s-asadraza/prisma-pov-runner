@@ -302,6 +302,41 @@ DEFAULT_THREAT_CONTROLS = {
 }
 
 
+def _norm(o, in_list: bool = False):
+    """Same value, one shape: the tenant echoes URLs as plain strings and user groups as {id, name}, while the tool
+    sends {"url": ...} objects and plain IDs; empty lists and missing values count as the same."""
+    if isinstance(o, dict):
+        if in_list and isinstance(o.get("url"), str) and set(o) <= {"url", "type", "id"}:
+            return _norm(o["url"])
+        if in_list and "id" in o and set(o) <= {"id", "name", "email", "type"}:
+            return str(o["id"])
+        return {k: _norm(v) for k, v in o.items()}
+    if isinstance(o, list):
+        items = [_norm(v, True) for v in o]
+        if items and all(isinstance(v, (str, int, float, bool)) for v in items):
+            items = sorted(set(items), key=str)       # order of URLs, categories and IDs does not matter
+        return items or None
+    if isinstance(o, str) and _URLISH.match(o):
+        return _canon_url(o)
+    return o
+
+
+_URLISH = re.compile(r"^((\*|https?)://)?[\w*-]+(\.[\w*-]+)+(:\d+)?(/\*?)?$")
+
+
+def _canon_url(u: str) -> str:
+    """'*://www.example.org/*', 'https://example.org/*' and 'example.org' all name the same site (the tenant stores
+    private app URLs as https://host/* and drops a leading www.)."""
+    u = re.sub(r"^(\*|https?)://", "", u)
+    u = re.sub(r"/\*?$", "", u)
+    return re.sub(r"^www\.", "", u)
+
+
+def same_config(want, have) -> bool:
+    """True when the tenant already holds everything `want` sets (shape differences ignored)."""
+    return not _differs(_norm(want), _norm(have))
+
+
 def _differs(want, have) -> bool:
     """True when `want` sets a value that `have` holds differently (extra keys on either side are ignored)."""
     if isinstance(want, dict):
@@ -309,7 +344,7 @@ def _differs(want, have) -> bool:
         return not isinstance(have, dict) or any(_differs(v, have[k]) for k, v in want.items() if k in have)
     if isinstance(want, list):
         return not isinstance(have, list) or len(want) != len(have) or any(_differs(a, b) for a, b in zip(want, have))
-    return want != have and not (want in ("", None) and have in ("", None))
+    return want != have and not (want in ("", None, []) and have in ("", None, []))
 
 
 FIELD_LABEL = {"applications": "sites / apps", "scope": "users / device groups", "access": "action",
@@ -324,6 +359,8 @@ def _urls(apps) -> list[str]:
         if isinstance(o, dict):
             if isinstance(o.get("url"), str):
                 out.append(o["url"])
+            if isinstance(o.get("urls"), list):          # the tenant echoes URLs as plain strings
+                out.extend(u for u in o["urls"] if isinstance(u, str))
             for v in o.values():
                 walk(v)
         elif isinstance(o, list):
@@ -341,7 +378,7 @@ def change_notes(want: dict, have: dict, keys: list[str]) -> list[str]:
         if k == "mode":
             notes.append(f"mode: {h} -> {w}")
         elif k == "applications" and (_urls(w) or _urls(h)):
-            host = lambda u: re.sub(r"^\*://(\*\.)?|/\*$", "", u)
+            host = lambda u: re.sub(r"^\*\.", "", _canon_url(u))
             wa, ha = {host(u) for u in _urls(w)}, {host(u) for u in _urls(h)}
             add, rem = sorted(wa - ha), sorted(ha - wa)
             notes.append("sites: " + ", ".join([f"+ {x}" for x in add] + [f"- {x}" for x in rem]) if add or rem
@@ -1085,9 +1122,9 @@ class Runner:
         if existing:
             oid = existing.get("id", "")
             if self.dry:
-                diff = self.update or _differs({k: v for k, v in p.body.items() if k != "name"}, existing)
+                diff = self.update or not same_config({k: v for k, v in p.body.items() if k != "name"}, existing)
                 self._log(Result(p.usecase, p.kind, p.name, "would-update" if diff else "exists", obj_id=oid), p)
-            elif self.update or _differs({k: v for k, v in p.body.items() if k != "name"}, existing):
+            elif self.update or not same_config({k: v for k, v in p.body.items() if k != "name"}, existing):
                 self.pab.update_app(oid, p.body, typ)
                 self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid), p)
             else:
@@ -1224,11 +1261,11 @@ class Runner:
             # the tenant holds differently; identical rules are left alone
             have = (self.pab.get(p.kind, existing["id"]) if existing.get("id") else {}) or existing
             want = {k: v for k, v in p.body.items() if k != "name"}
-            changed_keys = [k for k, v in want.items() if k in have and _differs(v, have[k])]
+            changed_keys = [k for k, v in want.items() if k in have and not same_config(v, have[k])]
             if changed_keys:
                 # the last push may have adjusted the rule for this tenant (exact hosts only): same rule, not a change
                 trimmed = copy.deepcopy(want)
-                if _drop_wildcard_urls(trimmed) and not _differs(trimmed, have):
+                if _drop_wildcard_urls(trimmed) and same_config(trimmed, have):
                     changed_keys = []
             if not changed_keys:
                 self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=existing.get("id", "")), orig)

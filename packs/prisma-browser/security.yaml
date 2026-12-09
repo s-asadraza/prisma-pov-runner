@@ -172,14 +172,14 @@ demo:
   - section: "Web & Network Protection"
     show: "External applications need confirmation"
     rules: ["PAB-Sec-External-Apps-${prefix}"]
-    how: "Click a link that opens a desktop app (for example a mailto or zoommtg link)"
+    how: "1. Type `mailto:test@example.com` in the address bar and press Enter\n2. Open `https://zoom.us/test` and click **Join** (it tries to open the Zoom app)"
     expect: "Prisma Browser asks before launching the app"
     expect_ext: "Future support"
   - section: "Browser Hardening"
     show: "Risky extension blocked"
     rules: ["PAB-Sec-Extensions-${prefix}"]
-    how: "Install a high-risk extension from the Chrome Web Store, or load an unpacked extension in developer mode"
-    expect: "Installation blocked"
+    how: "1. In the Chrome Web Store open **Proxy SwitchyOmega 3 (ZeroOmega)** and click Add to Chrome (it asks for the proxy permission, which this rule blocks)\n2. Open `chrome://extensions` and try to turn on **Developer mode** / **Load unpacked**"
+    expect: "The extension is not installed (blocked by permission); Developer mode cannot be turned on"
     expect_ext: "same"
   - section: "Browser Hardening"
     show: "Device API control"

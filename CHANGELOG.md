@@ -2,6 +2,10 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.26.7 (2026-12-09)
+- Push preview and delta push no longer report unchanged rules as changed: the tenant's way of returning user groups, URLs (plain text, https://host/*, without www.), list order and empty values is treated as the same configuration
+- Demo script: concrete examples for the risky-extension test (Proxy SwitchyOmega 3 / Developer mode), social login (SoundCloud or Quora "Continue with Facebook") and external apps (mailto link, zoom.us/test)
+
 ## 2.26.6 (2026-12-09)
 - Push and Push and commit first compare with the tenant and show what is new, what changed (for example sites added or removed, mode) and what stays unchanged; nothing is written until you confirm. If nothing changed it says so (Push and commit can still publish the draft)
 - Upload and download tests work without an account: gofile.io (upload blocked by file type), filebin.net (upload blocked by DLP), dlptest.com Sample Data (downloads open only in Prisma Browser)

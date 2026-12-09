@@ -600,7 +600,7 @@ demo:
   - section: "Any Site (catch-all)"
     show: "Social login restriction"
     rules: ["PAB-Social-Login-Restrict-${prefix}"]
-    how: "On any site offering 'Continue with Facebook', click it"
+    how: "Open `https://soundcloud.com`, click **Sign in**, then **Continue with Facebook** (no Facebook account needed - the click itself is blocked). If SoundCloud has dropped the button, use `https://www.quora.com` > **Continue with Facebook**"
     expect: "Social login blocked"
     expect_ext: "same"
   - section: "Any Site (catch-all)"
