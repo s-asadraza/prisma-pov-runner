@@ -160,8 +160,8 @@ demo:
   - section: "Web & Network Protection"
     show: "HTTPS / certificate protection"
     rules: ["PAB-Sec-Web-Protection-${prefix}"]
-    how: "Open http://neverssl.com, then https://expired.badssl.com, then https://mixed-script.badssl.com and click the shield / 'Load unsafe scripts'"
-    expect: "HTTP-only site blocked; SSL-error page has no 'Proceed' link; insecure content cannot be allowed. Note: https://mixed.badssl.com is not a valid test (Chromium upgrades its image to HTTPS)"
+    how: "1. Open `http://neverssl.com`\n2. Open `https://expired.badssl.com`\n3. Open `https://mixed-script.badssl.com`, click the icon left of the address > **Site settings** > set **Insecure content** to **Allow**, then reload"
+    expect: "1. HTTP-only site blocked\n2. SSL-error page has no 'Proceed' link\n3. The page stays grey (the insecure script did not run - red means it ran) and Insecure content cannot be set to Allow. Plain Chrome also blocks the script by default, so the difference is step 3's override. Note: https://mixed.badssl.com is not a valid test (Chromium upgrades its image to HTTPS)"
     expect_ext: "Not applicable"
   - section: "Web & Network Protection"
     show: "WebRTC control"
@@ -184,8 +184,8 @@ demo:
   - section: "Browser Hardening"
     show: "Device API control"
     rules: ["PAB-Sec-Device-APIs-${prefix}"]
-    how: "Open https://googlechromelabs.github.io/web-usb-demo or any WebUSB / Bluetooth test page"
-    expect: "Device access is not offered"
+    how: "1. Open `https://googlechromelabs.github.io/web-usb-demo` and try to connect a device\n2. Click the icon left of the address bar"
+    expect: "1. Device access is not offered\n2. USB, HID, serial ports and Bluetooth show Not allowed with the building (managed by your organisation) icon - they cannot be changed"
     expect_ext: "Future support"
   - section: "Identity & Session"
     show: "Browser lock and PIN"

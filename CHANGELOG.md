@@ -2,6 +2,9 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.26.8 (2026-12-09)
+- Demo script: HTTPS test uses the Site settings > Insecure content override on mixed-script.badssl.com (grey page = script blocked, red = it ran); Device API test checks the managed (building icon) settings in the site panel
+
 ## 2.26.7 (2026-12-09)
 - Push preview and delta push no longer report unchanged rules as changed: the tenant's way of returning user groups, URLs (plain text, https://host/*, without www.), list order and empty values is treated as the same configuration
 - Demo script: concrete examples for the risky-extension test (Proxy SwitchyOmega 3 / Developer mode), social login (SoundCloud or Quora "Continue with Facebook") and external apps (mailto link, zoom.us/test)
