@@ -126,7 +126,7 @@
   #tip.show { opacity: 1; }
   dialog { border: 0; border-radius: 12px; padding: 0; width: min(760px, 92vw); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
   dialog .h { padding: 16px 20px; border-bottom: 1px solid var(--line); font-weight: 700; display: flex; align-items: center; }
-  dialog .c { padding: 16px 20px; max-height: 65vh; overflow: auto; }
+  dialog .c { padding: 16px 20px; max-height: 70vh; overflow: auto; }
   dialog .f { padding: 12px 20px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
   dialog pre { background: var(--code); color: #d7dceb; padding: 12px; border-radius: 8px; font: 12px/1.5 var(--mono); white-space: pre-wrap; margin: 0; }
   .empty { padding: 36px; text-align: center; color: var(--muted); }
@@ -1166,9 +1166,12 @@ function updateButtons() {
   ["#btnTest"].forEach(id => $(id).disabled = busy);
 }
 
+// Prisma Browser: check the tenant before Push and list what is new / changed / unchanged (previewPush).
+// Turned off for now - the push itself only updates rules that differ; set to true to bring the check back.
+const PREVIEW_ON_PUSH = false;
 function confirmRun(cmd, commit) {
   S.commit = !!commit;
-  if (cmd === "apply" && backend() === "pab") return previewPush(!!commit);
+  if (PREVIEW_ON_PUSH && cmd === "apply" && backend() === "pab") return previewPush(!!commit);
   const t = tenantObj(); const c = creds();
   const tsg = t ? t.tsg_id : (c?.tsg_id || "?"); const name = t ? t.name : "manual credentials";
   const sc = selCounts(); const n = sc.push; const prod = S.meta.products[S.product].name;
@@ -1370,12 +1373,12 @@ async function previewPush(commit) {
   }
   const rows = JSON.parse(line);
   const by = a => rows.filter(r => r.action === a);
-  const nw = by("would-create"), ch = by("would-update"), same = by("exists"), bad = by("failed");
+  const nw = by("would-create"), ch = by("would-update"), same = by("exists"), bad = by("failed"), skip = by("skipped");
   const li = (r, d) => `<li><b>${esc(r.name)}</b> <span class="muted">· ${esc(r.label)}</span>${d && r.detail ? `<div class="small muted">${esc(r.detail.replace(/^changed: /, ""))}</div>` : ""}</li>`;
-  const block = (head, list, d, open) => list.length ? `<details ${open ? "open" : ""}><summary><b>${head} (${list.length})</b></summary><ul style="margin:6px 0 10px 18px;max-height:220px;overflow:auto">${list.map(r => li(r, d)).join("")}</ul></details>` : "";
-  let body = `<p><b>${nw.length}</b> new · <b>${ch.length}</b> changed · <b>${same.length}</b> unchanged${bad.length ? ` · <span style="color:var(--bad)"><b>${bad.length}</b> could not be checked</span>` : ""}</p>` +
+  const block = (head, list, d, open) => list.length ? `<details ${open ? "open" : ""}><summary><b>${head} (${list.length})</b></summary><ul style="margin:6px 0 10px 18px">${list.map(r => li(r, d)).join("")}</ul></details>` : "";
+  let body = `<p><b>${nw.length}</b> new · <b>${ch.length}</b> changed · <b>${same.length}</b> unchanged${skip.length ? ` · <b>${skip.length}</b> skipped` : ""}${bad.length ? ` · <span style="color:var(--bad)"><b>${bad.length}</b> could not be checked</span>` : ""}</p>` +
     block("New - will be created", nw, false, true) + block("Changed - will be updated", ch, true, true) +
-    block("Could not be checked", bad, true, true) + block("Unchanged - left as they are", same, false, false);
+    block("Could not be checked", bad, true, true) + block("Skipped - not pushed to this tenant", skip, true, true) + block("Unchanged - left as they are", same, false, false);
   if (!nw.length && !ch.length && !bad.length) {
     showDialog(title.replace(/\?$/, ""), body + `<p>Nothing to push: everything on the tenant already matches the selection and Variables.</p>` +
       (commit ? `<p class="small muted">If an earlier Push left changes in the draft, publish it to make them live.</p>` : ""),
