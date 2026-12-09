@@ -312,6 +312,45 @@ def _differs(want, have) -> bool:
     return want != have and not (want in ("", None) and have in ("", None))
 
 
+FIELD_LABEL = {"applications": "sites / apps", "scope": "users / device groups", "access": "action",
+               "dataControls": "data controls", "controls": "controls", "tracking": "logging / evidence",
+               "loginControls": "login controls", "dlp": "DLP profile", "description": "description", "mode": "mode",
+               "action": "action", "device_groups": "device groups"}
+
+
+def _urls(apps) -> list[str]:
+    out = []
+    def walk(o):
+        if isinstance(o, dict):
+            if isinstance(o.get("url"), str):
+                out.append(o["url"])
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+    walk(apps)
+    return out
+
+
+def change_notes(want: dict, have: dict, keys: list[str]) -> list[str]:
+    """Readable list of what differs: 'mode: active -> monitor', 'sites: + example.com, - example.org'."""
+    notes = []
+    for k in keys:
+        w, h = want.get(k), have.get(k)
+        if k == "mode":
+            notes.append(f"mode: {h} -> {w}")
+        elif k == "applications" and (_urls(w) or _urls(h)):
+            host = lambda u: re.sub(r"^\*://(\*\.)?|/\*$", "", u)
+            wa, ha = {host(u) for u in _urls(w)}, {host(u) for u in _urls(h)}
+            add, rem = sorted(wa - ha), sorted(ha - wa)
+            notes.append("sites: " + ", ".join([f"+ {x}" for x in add] + [f"- {x}" for x in rem]) if add or rem
+                         else "sites / apps")
+        else:
+            notes.append(FIELD_LABEL.get(k, k))
+    return notes
+
+
 def posture_text(body: dict) -> str:
     """'Windows 11 (build 22631+), firewall on' from a device group body."""
     a = body.get("attributes") or {}
@@ -740,7 +779,7 @@ class Result:
     usecase: str
     kind: str
     name: str
-    action: str  # created | exists | updated | deleted | absent | skipped | failed | would-create
+    action: str  # created | exists | updated | deleted | absent | skipped | failed | would-create | would-update
     detail: str = ""
     obj_id: str = ""
 
@@ -756,6 +795,7 @@ class Runner:
         self.folder = folder
         self.position = position
         self.update = update
+        self.dry = False        # preview: compare with the tenant, write nothing (would-create / would-update)
         self.continue_on_error = continue_on_error
         self.results: list[Result] = []
         self.refs: dict[str, str] = {}  # custom app name -> id
@@ -766,7 +806,7 @@ class Runner:
     def _log(self, r: Result, plan_item: "Planned | None" = None):
         self.results.append(r)
         icon = {"created": "+", "updated": "~", "exists": "=", "deleted": "-", "absent": " ",
-                "skipped": ".", "failed": "!", "would-create": "?"}.get(r.action, " ")
+                "skipped": ".", "failed": "!", "would-create": "+", "would-update": "~"}.get(r.action, " ")
         verb = {
             "created": "created",
             "updated": "updated",
@@ -775,6 +815,8 @@ class Runner:
             "absent": "not on the tenant - nothing to delete",
             "skipped": "skipped",
             "failed": "FAILED",
+            "would-create": "new - will be created",
+            "would-update": "changed - will be updated",
         }.get(r.action, r.action)
         n = len(self.results)
         prog = f"{n}/{self.total}" if self.total else str(n)
@@ -1042,11 +1084,17 @@ class Runner:
         existing = self.pab.find_app(p.name, typ)
         if existing:
             oid = existing.get("id", "")
-            if self.update or _differs({k: v for k, v in p.body.items() if k != "name"}, existing):
+            if self.dry:
+                diff = self.update or _differs({k: v for k, v in p.body.items() if k != "name"}, existing)
+                self._log(Result(p.usecase, p.kind, p.name, "would-update" if diff else "exists", obj_id=oid), p)
+            elif self.update or _differs({k: v for k, v in p.body.items() if k != "name"}, existing):
                 self.pab.update_app(oid, p.body, typ)
                 self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid), p)
             else:
                 self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), p)
+        elif self.dry:
+            oid = "(new)"
+            self._log(Result(p.usecase, p.kind, p.name, "would-create"), p)
         else:
             oid = self.pab.create_app(p.body, typ).get("id", "")
             self._log(Result(p.usecase, p.kind, p.name, "created", obj_id=oid,
@@ -1059,12 +1107,19 @@ class Runner:
         existing = self.pab.find_device_group(p.name)
         if existing:
             oid = existing.get("id") or existing.get("deviceGroupId", "")
-            if self.update or _differs(p.body.get("attributes") or {}, existing.get("attributes") or {}):
+            if self.dry:
+                diff = self.update or _differs(p.body.get("attributes") or {}, existing.get("attributes") or {})
+                self._log(Result(p.usecase, p.kind, p.name, "would-update" if diff else "exists", obj_id=oid,
+                                 detail=f"posture: {posture_text(p.body)}" if diff else ""), p)
+            elif self.update or _differs(p.body.get("attributes") or {}, existing.get("attributes") or {}):
                 self.pab.update_device_group(oid, p.body)
                 self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid,
                                  detail=f"posture: {posture_text(p.body)}"), p)
             else:
                 self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=oid), p)
+        elif self.dry:
+            oid = "(new)"
+            self._log(Result(p.usecase, p.kind, p.name, "would-create", detail=f"posture: {posture_text(p.body)}"), p)
         else:
             made = self.pab.create_device_group(p.body)
             oid = made.get("id") or made.get("deviceGroupId", "")
@@ -1078,6 +1133,11 @@ class Runner:
             self._log(Result(p.usecase, p.kind, p.name, "skipped", "Enterprise DLP client disabled"))
             return
         existing = self.dlp.find_profile(p.name)
+        if self.dry:
+            oid = str(existing.get("id", "")) if existing else "(new)"
+            self._log(Result(p.usecase, p.kind, p.name, "exists" if existing else "would-create", obj_id=oid), p)
+            self.refs["dlp:" + p.name] = oid
+            return
         if existing:
             oid = str(existing.get("id", ""))
             if self.update:
@@ -1158,6 +1218,7 @@ class Runner:
         p = Planned(p.usecase, p.kind, p.name, self.resolve_login_domains(self.resolve_refs(p.body)), p.optional, p.order)
         existing = self.pab.find(p.kind, p.name)
         changed_keys: list[str] = []
+        have: dict = {}
         if existing and not self.update:
             # delta push: an existing rule is only touched when the pack (with the current Variables) sets something
             # the tenant holds differently; identical rules are left alone
@@ -1172,6 +1233,14 @@ class Runner:
             if not changed_keys:
                 self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=existing.get("id", "")), orig)
                 return
+        if self.dry:
+            if existing:
+                self._log(Result(p.usecase, p.kind, p.name, "would-update", obj_id=existing.get("id", ""),
+                                 detail="changed: " + "; ".join(change_notes(p.body, have, changed_keys)
+                                                                 if changed_keys else ["rewrite all"])), orig)
+            else:
+                self._log(Result(p.usecase, p.kind, p.name, "would-create"), orig)
+            return
         replaced = False
         if existing and p.kind == "pab_access_rule" and "dlp" not in p.body:
             full = self.pab.get(p.kind, existing["id"]) if existing.get("id") else {}
@@ -1217,7 +1286,7 @@ class Runner:
         else:
             raise ApiError(0, "too many unavailable controls")
         if existing:
-            parts = ([f"changed: {', '.join(changed_keys)}"] if changed_keys else []) + \
+            parts = ([f"changed: {'; '.join(change_notes(p.body, have, changed_keys))}"] if changed_keys else []) + \
                     ([f"adjusted for this tenant: {', '.join(dropped)}"] if dropped else [])
             self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=existing.get("id", ""),
                              detail="; ".join(parts)), orig)

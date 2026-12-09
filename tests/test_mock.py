@@ -1241,3 +1241,29 @@ def test_browser_push_is_delta():
     patched = [c[1] for c in fake.calls[n:] if c[0] == "PATCH" and "/rules/" in c[1]]
     rules = {k: r["name"] for k, r in fake.pab["access-and-data"].items()}
     assert [rules.get(p.rsplit("/", 1)[1]) for p in patched] == ["PAB-Block-Site-POV"], patched
+
+
+def test_browser_preview_lists_changes():
+    # Push opens with a preview: what is new, what changed (and how), what is unchanged - and the preview writes nothing
+    import os, io, json, contextlib
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    fake = FakeTenant()
+    common = ["--report-dir", "/tmp/povpush-test", "-y"]
+
+    def preview(extra=()):
+        n = len(fake.calls)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert run(fake, ["apply", "-u", "all", "--dry-run", *extra] + common, None, product="browser") in (0, None)
+        assert not [c for c in fake.calls[n:] if c[0] != "GET" and "/seb-api/" in c[1]], "preview must not write"
+        line = [l for l in buf.getvalue().splitlines() if l.startswith("PREVIEW-JSON: ")][-1]
+        return {r["name"]: r for r in json.loads(line[len("PREVIEW-JSON: "):])}
+
+    first = preview()
+    assert {r["action"] for r in first.values()} == {"would-create"}
+    assert run(fake, ["apply", "-u", "all"] + common, None, product="browser") in (0, None)
+    assert {r["action"] for r in preview().values()} == {"exists"}
+    p = preview(["--var", "blocked_site_urls=[example.com]"])
+    changed = {n: r for n, r in p.items() if r["action"] != "exists"}
+    assert list(changed) == ["PAB-Block-Site-POV"], changed
+    assert "+ example.com" in changed["PAB-Block-Site-POV"]["detail"] and "- example.org" in changed["PAB-Block-Site-POV"]["detail"]

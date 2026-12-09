@@ -1164,6 +1164,7 @@ function updateButtons() {
 
 function confirmRun(cmd, commit) {
   S.commit = !!commit;
+  if (cmd === "apply" && backend() === "pab") return previewPush(!!commit);
   const t = tenantObj(); const c = creds();
   const tsg = t ? t.tsg_id : (c?.tsg_id || "?"); const name = t ? t.name : "manual credentials";
   const sc = selCounts(); const n = sc.push; const prod = S.meta.products[S.product].name;
@@ -1285,6 +1286,51 @@ function showUpdates(u) {
       <p class="small"><b>If you run the published image</b> (docker-compose.yml only):</p>${steps("image")}
       <p class="small"><b>If you build from the source code</b> (git checkout):</p>${steps("source")}
      </div>`, [["Close", null]]);
+}
+
+// Push (Prisma Browser): first compare with the tenant and show what is new, what changed and what stays as it is
+async function previewPush(commit) {
+  const t = tenantObj(); const c = creds();
+  const tsg = t ? t.tsg_id : (c?.tsg_id || "?"); const name = t ? t.name : "manual credentials";
+  const title = `${commit ? "Push and commit" : "Push"} on ${esc(name)} (TSG ${esc(tsg)})?`;
+  if ($("#tenant").value === "__manual" && (!c.client_id || !c.client_secret)) { alert("Enter the client ID and client secret first."); return; }
+  showDialog(title, `<p>Checking what is different on the tenant…</p>`, [["Cancel", null]]);
+  const sc = selCounts();
+  const only = S.plan && (sc.partial || sc.hasRules) ? S.plan.items.filter(i => i.sel === "on").map(i => i.name) : null;
+  let job;
+  try {
+    const r = await api("/api/run", { command: "preview", product: S.product, tenant: tenantName(), creds: c,
+      usecases: [...S.selected[S.product]], vars: curOv(), options: options(), only });
+    S.job = { id: r.job_id, status: "running", cmd: "preview" }; updateButtons();
+    for (;;) {
+      await new Promise(res => setTimeout(res, 700));
+      job = await api("/api/job?id=" + r.job_id).catch(() => null);
+      if (job && job.status !== "running") break;
+    }
+  } catch (e) { showDialog("Preview failed", `<p>${esc(e.message)}</p>`, [["Close", null]]); return; }
+  finally { if (S.job && S.job.cmd === "preview") { S.job.status = "done"; updateButtons(); } }
+  if (!$("#dlg").open) return;                       // cancelled while checking
+  const line = (job.log.match(/^PREVIEW-JSON: (.*)$/m) || [])[1];
+  if (!line) {
+    showDialog("Could not check the tenant", `<pre class="small" style="white-space:pre-wrap;max-height:300px;overflow:auto">${esc(job.log.slice(-2500))}</pre>`, [["Close", null]]);
+    return;
+  }
+  const rows = JSON.parse(line);
+  const by = a => rows.filter(r => r.action === a);
+  const nw = by("would-create"), ch = by("would-update"), same = by("exists"), bad = by("failed");
+  const li = (r, d) => `<li><b>${esc(r.name)}</b> <span class="muted">· ${esc(r.label)}</span>${d && r.detail ? `<div class="small muted">${esc(r.detail.replace(/^changed: /, ""))}</div>` : ""}</li>`;
+  const block = (head, list, d, open) => list.length ? `<details ${open ? "open" : ""}><summary><b>${head} (${list.length})</b></summary><ul style="margin:6px 0 10px 18px;max-height:220px;overflow:auto">${list.map(r => li(r, d)).join("")}</ul></details>` : "";
+  let body = `<p><b>${nw.length}</b> new · <b>${ch.length}</b> changed · <b>${same.length}</b> unchanged${bad.length ? ` · <span style="color:var(--bad)"><b>${bad.length}</b> could not be checked</span>` : ""}</p>` +
+    block("New - will be created", nw, false, true) + block("Changed - will be updated", ch, true, true) +
+    block("Could not be checked", bad, true, true) + block("Unchanged - left as they are", same, false, false);
+  if (!nw.length && !ch.length && !bad.length) {
+    showDialog(title.replace(/\?$/, ""), body + `<p>Nothing to push: everything on the tenant already matches the selection and Variables.</p>` +
+      (commit ? `<p class="small muted">If an earlier Push left changes in the draft, publish it to make them live.</p>` : ""),
+      commit ? [["Close", null], ["Publish the draft", () => run("publish"), "primary"]] : [["Close", null]]);
+    return;
+  }
+  body += `<p>${commit ? "Then <b>commit</b> (publish) the Prisma Browser draft so it goes live." : "The changes wait in the <b>Prisma Browser draft</b> - use <b>Push and commit</b> later to make them live."}</p>`;
+  showDialog(title, body, [["Cancel", null], [commit ? "Push and commit" : "Push", () => { S.commit = commit; run("apply"); }, "primary"]]);
 }
 
 function showDialog(title, body, buttons) {

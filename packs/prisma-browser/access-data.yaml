@@ -558,19 +558,19 @@ demo:
   - section: "Sensitive App Protection"
     show: "DevTools blocked and downloads contained"
     rules: ["PAB-Sensitive-DevTools-Downloads-${prefix}"]
-    how: "Press F12 on the sensitive app; download a file and open it from Explorer/Finder"
+    how: "Press F12 on the sensitive app; download any file from it (on dlptest.com: the Sample Data page, no account needed) and open it from Explorer/Finder"
     expect: "DevTools do not open; the downloaded file only opens inside Prisma Browser"
     expect_ext: "Complete page is blocked"
   - section: "Upload Control"
     show: "Upload test 1 - blocked by file type (no DLP)"
     rules: ["PAB-Storage-Upload-Block-${prefix}"]
-    how: "Upload any .docx or .zip to Dropbox / Box / MEGA, then upload a .png"
+    how: "On gofile.io (no account needed) upload any .docx or .zip, then a .png. Dropbox / Box / MEGA work too but need a sign-in"
     expect: "Document and archive blocked with a notification and logged with a screenshot; the image uploads (rule PAB-Storage-Upload-Block-${prefix})"
     expect_ext: "same"
   - section: "Upload Control"
     show: "Upload test 2 - blocked by DLP content"
     rules: ["PAB-Transfer-Upload-DLP-${prefix}"]
-    how: "On WeTransfer upload a text file containing 4242 4242 4242 4242, then a text file without one"
+    how: "On filebin.net (no account needed) upload a text file containing 4242 4242 4242 4242, then a text file without one"
     expect: "Only the file with the card number is blocked and logged; the clean file uploads (rule PAB-Transfer-Upload-DLP-${prefix})"
     expect_ext: "same"
   - section: "Social Media"

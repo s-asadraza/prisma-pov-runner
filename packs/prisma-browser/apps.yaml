@@ -13,8 +13,8 @@ variables:
   pab_scope: {users: {isAny: true}}       # e.g. {users: {userGroups: ["0UG..."]}} to limit to a test group
   # public application URLs: host names; *:// and /* are added automatically, subdomains included
   sensitive_app_urls: ["dlptest.com"]                                   # the customer's sensitive app (test site with sample sensitive data)
-  personal_storage_urls: ["dropbox.com", "mega.nz", "mega.io", "box.com"]   # upload blocked by file type (no DLP)
-  file_transfer_urls: ["wetransfer.com", "filemail.com"]                # upload blocked only when DLP finds sensitive data
+  personal_storage_urls: ["gofile.io", "dropbox.com", "mega.nz", "mega.io", "box.com"]   # upload blocked by file type (no DLP)
+  file_transfer_urls: ["filebin.net", "wetransfer.com", "filemail.com"]                # upload blocked only when DLP finds sensitive data
   clipboard_dlp_urls: ["stripe.com"]                                    # docs.stripe.com/testing has unmasked test card numbers
   social_media_urls: ["facebook.com", "x.com", "twitter.com", "linkedin.com", "reddit.com", "instagram.com"]
   genai_unsanctioned_urls: ["chatgpt.com", "chat.openai.com", "claude.ai", "perplexity.ai"]   # DeepSeek: see pab_redirect_urls

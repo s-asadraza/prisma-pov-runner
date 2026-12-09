@@ -429,8 +429,12 @@ def cmd_apply(args, product):
     else:
         print(" Then      : rules land in the Endpoint DLP rulebase; pushing them to the agents is done in SCM")
         print("             (Endpoint DLP Policy > Push Policies) - the public API has no push call")
-    print(f" Existing  : {'overwrite with the pack version' if args.update else 'leave unchanged'}")
-    confirm("Proceed?", args.yes)
+    dry = bool(getattr(args, "dry_run", False))
+    if dry:
+        print(" Preview   : compare with the tenant only - nothing is written")
+    else:
+        print(f" Existing  : {'rewrite every rule' if args.update else 'update only the rules that changed'}")
+        confirm("Proceed?", args.yes)
 
     total = 4 if is_access else 3
     step(1, total, "connecting")
@@ -443,6 +447,7 @@ def cmd_apply(args, product):
     dlp = DlpClient(tokens, base=cfg.get("dlp_base", DLP_BASE), verbose=args.verbose) \
         if any(p.kind == "dlp_data_profile" for p in plan) or product.backend in ("pab", "edlp") else None
     runner = Runner(scm, pab, folder, update=args.update, continue_on_error=not args.stop_on_error, edlp=edlp, dlp=dlp)
+    runner.dry = dry
 
     warnings: list[str] = []
     if is_access:
@@ -460,6 +465,14 @@ def cmd_apply(args, product):
                                            "in Prisma Browser (draft)" if is_pab else "in the Endpoint DLP rulebase"))
     rule_ids = runner.apply(plan)
     failed = [r for r in runner.results if r.action == "failed"]
+    if dry:
+        from collections import Counter as _C
+        n = _C(r.action for r in runner.results)
+        print(f"\n Preview: {n['would-create']} new, {n['would-update']} changed, {n['exists']} unchanged"
+              + (f", {len(failed)} could not be checked" if failed else ""))
+        print("PREVIEW-JSON: " + json.dumps([{"name": r.name, "kind": r.kind, "label": KIND_LABEL.get(r.kind, r.kind),
+                                               "action": r.action, "detail": r.detail} for r in runner.results]))
+        return
     desc = f"POV {product.name}: {', '.join(order)}"
     deploy = "not requested"
 
@@ -684,6 +697,8 @@ def build_parser(product: Product) -> argparse.ArgumentParser:
     elif is_pab:
         p.add_argument("--no-publish", action="store_true", help="leave changes in the draft")
         p.add_argument("--publish-anyway", action="store_true", help="publish even if some items failed")
+        p.add_argument("--dry-run", action="store_true",
+                       help="preview: compare with the tenant and list what would be created or updated, change nothing")
 
     if is_access:
         p = sub.add_parser("push", help="push the candidate config")

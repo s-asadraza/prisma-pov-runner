@@ -2,6 +2,10 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.26.6 (2026-12-09)
+- Push and Push and commit first compare with the tenant and show what is new, what changed (for example sites added or removed, mode) and what stays unchanged; nothing is written until you confirm. If nothing changed it says so (Push and commit can still publish the draft)
+- Upload and download tests work without an account: gofile.io (upload blocked by file type), filebin.net (upload blocked by DLP), dlptest.com Sample Data (downloads open only in Prisma Browser)
+
 ## 2.26.5 (2026-12-09)
 - Push sends only changes: existing rules that already match the pack and Variables are left alone, changed ones are updated (the log names what changed), and nothing is published when nothing changed. "Overwrite" is now "Rewrite all"
 - Prisma Browser: PAB-Posture-Block-Sensitive is scoped to the Windows devices device group, so it only blocks Windows devices that fail the posture check; extension users are sent to Prisma Browser for the sensitive app by the extension handoff rule

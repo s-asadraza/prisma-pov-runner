@@ -157,6 +157,8 @@ def run_history(tenant: str, product: str, limit: int = 8) -> list[dict]:
     out: list[dict] = []
     files = sorted((ROOT / "runs").glob(f"gui-*-{product}-*.log"), reverse=True) if (ROOT / "runs").is_dir() else []
     for f in files[:200]:
+        if f.name.endswith("-preview.log"):     # the preview shown before a push is not a run
+            continue
         try:
             text = f.read_text(errors="ignore")
         except OSError:
@@ -386,6 +388,9 @@ def selection(plan, exclude: list[str]) -> dict[str, str]:
 
 def build_argv(req: dict) -> list[str]:
     cmd = req["command"]
+    preview = cmd == "preview"          # Push opens with a preview: apply --dry-run (compare only, write nothing)
+    if preview:
+        cmd = "apply"
     product = req["product"]
     backend = PRODUCTS[product].backend
     opts = req.get("options") or {}
@@ -421,6 +426,8 @@ def build_argv(req: dict) -> list[str]:
         if backend == "pab" and opts.get("no_publish"):
             argv.append("--no-publish")
         argv += ["--report-dir", str(ROOT / "runs")]
+        if preview:
+            argv.append("--dry-run")
     if cmd == "cleanup":
         if backend == "scm" and opts.get("push"):
             argv.append("--push")
@@ -838,7 +845,7 @@ class Handler(BaseHTTPRequestHandler):
             STATE.set_overrides(req.get("tenant") or "", req["product"], req["vars"])
             return self._send(200, {"ok": True})
         if u.path == "/api/run":
-            if req.get("command") not in ("test", "check", "apply", "cleanup", "push", "publish", "export", "inspect"):
+            if req.get("command") not in ("test", "check", "preview", "apply", "cleanup", "push", "publish", "export", "inspect"):
                 return self._send(400, {"error": "unknown command"})
             if req.get("product") not in PRODUCTS:
                 return self._send(400, {"error": "unknown product"})
