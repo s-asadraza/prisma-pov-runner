@@ -1,7 +1,7 @@
 # Prisma SASE POV Runner (Prisma Access, Prisma Browser, ADEM, Endpoint DLP)
 #   docker build -t prisma-pov-runner .
 #   docker compose up -d            (GUI on http://127.0.0.1:8765)
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
