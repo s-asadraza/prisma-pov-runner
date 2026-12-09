@@ -20,11 +20,8 @@ variables:
   pab_block_categories: [CommandAndControl, Malware, Phishing, Grayware, Ransomware, ScanningActivity, CompromisedWebsite,
                          DynamicDNS, Parked, ProxyAvoidanceAndAnonymizers, Hacking, EncryptedDNS, Questionable, Extremism,
                          CopyrightInfringement, PeerToPeer]
-  # Login restriction: "cie" = the email domains of the users synced to Prisma Browser from Cloud Identity Engine
-  # (looked up at push time); add more as "@acme.com"
   # Category-based blocking (acceptable use), separate from the security categories above
   pab_content_block_categories: [Gambling]
-  pab_login_allowed_domains: ["cie"]
   pab_login_restrict_urls: ["accounts.google.com", "login.live.com", "login.microsoftonline.com"]
   # Redirect: these sites (matched by URL, subdomains included) send the user to the sanctioned tool
   pab_redirect_urls: ["deepseek.com"]
@@ -34,7 +31,10 @@ variables:
   # the DLP list in the GUI picks another profile instead, or "none" to skip the DLP rules
   pab_dlp: {profileId: "@dlp:${prefix}-profile"}
   dlp_profile_create: true            # create the <suffix>-profile data profile (shared with Prisma Access / Endpoint DLP)
-  pab_corp_email_domains: []          # e.g. ["@acme.com"] -> only corporate accounts may log in to the sensitive app
+  # Corporate email domains: the only accounts that may sign in to Google / Microsoft and to the sensitive app.
+  # "cie" = the email domains of the users synced to Prisma Browser from Cloud Identity Engine (looked up at push
+  # time); add more as "@acme.com". Empty = no login restriction rules.
+  pab_corp_email_domains: ["cie"]
   pab_ui_selectors: []                # e.g. [{name: Export button, selector: "#export", action: disable}]
   pab_contain_all_downloads: false    # true -> files from ANY SaaS open only in Prisma Browser
   watermark_opacity: 25
@@ -287,6 +287,7 @@ objects:
   - kind: pab_access_rule
     section: "Access & Login Control - ${prefix}"
     order: 60
+    when: pab_corp_email_domains
     body:
       name: "PAB-Login-Corp-Accounts-${prefix}"
       description: "Only corporate accounts (email domains of the users synced from Cloud Identity Engine) can sign in to Google and Microsoft; personal accounts are blocked"
@@ -295,7 +296,7 @@ objects:
       applications: {saas: {accessMode: specific, specific: {sites: "${pab_login_restrict_urls}"}}}
       access: {action: allow}
       loginControls:
-        formLogin: {action: allowSpecificDomains, domains: "${pab_login_allowed_domains}"}
+        formLogin: {action: allowSpecificDomains, domains: "${pab_corp_email_domains}"}
 
   # ---------------------------------------------------------------- redirect to the sanctioned tool
   - kind: pab_access_rule
@@ -555,6 +556,12 @@ demo:
     how: "Open https://dlptest.com/sample-data/ (credit card / SSN samples)"
     expect: "Sensitive values masked except the last 4 characters (rule PAB-Sensitive-Data-Masking-${prefix})"
     expect_ext: "Future support"
+  - section: "Sensitive App Protection"
+    show: "Only corporate accounts sign in to the sensitive app"
+    rules: ["PAB-Sensitive-Corp-Login-Only-${prefix}"]
+    how: "On the sensitive app's sign-in page (${sensitive_app_urls}), sign in with a personal address, then with a corporate address (needs a sensitive app that has a sign-in form)"
+    expect: "Personal account blocked, corporate account signs in (rule PAB-Sensitive-Corp-Login-Only-${prefix})"
+    expect_ext: "same"
   - section: "Sensitive App Protection"
     show: "DevTools blocked and downloads contained"
     rules: ["PAB-Sensitive-DevTools-Downloads-${prefix}"]

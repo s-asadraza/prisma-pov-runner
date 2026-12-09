@@ -16,7 +16,7 @@ choices:
   posture_signin_action: [block, prompt]
 
 key:
-  prisma-browser: [prefix, customer_name, brand_color, home_url, sensitive_app_urls, personal_storage_urls, file_transfer_urls,
+  prisma-browser: [prefix, customer_name, brand_color, home_url, pab_corp_email_domains, sensitive_app_urls, personal_storage_urls, file_transfer_urls,
                    clipboard_dlp_urls, social_media_urls, genai_unsanctioned_urls, blocked_site_urls,
                    private_web_app_url, private_rdp_host, private_ssh_host]
 
@@ -35,6 +35,11 @@ prisma-browser:
     pab_scope: >-
       Users the rules apply to when no picker is used, as Prisma Browser JSON. The Users dropdown on the Policies tab
       sets this for you; {users: {isAny: true}} means everyone who signs in to Prisma Browser.
+    pab_corp_email_domains: >-
+      Corporate email domains, for example ["@acme.com"]. Only these accounts can sign in to Google and Microsoft
+      (rule PAB-Login-Corp-Accounts) and to the sensitive app (rule PAB-Sensitive-Corp-Login-Only); personal accounts
+      are blocked. "cie" = the domains of the users synced from Cloud Identity Engine, looked up at push time.
+      Empty = no login restriction.
   Public application URLs:
     sensitive_app_urls: >-
       Sites treated as the sensitive app, matched by URL including subdomains. Default dlptest.com has sample card
@@ -63,16 +68,9 @@ prisma-browser:
       URL categories blocked for every user, following Palo Alto Networks URL Filtering best practice (malware,
       phishing, command-and-control, ransomware and so on). Removing a category lets those sites load.
     pab_content_block_categories: "URL categories blocked by company policy (acceptable use), for example [Gambling, Adult, Weapons]. Gambling by default. These users see a 'Blocked by company policy' page; empty = no category block."
-    pab_login_allowed_domains: >-
-      Email domains allowed to sign in on the sites in pab_login_restrict_urls. "cie" means the domains of the users
-      synced from Cloud Identity Engine, looked up at push time; add others as "@acme.com". Any other account,
-      for example a personal Gmail, is blocked.
-    pab_login_restrict_urls: "Sign-in pages where only those corporate domains may log in (Google and Microsoft by default)."
+    pab_login_restrict_urls: "Sign-in pages where only the corporate email domains (pab_corp_email_domains) may log in (Google and Microsoft by default)."
     pab_redirect_urls: "Sites (matched by URL, subdomains included) that send the user to the sanctioned tool instead."
     pab_redirect_url: "Where those sites redirect to - the customer's sanctioned AI tool, for example Copilot."
-    pab_corp_email_domains: >-
-      Corporate email domains, for example ["@acme.com"]. When set, only these accounts may log in to the sensitive app.
-      Empty = any account.
     pab_block_location_ids: "Prisma Browser location IDs that cannot sign in (for example a country). Empty = no location block."
     pab_prompt_device_group_ids: "Device group IDs (for example BYOD) that see a warning at sign-in instead of signing in silently."
   Generative AI:

@@ -550,7 +550,7 @@ def test_browser():
     assert rc in (0, None), rc
     counts = {k: len(v) for k, v in fake.pab.items()}
     # masking + typing guard need a DLP profile (pab_dlp) -> 14 of 16 access rules (scanning is inside every allow rule; one contrast rule without it)
-    assert counts == {"_apps_private": 1, "_apps_non-web": 2, "_dgs": 2, "sign-in": 3, "access-and-data": 29,
+    assert counts == {"_apps_private": 1, "_apps_non-web": 2, "_dgs": 2, "sign-in": 3, "access-and-data": 30,
                       "security": 9, "customization": 5}, counts
     # zero trust: posture rule scoped to the device group, just-in-time admin approval, extension handoff
     rules = {r["name"]: r for r in fake.pab["access-and-data"].values()}
@@ -823,7 +823,7 @@ def test_dlp_profiles():
                     "--var", 'pab_dlp={"profileId": "11995007"}'], None, product="browser")
     assert rc in (0, None), rc
     rules = list(fake.pab["access-and-data"].values())
-    assert len(rules) == 23, len(rules)   # + clipboard-DLP and transfer-upload-DLP rules (need a profile)
+    assert len(rules) == 24, len(rules)   # + clipboard-DLP and transfer-upload-DLP rules (need a profile)
     masked = [r for r in rules if r["name"].startswith("PAB-Sensitive-Data-Masking")][0]
     assert masked["dlp"] == {"profileId": "11995007"}, masked.get("dlp")
     print("OK - DLP profiles listed (paged) and applied to Prisma Browser rules")
@@ -1437,3 +1437,20 @@ def test_update_check_wakes_downloader(monkeypatch):
     updates.STATE["staged"] = "9.9.9"
     updates.check("2.27.0", force=True)
     assert not updates.WAKE.is_set()               # already downloaded: nothing to wake
+
+
+def test_corp_email_domains_merged():
+    """One variable for both login rules; an old pab_login_allowed_domains override still applies."""
+    from povpush import engine
+    cases = engine.load_usecases(cli.PRODUCTS["browser"].packs_dir)
+    order = engine.resolve_order(["all"], cases)
+    v = engine.merged_variables(order, cases, {}, 1100487137)
+    assert v["pab_corp_email_domains"] == ["cie"] and "pab_login_allowed_domains" not in v
+    plan = engine.build_plan(order, cases, v)
+    doms = {p.name.rsplit("-", 1)[0]: p.body["loginControls"]["formLogin"].get("domains")
+            for p in plan if "loginControls" in p.body and "formLogin" in p.body["loginControls"]}
+    assert doms["PAB-Login-Corp-Accounts"] == ["cie"] and doms["PAB-Sensitive-Corp-Login-Only"] == ["cie"]
+    v = engine.merged_variables(order, cases, {"pab_login_allowed_domains": ["@acme.com"]}, 1100487137)
+    assert v["pab_corp_email_domains"] == ["@acme.com"]
+    v = engine.merged_variables(order, cases, {"pab_corp_email_domains": []}, 1100487137)
+    assert not [p for p in engine.build_plan(order, cases, v) if "Corp" in p.name]

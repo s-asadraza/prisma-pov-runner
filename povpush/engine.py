@@ -246,6 +246,10 @@ def merged_variables(order: list[str], cases: dict[str, UseCase], overrides: dic
     vars_: dict[str, Any] = {"prefix": tenant_prefix(tsg_id)}
     for k in order:
         vars_.update(cases[k].variables)
+    overrides = dict(overrides)
+    if "pab_login_allowed_domains" in overrides:       # merged into pab_corp_email_domains (2.27.4)
+        old = overrides.pop("pab_login_allowed_domains")
+        overrides.setdefault("pab_corp_email_domains", old)
     vars_.update(overrides)
     # Prisma Browser rules are URL based: an old "<x>_apps" override ("Dropbox (dropbox.com)") still works -
     # its hosts are added to "<x>_urls"
@@ -1072,7 +1076,7 @@ class Runner:
                 found = self.cie_email_domains()
                 if not found:
                     raise ApiError(0, "no users synced from Cloud Identity Engine to take login domains from - "
-                                      "set pab_login_allowed_domains to e.g. [\"@acme.com\"]")
+                                      "set pab_corp_email_domains to e.g. [\"@acme.com\"]")
                 rest = [d for d in ctl["domains"] if str(d).lower() != "cie"]
                 ctl["domains"] = list(dict.fromkeys(rest + found))
                 self.pending_notes.append(f"allowed login domains from Cloud Identity Engine: {', '.join(found)}")

@@ -820,7 +820,7 @@ function renderPlan() {
       + (S.product === "edlp" ? "pick a DLP profile or set the peripheral-control variables." : "guided steps only, see Demo script.") + `</div>`)
     + `<div class="selbar"><b>${c.push} of ${c.total} ${c.hasRules ? "rules" : "items"} will be pushed</b>`
     + (c.auto ? `<span class="muted" data-tip="Profiles, applications, device groups and other objects the ticked rules use are created with them.">+ ${c.auto} objects they need</span>` : "")
-    + `<span class="muted">·</span><a data-sel="all">Select all</a><a data-sel="none">None</a>${backend() === "pab" ? usersDropdown() : ""}</div>
+    + `<span class="muted">·</span><a data-sel="all">Select all</a><a data-sel="none">None</a><span class="muted">·</span><a data-fold="open" data-tip="Show every group, section and rule.">Expand all</a><a data-fold="close" data-tip="Show only the rule groups.">Collapse all</a>${backend() === "pab" ? usersDropdown() : ""}</div>
     ${backend() === "pab" ? identityBox() : ""}
     <table><thead><tr><th class="ck"></th><th style="width:36px">#</th><th>Name</th><th style="width:90px">Action</th><th>What it does</th>${backend() === "pab" ? '<th style="width:170px">Users</th>' : ""}<th style="width:120px">Pack</th></tr></thead><tbody>`;
   for (const k of kinds) {
@@ -854,6 +854,15 @@ function renderPlan() {
     setExcluded(JSON.parse(cb.dataset.secNames), !cb.checked));
   document.querySelectorAll("#pane-plan tr.sec-t").forEach(tr => tr.onclick = () => {
     const sk = tr.dataset.sec; S.openSec.has(sk) ? S.openSec.delete(sk) : S.openSec.add(sk); renderPlan();
+  });
+  document.querySelectorAll("#pane-plan [data-fold]").forEach(a => a.onclick = () => {
+    S.openSec.clear();
+    if (a.dataset.fold === "open")
+      for (const k of kinds) {
+        S.openSec.add("g|" + k);
+        groups[k].forEach(([it]) => it.section && S.openSec.add(k + "|" + it.section));
+      }
+    renderPlan();
   });
   document.querySelectorAll("#pane-plan [data-scope]").forEach(b => b.onclick = (e) => { e.stopPropagation(); pickScope(b.dataset.scope || ""); });
   const idr = $("#idReload"); if (idr) idr.onclick = () => loadIdentity(true);
