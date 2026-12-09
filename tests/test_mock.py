@@ -537,7 +537,9 @@ def test_browser():
     assert fail["action"] == "block" and fail["scope"]["deviceGroups"]["deviceGroups"] == [dgs["PAB-Windows-Devices-POV"]]
     allow = rules["PAB-Posture-Allow-Sensitive-POV"]
     assert allow["scope"]["deviceGroups"] == {"isAny": False, "deviceGroups": [dg_id]}, allow["scope"]
-    assert "deviceGroups" not in rules["PAB-Posture-Block-Sensitive-POV"]["scope"]
+    assert rules["PAB-Extension-Handoff-POV"]["applications"]["saas"]["specific"]["urls"][-2:] == [{"url": "*://dlptest.com/*"}, {"url": "*://*.dlptest.com/*"}]
+    block = rules["PAB-Posture-Block-Sensitive-POV"]
+    assert block["scope"]["deviceGroups"] == {"isAny": False, "deviceGroups": [dgs["PAB-Windows-Devices-POV"]]}, block["scope"]
     assert rules["PAB-Posture-Block-Sensitive-POV"]["access"]["action"] == "block"
     jit = rules["PAB-JIT-Admin-Approval-POV"]["access"]
     assert jit["userPrompt"] == {"mode": "adminApproval", "durationMinutes": "60"}, jit
@@ -1219,3 +1221,23 @@ def test_browser_partial_cleanup_removes_unused_objects():
     assert len(fake.pab.get("_dgs", {})) == 2, "device groups still used by the posture sign-in rules must stay"
     assert {r["name"] for r in fake.pab["sign-in"].values()} == keep
     assert fake.dlp_made, "DLP data profile kept"
+
+
+def test_browser_push_is_delta():
+    # a second push with the same Variables changes nothing and publishes nothing; changing one Variable updates
+    # only the rules that use it
+    import os
+    os.environ.update(SCM_TSG_ID="1", SCM_CLIENT_ID="a", SCM_CLIENT_SECRET="b")
+    fake = FakeTenant()
+    common = ["--report-dir", "/tmp/povpush-test", "-y"]
+    assert run(fake, ["apply", "-u", "all"] + common, None, product="browser") in (0, None)
+    n = len(fake.calls)
+    assert run(fake, ["apply", "-u", "all"] + common, None, product="browser") in (0, None)
+    writes = [c for c in fake.calls[n:] if c[0] in ("POST", "PATCH", "PUT", "DELETE") and "/seb-api/" in c[1]]
+    assert not writes, writes
+    n = len(fake.calls)
+    argv = ["apply", "-u", "all", "--var", "blocked_site_urls=[example.com]"] + common
+    assert run(fake, argv, None, product="browser") in (0, None)
+    patched = [c[1] for c in fake.calls[n:] if c[0] == "PATCH" and "/rules/" in c[1]]
+    rules = {k: r["name"] for k, r in fake.pab["access-and-data"].items()}
+    assert [rules.get(p.rsplit("/", 1)[1]) for p in patched] == ["PAB-Block-Site-POV"], patched

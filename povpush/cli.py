@@ -520,8 +520,7 @@ def cmd_apply(args, product):
             deploy = _do_publish(pab, desc)
         else:
             deploy = "no changes"
-            print("  nothing new was created (everything already existed), so there is nothing to publish.\n"
-                  "  Tick 'Overwrite existing' to replace existing rules with the pack versions.")
+            print("  nothing changed (every rule already matches the pack and Variables), so there is nothing to publish.")
 
     report = write_report(
         Path(args.report_dir) / f"{tenant}-{product.key}-{dt.datetime.now():%Y%m%d-%H%M%S}.md",

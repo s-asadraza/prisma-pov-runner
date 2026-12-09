@@ -115,6 +115,6 @@ demo:
   - section: "Content Filtering"
     show: "Safe search enforced"
     rules: ["PAB-Cust-Safe-Search-${prefix}"]
-    how: "Search Google / Bing for an explicit term; open YouTube"
-    expect: "SafeSearch locked on; YouTube restricted mode"
+    how: "Restart Prisma Browser. Search Google Images for an adult term; open YouTube and click your profile picture"
+    expect: "Explicit results are filtered out; YouTube shows Restricted Mode on"
     expect_ext: "same"

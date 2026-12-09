@@ -16,7 +16,7 @@ choices:
   posture_signin_action: [block, prompt]
 
 key:
-  prisma-browser: [prefix, customer_name, brand_color, sensitive_app_urls, personal_storage_urls, file_transfer_urls,
+  prisma-browser: [prefix, customer_name, brand_color, home_url, sensitive_app_urls, personal_storage_urls, file_transfer_urls,
                    clipboard_dlp_urls, social_media_urls, genai_unsanctioned_urls, blocked_site_urls,
                    private_web_app_url, private_rdp_host, private_ssh_host]
 

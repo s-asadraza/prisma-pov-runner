@@ -1,3 +1,3 @@
 """POV Policy Pusher - push Prisma Access demo policy packs to a Strata Cloud Manager tenant."""
 
-__version__ = "2.26.4"
+__version__ = "2.26.5"

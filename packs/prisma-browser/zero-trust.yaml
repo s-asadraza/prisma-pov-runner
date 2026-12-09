@@ -1,9 +1,9 @@
 title: Zero Trust Access (device posture, just-in-time, extension handoff)
 description: >
   Three zero-trust controls. Device posture: at sign-in, Windows devices without the required Windows version and
-  firewall are blocked from signing in, and the sensitive app opens only on compliant devices; any other device gets a
-  block page. Just-in-time access: risky sites need an
-  administrator's approval, requested by the user from the block page and approved in Strata Cloud Manager.
+  firewall are blocked from signing in, and the sensitive app opens only on compliant devices; Windows devices that
+  fail the check get a block page. Just-in-time access: risky sites need an administrator's approval, requested by the
+  user from the block page and approved in Strata Cloud Manager.
   Extension handoff: users of the Prisma Browser Extension (Chrome / Edge) who open the sensitive or handoff apps are
   sent to Prisma Browser, where the full set of controls applies.
 depends_on: [apps]
@@ -111,15 +111,17 @@ objects:
         action: allow
         openInPrismaBrowser: {redirectToPrismaBrowser: true, autoRedirectToPrismaBrowser: "${pab_handoff_auto}"}
       tracking: {logLevel: "on"}
-  # 2) ... every other device is blocked (lower in the section, so it only catches the non-compliant ones)
+  # 2) ... Windows devices that fail the check (Windows version or firewall) are blocked: lower in the section, so it
+  #    only catches the Windows devices the allow rule above did not match
   - kind: pab_access_rule
     section: "Zero Trust Access - ${prefix}"
     order: 56
     body:
       name: "PAB-Posture-Block-Sensitive-${prefix}"
-      description: "Sensitive app: blocked on devices that fail the posture check"
+      description: "Sensitive app: blocked on Windows devices that fail the posture check (Windows version, firewall)"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
+      device_groups: ["@devicegroup:PAB-Windows-Devices-${prefix}"]
       applications: {saas: {accessMode: specific, specific: {sites: "${sensitive_app_urls}"}}}
       access:
         action: block
@@ -136,7 +138,7 @@ objects:
       description: "Prisma Browser Extension users are sent to Prisma Browser for these apps"
       mode: "${pab_mode}"
       scope: "${pab_scope}"
-      applications: {saas: {accessMode: specific, specific: {sites: "${pab_handoff_urls}"}}}
+      applications: {saas: {accessMode: specific, specific: {sites: ["${pab_handoff_urls}", "${sensitive_app_urls}"]}}}
       access:
         action: allow
         openInPrismaBrowser: {redirectToPrismaBrowser: true, autoRedirectToPrismaBrowser: "${pab_handoff_auto}"}

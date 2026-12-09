@@ -2,6 +2,12 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.26.5 (2026-12-09)
+- Push sends only changes: existing rules that already match the pack and Variables are left alone, changed ones are updated (the log names what changed), and nothing is published when nothing changed. "Overwrite" is now "Rewrite all"
+- Prisma Browser: PAB-Posture-Block-Sensitive is scoped to the Windows devices device group, so it only blocks Windows devices that fail the posture check; extension users are sent to Prisma Browser for the sensitive app by the extension handoff rule
+- Home page URL is a key variable
+- Demo script: clearer safe-search test
+
 ## 2.26.4 (2026-12-03)
 - Prisma Browser cleanup: with some rules unticked, the objects only the deleted rules used (private and RDP/SSH apps, device groups) are deleted too; objects a remaining rule still needs are kept
 - Prisma Browser cleanup keeps the DLP data profile (reusable)

@@ -550,6 +550,8 @@ class DlpClient(_Rest):
             return False
         full = self.request("GET", f"/v1/api/data-filtering-profile/{f['id']}", headers=self.SCM_UI_HEADERS) or f
         yn = "yes" if non_file_based else "no"
+        if (full.get("rule1") or {}).get("action") == action and full.get("non-file-based", full.get("nonFileBased")) == yn:
+            return True   # already set: no write (delta push)
         full["rule1"] = {**(full.get("rule1") or {}), "action": action}
         full.update({"non-file-based": yn, "nonFileBased": yn, "fileBased": full.get("file-based", "yes"),
                      "action": action})

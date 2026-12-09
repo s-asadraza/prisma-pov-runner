@@ -769,8 +769,8 @@ class Runner:
                 "skipped": ".", "failed": "!", "would-create": "?"}.get(r.action, " ")
         verb = {
             "created": "created",
-            "updated": "updated (overwritten with the pack version)",
-            "exists": "already on the tenant - left unchanged (tick 'Overwrite existing' to replace it)",
+            "updated": "updated",
+            "exists": "unchanged",
             "deleted": "deleted",
             "absent": "not on the tenant - nothing to delete",
             "skipped": "skipped",
@@ -1042,7 +1042,7 @@ class Runner:
         existing = self.pab.find_app(p.name, typ)
         if existing:
             oid = existing.get("id", "")
-            if self.update:
+            if self.update or _differs({k: v for k, v in p.body.items() if k != "name"}, existing):
                 self.pab.update_app(oid, p.body, typ)
                 self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=oid), p)
             else:
@@ -1157,9 +1157,21 @@ class Runner:
         orig = p  # keep app names (not IDs) for the run log
         p = Planned(p.usecase, p.kind, p.name, self.resolve_login_domains(self.resolve_refs(p.body)), p.optional, p.order)
         existing = self.pab.find(p.kind, p.name)
+        changed_keys: list[str] = []
         if existing and not self.update:
-            self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=existing.get("id", "")), orig)
-            return
+            # delta push: an existing rule is only touched when the pack (with the current Variables) sets something
+            # the tenant holds differently; identical rules are left alone
+            have = (self.pab.get(p.kind, existing["id"]) if existing.get("id") else {}) or existing
+            want = {k: v for k, v in p.body.items() if k != "name"}
+            changed_keys = [k for k, v in want.items() if k in have and _differs(v, have[k])]
+            if changed_keys:
+                # the last push may have adjusted the rule for this tenant (exact hosts only): same rule, not a change
+                trimmed = copy.deepcopy(want)
+                if _drop_wildcard_urls(trimmed) and not _differs(trimmed, have):
+                    changed_keys = []
+            if not changed_keys:
+                self._log(Result(p.usecase, p.kind, p.name, "exists", obj_id=existing.get("id", "")), orig)
+                return
         replaced = False
         if existing and p.kind == "pab_access_rule" and "dlp" not in p.body:
             full = self.pab.get(p.kind, existing["id"]) if existing.get("id") else {}
@@ -1205,8 +1217,10 @@ class Runner:
         else:
             raise ApiError(0, "too many unavailable controls")
         if existing:
-            note = f"adjusted for this tenant: {', '.join(dropped)}" if dropped else ""
-            self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=existing.get("id", ""), detail=note), orig)
+            parts = ([f"changed: {', '.join(changed_keys)}"] if changed_keys else []) + \
+                    ([f"adjusted for this tenant: {', '.join(dropped)}"] if dropped else [])
+            self._log(Result(p.usecase, p.kind, p.name, "updated", obj_id=existing.get("id", ""),
+                             detail="; ".join(parts)), orig)
             return
         note = f"; adjusted for this tenant: {', '.join(dropped)}" if dropped else ""
         if replaced:
