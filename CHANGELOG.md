@@ -2,6 +2,10 @@
 
 What changed in each version of the Prisma SASE POV Runner. The GUI reads this file to show what is new.
 
+## 2.27.3 (2026-12-09)
+- Orange "Update available" button at the top right: shows what changed and offers Install now
+- An update found by a check downloads at once, and Install now works before the download has finished; failed checks retry after 5 minutes
+
 ## 2.27.2 (2026-12-09)
 - Repository renamed to prisma-pov-runner and now public; the image is ghcr.io/s-asadraza/prisma-pov-runner and no GitHub token is needed
 

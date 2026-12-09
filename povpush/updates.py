@@ -81,6 +81,7 @@ STATE: dict = {"staged": "", "error": "", "install_now": False}
 CLIENT_TZ: dict = {"name": "", "offset": None}      # the browser's time zone: IANA name + minutes east of UTC
 TZ_FILE: Path | None = None
 account_tz = lambda: ""                             # noqa: E731 - set by gui.py: the time zone chosen at registration
+WAKE = threading.Event()                            # wakes the updater: an update was found, or Install now
 STARTUP_WINDOW = 900                                # seconds after start in which a found update installs at once
 
 
@@ -249,10 +250,9 @@ def auto_loop(current: str, image_root: Path, data_dir: Path, busy, restart) -> 
                     return
         except Exception:  # noqa: BLE001 - the updater must never take the GUI down
             pass
-        for _ in range(60 if STATE["staged"] else 3600):     # staged: look every minute for a quiet moment
-            if STATE["install_now"] and STATE["staged"]:
-                break
-            time.sleep(1)
+        failed = bool((_cache["data"] or {}).get("error"))
+        WAKE.wait(60 if STATE["staged"] else 300 if failed else 3600)   # staged: look every minute for a quiet moment
+        WAKE.clear()
 
 
 def _get(path: str, repo: str, token: str) -> requests.Response:
@@ -269,7 +269,8 @@ def check(current: str, force: bool = False) -> dict:
     if os.environ.get("POV_UPDATE_CHECK", "1") == "0":
         return {"current": current, "disabled": True}
     with _lock:
-        if not force and _cache["data"] and time.time() - _cache["at"] < CACHE_SECONDS:
+        ttl = 300 if (_cache["data"] or {}).get("error") else CACHE_SECONDS   # retry failures after 5 minutes
+        if not force and _cache["data"] and time.time() - _cache["at"] < ttl:
             return _cache["data"] | {"current": current}
     repo = os.environ.get("POV_UPDATE_REPO", DEFAULT_REPO)
     token = os.environ.get("POV_UPDATE_TOKEN", "")
@@ -288,6 +289,8 @@ def check(current: str, force: bool = False) -> dict:
             latest = versions[0]["version"] if versions else current
             data.update(latest=latest, newer=_vtuple(latest) > _vtuple(current),
                         changes=[v for v in versions if _vtuple(v["version"]) > _vtuple(current)][:30])
+            if data["newer"] and STATE["staged"] != latest:
+                WAKE.set()                                  # a check from the GUI found it: download it now
     except requests.RequestException as e:
         data["error"] = f"Could not reach GitHub ({type(e).__name__})."
     with _lock:

@@ -1413,9 +1413,27 @@ def test_auto_update_local_time_and_catch_up(tmp_path, monkeypatch):
     (tmp_path / "app" / "bad.json").write_text('["v9.9.9"]')
     updates.STATE.update(staged="", error="")
     calls = []
-    monkeypatch.setattr(updates.time, "sleep", lambda s: calls.append(s) or (_ for _ in ()).throw(SystemExit))
+    monkeypatch.setattr(updates.WAKE, "wait", lambda s: calls.append(s) or (_ for _ in ()).throw(SystemExit))
     try:
         updates.auto_loop("2.27.0", tmp_path, tmp_path, lambda: False, lambda: hit.append(2))
     except SystemExit:
         pass
     assert updates.STATE["staged"] == "" and "did not start" in updates.STATE["error"] and 2 not in hit
+
+
+def test_update_check_wakes_downloader(monkeypatch):
+    """A check that finds a newer version starts the download at once (no waiting for the hourly round)."""
+    from povpush import updates
+
+    class R:
+        status_code = 200
+        text = "# Changelog\n\n## 9.9.9 (2026-12-09)\n- **Improvement:** x\n\n## 2.27.0 (2026-12-09)\n- y\n"
+    monkeypatch.setattr(updates, "_get", lambda *a: R())
+    monkeypatch.setattr(updates, "STATE", {"staged": "", "error": "", "install_now": False})
+    updates.WAKE.clear()
+    d = updates.check("2.27.0", force=True)
+    assert d["newer"] and d["latest"] == "9.9.9" and updates.WAKE.is_set()
+    updates.WAKE.clear()
+    updates.STATE["staged"] = "9.9.9"
+    updates.check("2.27.0", force=True)
+    assert not updates.WAKE.is_set()               # already downloaded: nothing to wake

@@ -779,10 +779,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(413 if "too large" in str(e) else 400, {"error": str(e) if "too large" in str(e) else "invalid JSON"})
         if u.path == "/api/update/install":   # Install now: restart into the downloaded version when nothing runs
             from povpush import updates
-            if not updates.STATE["staged"]:
-                return self._send(409, {"error": updates.STATE["error"] or "The new version is still downloading - try again in a minute."})
-            updates.STATE["install_now"] = True
-            return self._send(200, {"ok": True, "version": updates.STATE["staged"]})
+            if updates.STATE["error"] and not updates.STATE["staged"]:
+                return self._send(409, {"error": updates.STATE["error"]})
+            updates.STATE["install_now"] = True           # not downloaded yet: download, check, then restart
+            updates.WAKE.set()
+            return self._send(200, {"ok": True, "version": updates.STATE["staged"], "downloading": not updates.STATE["staged"]})
         if u.path == "/api/plan":
             try:
                 prod = PRODUCTS[req["product"]]

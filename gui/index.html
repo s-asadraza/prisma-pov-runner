@@ -24,7 +24,10 @@
   .seg button:disabled { opacity: .4; cursor: not-allowed; }
   header .spacer { flex: 1; }
   header .ver { color: #8a93a6; font-size: 12px; }
-  header .upd { background: #fa582d; color: #fff; border: 0; border-radius: 12px; padding: 3px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  header .upd { background: #fa582d; color: #fff; border: 0; border-radius: 8px; padding: 7px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
+                display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 0 0 0 rgba(250,88,45,.6); animation: updPulse 2s ease-out 3; }
+  header .upd:hover { background: #e14a22; }
+  @keyframes updPulse { to { box-shadow: 0 0 0 10px rgba(250,88,45,0); } }
   .chg h4 { margin: 10px 0 4px; font-size: 13px; } .chg ul { margin: 0 0 6px 18px; padding: 0; } .chg li { margin: 2px 0; }
   .chg ol li { margin: 4px 0; }
   /* ---------- previous runs (left column) */
@@ -152,7 +155,7 @@
   </span>
   <span class="ver" data-tip="Questions, problems or ideas for the POV Runner? Email the author.">Support &amp; feedback: <a href="mailto:asraza@paloaltonetworks.com?subject=Prisma%20SASE%20POV%20Runner" style="color:#e8ebf2">asraza@paloaltonetworks.com</a></span>
   <span class="ver" id="ver" style="cursor:pointer" data-tip="Click to check for a newer version of the POV Runner."></span>
-  <button class="upd" id="updBadge" style="display:none" data-tip="A newer version is available. Click to see what changed and how to update.">Update available</button>
+  <button class="upd" id="updBadge" style="display:none" data-tip="A newer version is available. Click to see what changed and install it.">Update available</button>
 </header>
 
 <main>
@@ -301,6 +304,7 @@ async function init() {
   $("#ver").onclick = () => checkUpdates(true, true);
   $("#updBadge").onclick = () => showUpdates(S.update);
   checkUpdates(false, false);
+  setInterval(() => checkUpdates(false, false), 30 * 60 * 1000);
   whatsNew();
   if (S.meta.auth && S.meta.auth.enabled && S.meta.auth.user) {
     $("#who").textContent = S.meta.auth.user; $("#userbox").style.display = "";
@@ -1281,7 +1285,11 @@ async function checkUpdates(force, show) {
     S.update = await api("/api/update?" + tzQuery() + (force ? "&force=1" : ""));
     const u = S.update;
     $("#updBadge").style.display = u.newer ? "" : "none";
-    if (u.newer) $("#updBadge").textContent = u.auto ? `v${u.latest} installs ${u.when}` : `Update available: v${u.latest}`;
+    if (u.newer) {
+      $("#updBadge").textContent = `⬆ Update available · v${u.latest}`;
+      $("#updBadge").dataset.tip = u.auto ? `Click to see what changed and install it now. Otherwise it installs ${u.when}.`
+                                          : "Click to see what changed and how to update.";
+    }
     if (show) showUpdates(u);
   } catch (e) { if (show) showDialog("Update check", `<p>${esc(e.message)}</p>`, [["OK", null]]); }
 }
@@ -1326,7 +1334,10 @@ function showUpdates(u) {
   else if (u.auto && u.staged === u.latest) {
     how = `<p><b>Downloaded and checked.</b> It installs automatically ${esc(u.when)} - or install it now (takes about 20 seconds; nothing you saved is lost).</p>`;
     buttons = [["Later", null], ["Install now", installNow, "primary"]];
-  } else if (u.auto) how = `<p>It is downloading in the background and installs automatically ${esc(u.when)}. Nothing to do.</p>`;
+  } else if (u.auto) {
+    how = `<p>It is downloading in the background and installs automatically ${esc(u.when)} - or install it now (download, check and restart take about a minute; nothing you saved is lost).</p>`;
+    buttons = [["Later", null], ["Install now", installNow, "primary"]];
+  }
   else how = manual;
   showDialog(`Update available: v${esc(u.latest)}`,
     `<div class="chg"><p>You are on <b>v${esc(u.current)}</b>. What's coming:</p>${changesHtml(u.changes)}${how}</div>`, buttons);
@@ -1337,7 +1348,7 @@ async function installNow() {
   catch (e) { showDialog("Install now", `<p>${esc(e.message)}</p>`, [["OK", null]]); return; }
   showDialog("Installing the update…", "<p>The POV Runner restarts with the new version. This page reloads by itself.</p>", []);
   const from = S.meta.version;
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 120; i++) {
     await new Promise(r => setTimeout(r, 2000));
     const m = await fetch("/api/meta", { cache: "no-store" }).then(r => r.ok ? r.json() : null).catch(() => null);
     if (m && m.version && m.version !== from) { location.reload(); return; }
